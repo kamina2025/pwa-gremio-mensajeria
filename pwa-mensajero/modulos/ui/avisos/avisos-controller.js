@@ -5,44 +5,48 @@
 
 import { visorAnimaciones } from "./visor-animaciones.js";
 
+let secuenciaAvisoId = 0;
+
+function generarIdUnico(prefijo) {
+    secuenciaAvisoId += 1;
+    return `${prefijo}-${Date.now()}-${secuenciaAvisoId}`;
+}
+
 /**
  * Muestra una alerta rápida de éxito.
- * @param {string} titulo - Título principal del aviso
- * @param {string} mensaje - Mensaje descriptivo
- * @param {number} [tiempoMs=2500] - Tiempo antes de auto-cerrar en milisegundos
  */
 export function notificarExito(titulo, mensaje, tiempoMs = 2500) {
-    const id = `exito-${Date.now()}`;
+    const id = generarIdUnico("exito");
     console.log(`🟢 [AvisosController] Notificando Éxito: "${titulo}"`);
     visorAnimaciones.mostrarAvisoProceso({
         id,
         titulo,
         mensaje,
-        estado: 'exito',
+        estado: "exito",
         progreso: 100
     });
-    visorAnimaciones.cerrarAvisoProceso(id, tiempoMs);
+    if (tiempoMs > 0) {
+        visorAnimaciones.cerrarAvisoProceso(id, tiempoMs);
+    }
+    return id;
 }
 
 /**
  * Muestra una alerta de advertencia.
- * @param {string} titulo - Título principal
- * @param {string} mensaje - Mensaje descriptivo
- * @param {number} [tiempoMs=4000] - Tiempo de exhibición
  */
 export function notificarAdvertencia(titulo, mensaje, tiempoMs = 4000) {
-    const id = `warn-${Date.now()}`;
+    const id = generarIdUnico("warn");
     console.log(`🟡 [AvisosController] Notificando Advertencia: "${titulo}"`);
     visorAnimaciones.mostrarAvisoProceso({
         id,
         titulo,
         mensaje,
-        estado: 'advertencia',
+        estado: "advertencia",
         progreso: 100,
         acciones: [
             {
-                texto: 'Entendido',
-                clase: 'cyber-btn-touch',
+                texto: "Entendido",
+                clase: "cyber-btn-touch",
                 accion: (toastId) => visorAnimaciones.cerrarAvisoProceso(toastId)
             }
         ]
@@ -50,33 +54,32 @@ export function notificarAdvertencia(titulo, mensaje, tiempoMs = 4000) {
     if (tiempoMs > 0) {
         visorAnimaciones.cerrarAvisoProceso(id, tiempoMs);
     }
+    return id;
 }
 
 /**
  * Muestra una alerta de error con botón explícito de cierre.
- * @param {string} titulo - Título principal de la falla
- * @param {string} mensaje - Explicación del error o causa raíz
  */
 export function notificarError(titulo, mensaje) {
-    const id = `err-${Date.now()}`;
+    const id = generarIdUnico("err");
     console.warn(`🔴 [AvisosController] Notificando Error: "${titulo}" - ${mensaje}`);
     visorAnimaciones.mostrarAvisoProceso({
         id,
         titulo,
         mensaje,
-        estado: 'error',
+        estado: "error",
         progreso: 100,
         acciones: [
             {
-                texto: 'Cerrar',
-                clase: 'danger',
+                texto: "Cerrar",
+                clase: "danger",
                 accion: (toastId) => visorAnimaciones.cerrarAvisoProceso(toastId)
             }
         ]
     });
+    return id;
 }
 
-// Bindings globales inmediatos
 if (typeof window !== "undefined") {
     window.notificarExito = notificarExito;
     window.notificarAdvertencia = notificarAdvertencia;

@@ -14,11 +14,25 @@ export function obtenerClaseMenuRadialOverlay() {
         return null;
     }
 
+    function normalizarLatLng(posicion) {
+        if (posicion instanceof google.maps.LatLng) {
+            return posicion;
+        }
+        const rawLat = typeof posicion?.lat === "function" ? posicion.lat() : posicion?.lat;
+        const rawLng = typeof posicion?.lng === "function" ? posicion.lng() : posicion?.lng;
+        const lat = Number(rawLat);
+        const lng = Number(rawLng);
+        if (Number.isFinite(lat) && Number.isFinite(lng)) {
+            return new google.maps.LatLng(lat, lng);
+        }
+        return new google.maps.LatLng(3.4516, -76.532);
+    }
+
     class MenuRadialOverlay extends google.maps.OverlayView {
         constructor(posicion, handlers = {}) {
             super();
-            this.posicion = posicion;
-            this.handlers = handlers; // { onEdit, onSequence, onMove, onCall, onDelete, onCopyGPS, onReport, onExternalNav }
+            this.posicion = normalizarLatLng(posicion);
+            this.handlers = handlers || {};
             this.container = null;
             this.injectStyles();
         }
@@ -33,7 +47,7 @@ export function obtenerClaseMenuRadialOverlay() {
                     width: 150px;
                     height: 150px;
                     transform: translate(-50%, -50%);
-                    pointer-events: auto !important;
+                    pointer-events: none;
                     z-index: 99999 !important;
                     touch-action: manipulation;
                 }
@@ -69,6 +83,7 @@ export function obtenerClaseMenuRadialOverlay() {
                     font-size: 13px;
                     font-weight: bold;
                     cursor: pointer;
+                    pointer-events: auto;
                     box-shadow: 0 0 8px var(--neon-cyan, #00e5ff), inset 0 0 4px var(--neon-cyan, #00e5ff);
                     transition: transform 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
                     touch-action: manipulation;
@@ -113,7 +128,7 @@ export function obtenerClaseMenuRadialOverlay() {
                 }
                 .cyber-btn-norte    { top: 17px;  left: 57px; }
                 .cyber-btn-noreste  { top: 34px;  left: 98px; }
-                .cyber-btn-este     { top: 75px;  left: 115px;}
+                .cyber-btn-este     { top: 75px;  left: 115px; }
                 .cyber-btn-sudeste  { top: 116px; left: 98px; }
                 .cyber-btn-sur      { top: 133px; left: 57px; }
                 .cyber-btn-suroeste { top: 116px; left: 16px; }
@@ -147,9 +162,16 @@ export function obtenerClaseMenuRadialOverlay() {
         attachEvents() {
             if (!this.container) return;
 
+            this.container.addEventListener("pointerdown", (e) => {
+                e.stopPropagation();
+            });
+
             const bindAction = (selector, actionName, handler) => {
                 const btn = this.container.querySelector(selector);
                 if (btn) {
+                    btn.addEventListener("pointerdown", (e) => {
+                        e.stopPropagation();
+                    });
                     btn.addEventListener("click", (e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -190,11 +212,18 @@ export function obtenerClaseMenuRadialOverlay() {
         onRemove() {
             if (this.container && this.container.parentNode) {
                 this.container.parentNode.removeChild(this.container);
-                this.container = null;
+            }
+            this.container = null;
+            if (window.overlayMenuActivo === this) {
+                window.overlayMenuActivo = null;
             }
         }
     }
 
     window.MenuRadialOverlayClass = MenuRadialOverlay;
     return MenuRadialOverlay;
+}
+
+if (typeof window !== "undefined") {
+    window.obtenerClaseMenuRadialOverlay = obtenerClaseMenuRadialOverlay;
 }

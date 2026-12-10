@@ -6,38 +6,14 @@
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../mensajero-persistencia.js";
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "../mapa/zonificacion/estandar-zonas.js";
+import { obtenerIdUnicoParada, recalcularSecuenciasGlobales } from "./rutas-normalizador.js";
 
 let itemArrastrado = null;
 let touchElementoInicial = null;
 
-/**
- * Sanitiza identificadores de parada removiendo prefijos HTML o signos de numeral.
- * @param {string} rawId 
- * @returns {string}
- */
-function limpiarIdParada(rawId) {
-    if (!rawId || rawId === "N/A" || rawId === "undefined" || rawId === "null") return "";
-    return String(rawId).replace(/^#/, "").trim();
-}
-
-/**
- * Extrae y sanitiza la clave primaria única real de la parada (priorizando SSC / SCC del negocio).
- * @param {Object|string} parada 
- * @returns {string}
- */
-function obtenerClavePrimariaParada(parada) {
-    if (!parada) return "";
-    if (typeof parada === "string") return limpiarIdParada(parada);
-    const raw = parada.ssc || parada.scc || parada.id || parada.idParada || "";
-    return limpiarIdParada(raw);
-}
-
-/**
- * Fuerza la visibilidad DOM y la transición limpia hacia el visor de mapa.
- */
 function ejecutarNavegacionTransicion(targetContainer) {
     console.log(`🔄 [NAVEGACION_ROBUSTA]: Redirigiendo atómicamente a -> ${targetContainer}`);
-    
+
     window.__BLOQUEAR_REBOOT_VISTA__ = true;
     localStorage.setItem("vista_activa", targetContainer);
 
@@ -74,9 +50,6 @@ function ejecutarNavegacionTransicion(targetContainer) {
     }, 150);
 }
 
-/**
- * Re-intenta el centrado en el mapa esperando a que la instancia de Google Maps esté completamente lista.
- */
 function ejecutarCentradoConRetry(paramsTarget, maxIntentos = 12, intervaloMs = 300) {
     let intentos = 0;
 
@@ -87,7 +60,7 @@ function ejecutarCentradoConRetry(paramsTarget, maxIntentos = 12, intervaloMs = 
         if (mapaInstancia) {
             clearInterval(timer);
             console.log(`🎯 [RUTAS_UI_RETRY]: Visor de mapa detectado al intento #${intentos}. Ejecutando centrado de parada...`);
-            
+
             if (typeof window.centrarMapaEnParadaPorClave === "function") {
                 window.centrarMapaEnParadaPorClave(paramsTarget);
             } else if (typeof window.enfocarMarcadorEspecifico === "function") {
@@ -103,11 +76,6 @@ function ejecutarCentradoConRetry(paramsTarget, maxIntentos = 12, intervaloMs = 
     }, intervaloMs);
 }
 
-/**
- * Renderiza la UI de acordeones por zona incorporando clustering, subgrupos y selectores reactivos de inicio/fin.
- * 
- * @param {Array<Object>|Promise<Array<Object>>} listaPedidosParam
- */
 export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
     console.log(">>> [RUTAS_UI]: Ejecutando renderizarParadasZonificadasUI con sincronización reactiva...");
 
@@ -123,9 +91,7 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
         listaPedidos = (await obtenerParadasGuardadas()) || [];
     }
 
-    // Sincronización inmediata de cachés RAM globales
-    const copiaSincronizada = structuredClone(listaPedidos);
-    window.__CACHE_PARADAS_MACONDO__ = copiaSincronizada;
+    window.__CACHE_PARADAS_MACONDO__ = structuredClone(listaPedidos);
     window.paradasMemoriaLocal = structuredClone(listaPedidos);
     window.paradasRutaActiva = structuredClone(listaPedidos);
     window.pedidosGlobales = structuredClone(listaPedidos);
@@ -137,7 +103,6 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
         return;
     }
 
-    // Agrupar pedidos estrictamente por la clave canónica de zona
     const zonasMap = {};
     listaPedidos.forEach((ped) => {
         const claveCanonica = estandarizarZonaCanonica(obtenerZonaParadaCanonica(ped));
@@ -146,7 +111,6 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
     });
 
     Object.entries(zonasMap).forEach(([claveCanonica, paradasZona]) => {
-        // Ordenar paradas por consecutivo/secuencia de zona de forma ascendente
         paradasZona.sort((a, b) => {
             const seqA = parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || 0, 10);
             const seqB = parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || 0, 10);
@@ -171,7 +135,6 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
             <span class="badge-zone" style="background-color: ${colorHex}; color: #0d1117; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 0.75rem;">${claveCanonica}</span>
         `;
 
-        // BARRA DE ACCIONES DE ZONA CON SELECTORES REACTIVOS DE PUNTO INICIAL Y FINAL
         const accionesContainer = document.createElement("div");
         accionesContainer.className = "zona-acciones-container";
         accionesContainer.style.cssText = "background: #080b10; border-bottom: 1px solid #30363d; padding: 8px; margin-top: 6px; margin-bottom: 8px;";
@@ -195,13 +158,12 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
         let inicioPersistido = null;
         let finPersistido = null;
 
-        // Re-indexar y construir opciones sincronizadas dinámicamente con las posiciones 1..N
         paradasZona.forEach((p, indexP) => {
-            const pId = obtenerClavePrimariaParada(p);
+            const pId = obtenerIdUnicoParada(p);
             const consec = indexP + 1;
             p.consecutivoZona = consec;
             const pNombre = p.destinatario || p.cliente || `Stop #${consec}`;
-            
+
             selectInicio.add(new Option(`[#${consec}] ${pNombre}`, pId));
             selectFin.add(new Option(`[#${consec}] ${pNombre}`, pId));
 
@@ -246,7 +208,6 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
         accionesContainer.appendChild(selectoresBar);
         accionesContainer.appendChild(botonesBar);
 
-        // CONTENEDOR DE PARADAS CON CLUSTERING
         const listContainer = document.createElement("div");
         listContainer.className = "paradas-drag-list";
         listContainer.style.padding = "4px";
@@ -254,7 +215,7 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
         let ultimoGrupoRenderizado = null;
 
         paradasZona.forEach((parada, idx) => {
-            const rawId = obtenerClavePrimariaParada(parada);
+            const rawId = obtenerIdUnicoParada(parada);
             const numSecuencia = idx + 1;
 
             if (parada.grupoId && parada.grupoId !== ultimoGrupoRenderizado) {
@@ -310,9 +271,6 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
     console.log("🟢 [RUTAS_UI]: Renderizado dinámico de acordeones completado con selectores reactivos.");
 }
 
-/**
- * Event delegation unificado para acciones de botones globales y de fila.
- */
 function vincularEventosGlobalesAcciones(contenedor) {
     contenedor.onclick = async (e) => {
         const btn = e.target.closest("button");
@@ -325,40 +283,30 @@ function vincularEventosGlobalesAcciones(contenedor) {
         const detailsPadre = btn.closest(".cyber-accordion");
 
         const action = btn.dataset.accionRuta || btn.dataset.accionParada || btn.dataset.action;
-        
-        // Búsqueda jerárquica para determinar la zona real antes de caer en 'GENERAL'
+
         const zonaRaw = btn.dataset.zona || cardPadre?.dataset.zona || detailsPadre?.dataset.zona || localStorage.getItem("zona_activa_operacion") || "GENERAL";
         const zona = estandarizarZonaCanonica(zonaRaw);
-        
+
         const rawId = btn.dataset.idParada || btn.dataset.id || cardPadre?.dataset.idParada || cardPadre?.dataset.id;
-        const idParada = obtenerClavePrimariaParada(rawId);
+        const idParada = obtenerIdUnicoParada(rawId);
         const consecutivo = btn.dataset.consecutivo || cardPadre?.dataset.consecutivo;
 
         localStorage.setItem("zona_activa_operacion", zona);
         window.zonaActivaOperacion = zona;
 
-        console.log(`⚡ [RUTAS_UI_ACTION]: Clic capturado -> Acción: ${action} | Zona: ${zona} | Target ID: ${idParada || 'N/A'}`);
+        console.log(`⚡ [RUTAS_UI_ACTION]: Clic capturado -> Acción: ${action} | Zona: ${zona} | Target ID: ${idParada || "N/A"}`);
 
         switch (action) {
             case "mapa":
             case "ver-mapa":
-                console.log(`🗺️ [RUTAS_UI]: Enfocando punto en mapa. Zona: ${zona} | ID: ${idParada || 'GENERAL'}`);
-
-                // 1. Forzar transición de vista hacia el contenedor del mapa
                 ejecutarNavegacionTransicion("#mapa-fullscreen-container");
-
-                // 2. Ejecutar handler global de aislamiento de zona
                 if (typeof window.verMapaZona === "function") {
-                    window.verMapaZona(zona);
-                } else if (typeof window.iniciarRutaZona === "function") {
-                    window.iniciarRutaZona(zona);
+                    await window.verMapaZona(zona);
                 }
-
-                // 3. Iniciar polling de centrado para la parada objetivo
                 if (idParada) {
                     ejecutarCentradoConRetry({
-                        idParada: idParada,
-                        zona: zona,
+                        idParada,
+                        zona,
                         consecutivoZona: consecutivo
                     });
                 }
@@ -366,27 +314,22 @@ function vincularEventosGlobalesAcciones(contenedor) {
 
             case "optimizar":
             case "optimizar-ruta":
-                if (typeof window.optimizarProximidadZona === "function") {
-                    await window.optimizarProximidadZona(zona);
-                } else if (typeof window.optimizarRutaPorProximidadZona === "function") {
+                if (typeof window.optimizarRutaPorProximidadZona === "function") {
                     await window.optimizarRutaPorProximidadZona(zona);
-                } else {
-                    console.log(`⚡ [RUTAS_UI]: Ejecutando reordenamiento local por proximidad (Nearest Neighbor)...`);
-                    await reordenarPorProximidadLocal(zona);
                 }
                 break;
 
             case "iniciar":
             case "iniciar-ruta":
                 if (typeof window.iniciarRutaZona === "function") {
-                    window.iniciarRutaZona(zona);
+                    await window.iniciarRutaZona(zona);
                 }
                 break;
 
             case "planillar":
             case "planillar-ruta":
                 if (typeof window.planillarRutaZona === "function") {
-                    window.planillarRutaZona(zona);
+                    await window.planillarRutaZona(zona);
                 }
                 break;
 
@@ -394,8 +337,6 @@ function vincularEventosGlobalesAcciones(contenedor) {
             case "arriba":
                 if (typeof window.reordenarParadaManual === "function") {
                     await window.reordenarParadaManual(idParada, -1, zona);
-                } else if (typeof window.moverParadaManual === "function") {
-                    await window.moverParadaManual(idParada, -1, zona);
                 }
                 break;
 
@@ -403,8 +344,6 @@ function vincularEventosGlobalesAcciones(contenedor) {
             case "abajo":
                 if (typeof window.reordenarParadaManual === "function") {
                     await window.reordenarParadaManual(idParada, 1, zona);
-                } else if (typeof window.moverParadaManual === "function") {
-                    await window.moverParadaManual(idParada, 1, zona);
                 }
                 break;
 
@@ -413,7 +352,7 @@ function vincularEventosGlobalesAcciones(contenedor) {
                 if (typeof window.editarParadaManual === "function") {
                     await window.editarParadaManual(idParada, zona);
                 } else if (typeof window.mostrarModalGestionParadaUI === "function") {
-                    window.mostrarModalGestionParadaUI(idParada);
+                    await window.mostrarModalGestionParadaUI(idParada);
                 }
                 break;
 
@@ -421,8 +360,6 @@ function vincularEventosGlobalesAcciones(contenedor) {
             case "borrar":
                 if (typeof window.borrarParadaLocalUI === "function") {
                     await window.borrarParadaLocalUI(idParada);
-                } else if (typeof window.eliminarParadaUI === "function") {
-                    window.eliminarParadaUI(e, idParada);
                 }
                 break;
 
@@ -432,111 +369,6 @@ function vincularEventosGlobalesAcciones(contenedor) {
     };
 }
 
-/**
- * Algoritmo Nearest Neighbor para optimización Local-First respetando Inicio y Fin fijados en UI.
- */
-async function reordenarPorProximidadLocal(zonaTarget) {
-    const zonaCanon = estandarizarZonaCanonica(zonaTarget);
-    console.log(`⚡ [RUTAS_UI_LOCAL]: Iniciando optimización local por proximidad para zona: ${zonaCanon}`);
-
-    let paradas = (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || [];
-    if (!paradas.length) return;
-
-    const delGrupo = paradas.filter(p => estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zonaCanon);
-    const otras = paradas.filter(p => estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) !== zonaCanon);
-
-    if (delGrupo.length < 2) return;
-
-    const selectInicio = document.getElementById(`select-inicio-${zonaCanon}`);
-    const selectFin = document.getElementById(`select-fin-${zonaCanon}`);
-
-    const idInicio = selectInicio ? obtenerClavePrimariaParada(selectInicio.value) : null;
-    const idFin = selectFin ? obtenerClavePrimariaParada(selectFin.value) : null;
-
-    let pendientes = [...delGrupo];
-
-    pendientes.forEach(p => {
-        p.esInicioZona = false;
-        p.esFinZona = false;
-    });
-
-    let origen = idInicio ? pendientes.find(p => obtenerClavePrimariaParada(p) === idInicio) : null;
-    let destino = idFin ? pendientes.find(p => obtenerClavePrimariaParada(p) === idFin) : null;
-
-    if (origen) {
-        origen.esInicioZona = true;
-        pendientes = pendientes.filter(p => obtenerClavePrimariaParada(p) !== obtenerClavePrimariaParada(origen));
-        console.log(`📍 [OPTIMIZAR_LOCAL]: Origen fijado -> ${origen.destinatario || origen.cliente}`);
-    } else {
-        origen = pendientes.shift();
-    }
-
-    if (destino) {
-        destino.esFinZona = true;
-        pendientes = pendientes.filter(p => obtenerClavePrimariaParada(p) !== obtenerClavePrimariaParada(destino));
-        console.log(`🏁 [OPTIMIZAR_LOCAL]: Destino fijado -> ${destino.destinatario || destino.cliente}`);
-    }
-
-    let reordenadas = [origen];
-    let actual = origen;
-
-    while (pendientes.length > 0) {
-        let latA = parseFloat(actual.latitud || actual.lat || 0);
-        let lngA = parseFloat(actual.longitud || actual.lng || 0);
-
-        let masCercanoIdx = 0;
-        let minDist = Infinity;
-
-        pendientes.forEach((p, idx) => {
-            let latB = parseFloat(p.latitud || p.lat || 0);
-            let lngB = parseFloat(p.longitud || p.lng || 0);
-            let dist = Math.hypot(latB - latA, lngB - lngA);
-
-            if (dist < minDist) {
-                minDist = dist;
-                masCercanoIdx = idx;
-            }
-        });
-
-        actual = pendientes.splice(masCercanoIdx, 1)[0];
-        if (actual) reordenadas.push(actual);
-    }
-
-    if (destino && obtenerClavePrimariaParada(origen) !== obtenerClavePrimariaParada(destino)) {
-        reordenadas.push(destino);
-    }
-
-    const TAMANO_CLUSTER = 4;
-    reordenadas.forEach((p, idx) => {
-        const numSec = idx + 1;
-        p.consecutivoZona = numSec;
-        p.secuenciaZona = numSec;
-        p.secuencia = numSec;
-        p.orden = numSec;
-        p.grupoId = `GRUPO-${Math.ceil(numSec / TAMANO_CLUSTER).toString().padStart(2, "0")}`;
-        p.updated_at = new Date().toISOString();
-    });
-
-    const finalLista = [...otras, ...reordenadas];
-
-    await guardarRutaZonificada(finalLista);
-
-    window.__CACHE_PARADAS_MACONDO__ = structuredClone(finalLista);
-    window.paradasMemoriaLocal = structuredClone(finalLista);
-    window.paradasRutaActiva = structuredClone(finalLista);
-    window.pedidosGlobales = structuredClone(finalLista);
-
-    if (typeof window.actualizarPuntosEnMapa === "function") {
-        window.actualizarPuntosEnMapa(finalLista, 0);
-    }
-
-    await renderizarParadasZonificadasUI(finalLista);
-    console.log(`✅ [OPTIMIZAR_LOCAL]: ⚡ Paradas de ${zonaCanon} optimizadas respetando Inicio/Fin.`);
-}
-
-/**
- * Vincula eventos nativos Drag & Drop y Touch para interacción PWA en móviles.
- */
 function vincularEventosDragDrop(cardElement, zonaNombre) {
     cardElement.addEventListener("dragstart", (e) => {
         itemArrastrado = cardElement;
@@ -613,18 +445,15 @@ function vincularEventosDragDrop(cardElement, zonaNombre) {
     });
 }
 
-/**
- * Persiste la nueva secuencia atómicamente en IndexedDB.
- */
 async function guardarNuevaSecuenciaZona(contenedorPadre, zonaNombre) {
     const cards = contenedorPadre.querySelectorAll(".parada-card");
     const targetCanonico = estandarizarZonaCanonica(zonaNombre);
 
-    let todasLasParadas = (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || [];
+    const todasLasParadas = (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || [];
 
     const ordenMapa = new Map();
     cards.forEach((card, index) => {
-        const id = obtenerClavePrimariaParada(card.dataset.idParada || card.dataset.id);
+        const id = obtenerIdUnicoParada(card.dataset.idParada || card.dataset.id);
         const strongEl = card.querySelector("strong");
         if (strongEl) {
             strongEl.textContent = strongEl.textContent.replace(/\[#\d+\]/, `[#${index + 1}]`);
@@ -633,43 +462,42 @@ async function guardarNuevaSecuenciaZona(contenedorPadre, zonaNombre) {
         ordenMapa.set(String(id), index + 1);
     });
 
-    const TAMANO_CLUSTER = 4;
-    todasLasParadas.forEach((p) => {
-        const pId = obtenerClavePrimariaParada(p);
-        if (estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === targetCanonico && ordenMapa.has(pId)) {
-            const nuevaSec = ordenMapa.get(pId);
-            p.consecutivoZona = nuevaSec;
-            p.secuenciaZona = nuevaSec;
-            p.secuencia = nuevaSec;
-            p.orden = nuevaSec;
-            p.grupoId = `GRUPO-${Math.ceil(nuevaSec / TAMANO_CLUSTER).toString().padStart(2, "0")}`;
-            p.updated_at = new Date().toISOString();
-        }
-    });
+    const paradasZonaActualizadas = todasLasParadas
+        .filter((p) => estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === targetCanonico)
+        .map((p) => {
+            const pId = obtenerIdUnicoParada(p);
+            const nuevaSec = ordenMapa.get(pId) || p.consecutivoZona || 1;
+            return {
+                ...structuredClone(p),
+                consecutivoZona: nuevaSec,
+                secuenciaZona: nuevaSec,
+                updated_at: new Date().toISOString()
+            };
+        })
+        .sort((a, b) => a.consecutivoZona - b.consecutivoZona);
 
-    todasLasParadas.sort((a, b) => {
-        const seqA = parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || 0, 10);
-        const seqB = parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || 0, 10);
-        return seqA - seqB;
-    });
+    const otrasZonas = todasLasParadas
+        .filter((p) => estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) !== targetCanonico)
+        .map((p) => structuredClone(p));
 
-    await guardarRutaZonificada(todasLasParadas);
+    const listaGlobalActualizada = recalcularSecuenciasGlobales([...otrasZonas, ...paradasZonaActualizadas]);
 
-    window.__CACHE_PARADAS_MACONDO__ = structuredClone(todasLasParadas);
-    window.paradasMemoriaLocal = structuredClone(todasLasParadas);
-    window.paradasRutaActiva = structuredClone(todasLasParadas);
-    window.pedidosGlobales = structuredClone(todasLasParadas);
+    await guardarRutaZonificada(listaGlobalActualizada);
+
+    window.__CACHE_PARADAS_MACONDO__ = structuredClone(listaGlobalActualizada);
+    window.paradasMemoriaLocal = structuredClone(listaGlobalActualizada);
+    window.paradasRutaActiva = structuredClone(listaGlobalActualizada);
+    window.pedidosGlobales = structuredClone(listaGlobalActualizada);
 
     console.log(`💾 [LOCAL_FIRST]: Secuencia reordenada guardada para ${targetCanonico}.`);
 
     if (typeof window.actualizarPuntosEnMapa === "function") {
-        window.actualizarPuntosEnMapa(todasLasParadas, 0);
+        window.actualizarPuntosEnMapa(listaGlobalActualizada, 0);
     }
 
-    await renderizarParadasZonificadasUI(todasLasParadas);
+    await renderizarParadasZonificadasUI(listaGlobalActualizada);
 }
 
-// BINDING GLOBAL
 if (typeof window !== "undefined") {
     window.renderizarParadasZonificadasUI = renderizarParadasZonificadasUI;
 }

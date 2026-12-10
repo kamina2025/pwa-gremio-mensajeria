@@ -1,0 +1,688 @@
+<!-- Ruta: pwa-gremio-mensajeria/pwa-cliente/index.html -->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#071914">
+  <title>Macondo Solar · Envía, Recibe y Apoya Comercios Locales</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- BACKDROP PARA SIDEBAR EN MÓVIL -->
+  <div class="sidebar-backdrop" id="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+
+  <div class="app-shell">
+    <!-- SIDEBAR DE NAVEGACIÓN -->
+    <aside class="app-sidebar" id="app-sidebar" aria-label="Menú principal">
+      <div class="sidebar-brand">
+        <div class="brand-emblema">🌿</div>
+        <div>
+          <span class="brand-titulo">MACONDO SOLAR</span>
+          <span class="brand-sub">Red Ciudadana y Aliados</span>
+        </div>
+        <button type="button" class="btn-cerrar-sidebar" onclick="toggleSidebar(false)" aria-label="Cerrar menú">✕</button>
+      </div>
+
+      <div class="sidebar-tarjeta-energia">
+        <div class="energia-fila">
+          <span>☀️ Ecosistema Justo</span>
+          <span class="pill-activa">0% COMISIÓN</span>
+        </div>
+        <p class="energia-desc">Pide a negocios de tu barrio o envía paquetes punto a punto sin intermediarios.</p>
+      </div>
+
+      <nav class="sidebar-nav">
+        <button type="button" class="nav-item active" data-vista="vista-solicitar" onclick="navegarVista('vista-solicitar')">
+          <span class="nav-icono">🚲</span>
+          <span class="nav-texto">Solicitar Mensajero</span>
+        </button>
+        <button type="button" class="nav-item" data-vista="vista-negocios" onclick="navegarVista('vista-negocios')">
+          <span class="nav-icono">🏪</span>
+          <span class="nav-texto">Negocios Aliados</span>
+          <span class="nav-badge verde" id="badge-contador-aliados">PGP</span>
+        </button>
+        <button type="button" class="nav-item" data-vista="vista-recibir" onclick="navegarVista('vista-recibir')">
+          <span class="nav-icono">📬</span>
+          <span class="nav-texto">Recibir / Rastrear</span>
+        </button>
+        <button type="button" class="nav-item" data-vista="vista-envios" onclick="navegarVista('vista-envios')">
+          <span class="nav-icono">📦</span>
+          <span class="nav-texto">Mis Envíos</span>
+          <span class="nav-badge" id="badge-contador-envios">0</span>
+        </button>
+        <button type="button" class="nav-item" data-vista="vista-perfil" onclick="navegarVista('vista-perfil')">
+          <span class="nav-icono">🌻</span>
+          <span class="nav-texto">Mi Perfil</span>
+        </button>
+        <button type="button" class="nav-item" data-vista="vista-config" onclick="navegarVista('vista-config')">
+          <span class="nav-icono">⚙️</span>
+          <span class="nav-texto">Configuraciones</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-nodo-info">
+          <span>Nodo Ciudadano Dual · Cali</span>
+          <span id="sidebar-reloj">00:00:00 COT</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CONTENEDOR PRINCIPAL -->
+    <div class="app-workspace">
+      <!-- BARRA SUPERIOR -->
+      <header class="app-topbar">
+        <div class="topbar-izq">
+          <button type="button" class="btn-menu-hamburguesa" onclick="toggleSidebar(true)" aria-label="Abrir menú lateral">
+            ☰
+          </button>
+          <div class="topbar-titulos">
+            <span class="topbar-kicker">COMERCIO LOCAL Y MENSAJERÍA SOLIDARIA</span>
+            <h1 id="topbar-titulo-vista">Solicitar Mensajero</h1>
+          </div>
+        </div>
+        <div class="topbar-der">
+          <span class="chip-solar" title="Modo Local-First activo">🌱 Local-First</span>
+          <span class="chip-reloj" id="reloj-nodo">00:00 COT</span>
+          <button type="button" class="btn-topbar-icon" onclick="navegarVista('vista-config')" title="Configuraciones" aria-label="Configuraciones">
+            ⚙️
+          </button>
+        </div>
+      </header>
+
+      <!-- ÁREA DE VISTAS DINÁMICAS -->
+      <main class="app-main">
+
+        <!-- ===============================================================
+             VISTA 1: SOLICITAR MENSAJERO (ENVÍOS PARTICULARES)
+             =============================================================== -->
+        <section id="vista-solicitar" class="app-view active">
+          <div class="banner-solarpunk">
+            <div class="banner-icono">☀️</div>
+            <div class="banner-contenido">
+              <strong>Envíos ciudadanos punto a punto</strong>
+              <p>Conecta directo con mensajeros de tu barrio. Sin tarifas dinámicas abusivas ni intermediarios extractivos.</p>
+            </div>
+          </div>
+
+          <!-- TARJETA PUNTO A: RECOLECCIÓN -->
+          <article class="card-solar">
+            <div class="card-header-solar">
+              <h2><span>01</span> Punto de Recogida (Remitente)</h2>
+              <button type="button" class="btn-pill-accion" onclick="autocompletarDesdePerfil()">
+                🌻 Usar mi perfil
+              </button>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="campo-grupo">
+                <label for="remitente-nombre">Nombre de quien entrega</label>
+                <input type="text" class="input-solar" id="remitente-nombre" placeholder="Ej: Camila Restrepo" autocomplete="name">
+              </div>
+              <div class="campo-grupo">
+                <label for="remitente-tel">Celular de contacto</label>
+                <input type="tel" class="input-solar" id="remitente-tel" placeholder="Ej: 3151234567" autocomplete="tel">
+              </div>
+            </div>
+
+            <div class="campo-grupo" style="margin-top: 12px;">
+              <label for="comun-origen">Dirección o coordenadas de recogida</label>
+              <div class="input-con-geo">
+                <input type="text" class="input-solar" id="comun-origen" placeholder="Ej: Cra 15 # 28-40, Barrio Obrero" autocomplete="off">
+                <button type="button" class="btn-geo-solar" onclick="capturarGeolocalizacion('origen')">
+                  📍 GPS
+                </button>
+              </div>
+              <span class="telemetria-texto" id="geo-log-origen" aria-live="polite">Sensor GPS en espera</span>
+            </div>
+          </article>
+
+          <!-- TARJETA PUNTO B: ENTREGA -->
+          <article class="card-solar">
+            <div class="card-header-solar">
+              <h2><span>02</span> Punto de Entrega (Destinatario)</h2>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="campo-grupo">
+                <label for="destinatario-nombre">Nombre de quien recibe</label>
+                <input type="text" class="input-solar" id="destinatario-nombre" placeholder="Ej: Mateo Valencia" autocomplete="off">
+              </div>
+              <div class="campo-grupo">
+                <label for="destinatario-tel">Celular destinatario</label>
+                <input type="tel" class="input-solar" id="destinatario-tel" placeholder="Ej: 3209876543" autocomplete="off">
+              </div>
+            </div>
+
+            <div class="campo-grupo" style="margin-top: 12px;">
+              <label for="comun-destino">Dirección o coordenadas de entrega</label>
+              <div class="input-con-geo">
+                <input type="text" class="input-solar" id="comun-destino" placeholder="Ej: Calle 5 # 38-25, San Fernando" autocomplete="off">
+                <button type="button" class="btn-geo-solar" onclick="capturarGeolocalizacion('destino')">
+                  📍 GPS
+                </button>
+              </div>
+              <span class="telemetria-texto" id="geo-log-destino" aria-live="polite">Sensor GPS en espera</span>
+            </div>
+          </article>
+
+          <!-- TARJETA DETALLES Y COTIZACIÓN TRANSPARENTE -->
+          <article class="card-solar">
+            <div class="card-header-solar">
+              <h2><span>03</span> Detalles del Paquete y Aporte Justo</h2>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="campo-grupo">
+                <label for="comun-tipo-envio">Categoría de envío</label>
+                <select class="input-solar" id="comun-tipo-envio" onchange="recalcularSiActivo()">
+                  <option value="documentos">📄 Documentos / Llaves</option>
+                  <option value="paquete_pequeno" selected>📦 Paquete Pequeño (Hasta 3 kg)</option>
+                  <option value="encomienda_mediana">🎒 Encomienda Mediana (3 - 10 kg)</option>
+                  <option value="diligencia">🤝 Diligencia / Encargo Personal</option>
+                </select>
+              </div>
+
+              <div class="campo-grupo">
+                <label for="comun-distancia-est">Distancia estimada del recorrido</label>
+                <select class="input-solar" id="comun-distancia-est" onchange="recalcularSiActivo()">
+                  <option value="2.5">Trayecto Cercano (~2.5 km · Mismo sector)</option>
+                  <option value="5.0" selected>Trayecto Urbano (~5.0 km · Interbarrios)</option>
+                  <option value="8.5">Trayecto Largo (~8.5 km · Cruce de ciudad)</option>
+                  <option value="12.0">Trayecto Extendido (~12.0 km · Extremo a extremo)</option>
+                </select>
+              </div>
+
+              <div class="campo-grupo">
+                <label for="comun-carga">¿Qué envías?</label>
+                <input type="text" class="input-solar" id="comun-carga" placeholder="Ej: Sobre sellado / Caja de libros">
+              </div>
+
+              <div class="campo-grupo">
+                <label for="comun-pago">Forma de pago directo al mensajero</label>
+                <select class="input-solar" id="comun-pago">
+                  <option value="EFECTIVO_ORIGEN">💵 Efectivo al entregar paquete (Punto A)</option>
+                  <option value="EFECTIVO_DESTINO">💵 Efectivo contra entrega (Punto B)</option>
+                  <option value="TRANSFERENCIA_NEQUI">📲 Nequi / Daviplata al mensajero</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- DESGLOSE DE COTIZACIÓN SOLARPUNK -->
+            <div class="panel-cotizacion-solar" id="modulo-contra-monopolio" style="display: none;" aria-live="polite">
+              <div class="cotizacion-top">
+                <span class="cotizacion-titulo">☀️ Semilla de Cotización Transparente</span>
+                <span class="pill-telemetria" id="badge-telemetria-ruta">Estimación urbana</span>
+              </div>
+
+              <div class="comparativa-grid">
+                <div class="comp-box comp-mercado">
+                  <span class="comp-lbl">Apps Tradicionales (~42% extra)</span>
+                  <strong class="comp-val tachado" id="precio-corpo">$0 COP</strong>
+                </div>
+                <div class="comp-box comp-justo">
+                  <span class="comp-lbl">Total Justo Macondo</span>
+                  <strong class="comp-val" id="precio-macondo">$0 COP</strong>
+                </div>
+                <div class="comp-box comp-ahorro">
+                  <span class="comp-lbl">Ahorro en tu bolsillo</span>
+                  <strong class="comp-val" id="precio-ahorro">$0 COP (0%)</strong>
+                </div>
+              </div>
+
+              <div class="desglose-caja">
+                <h3>Distribución abierta de tu aporte:</h3>
+                <div class="desglose-linea">
+                  <span>• Energía y rodamiento (combustible / mantenimiento):</span>
+                  <span id="calc-rodamiento">$0 COP</span>
+                </div>
+                <div class="desglose-linea">
+                  <span>• Tiempo vital y labor del mensajero:</span>
+                  <span id="calc-tiempo">$0 COP</span>
+                </div>
+                <div class="desglose-linea desglose-destacado verde">
+                  <span>= Honorario íntegro para el mensajero (100%):</span>
+                  <span id="calc-honorario">$0 COP</span>
+                </div>
+                <div class="desglose-divider"></div>
+                <div class="desglose-linea">
+                  <span>• Aporte al desarrollador y código libre:</span>
+                  <span id="calc-dev">$250 COP</span>
+                </div>
+                <div class="desglose-linea">
+                  <span>• Aporte al fondo común cooperativo (Arca):</span>
+                  <span id="calc-arca">$250 COP</span>
+                </div>
+                <div class="desglose-linea desglose-destacado dorado">
+                  <span>= Sostenibilidad de red (reportada por mensajero):</span>
+                  <span id="calc-servicio">$500 COP</span>
+                </div>
+              </div>
+
+              <p class="nota-etica">
+                🌿 El mensajero recibe el 100% de sus honorarios sin comisiones abusivas. Los $500 COP de red financian el desarrollo abierto ($250) y el respaldo solidario ($250).
+              </p>
+            </div>
+
+            <div class="acciones-formulario">
+              <button type="button" class="btn-solar btn-solar-secundario" onclick="calcularTarifaSoberanaReal()">
+                🧮 Calcular Aporte Justo
+              </button>
+              <button type="button" class="btn-solar btn-solar-primario" id="btn-comun-lanzar" onclick="lanzarPedidoComun()" disabled>
+                🌱 Publicar y Llamar Mensajero
+              </button>
+            </div>
+          </article>
+
+          <!-- TARJETA DE CONFIRMACIÓN POST-ENVÍO -->
+          <article class="card-solar card-exito" id="panel-contrato-activo" style="display: none;" aria-live="polite">
+            <div class="card-header-solar">
+              <h2><span>✅</span> Envío Sembrado en la Red</h2>
+              <span class="badge-contrato" id="contrato-id-badge">#SOL-0000</span>
+            </div>
+            <p class="texto-exito" id="contrato-resumen-texto"></p>
+            <div class="acciones-formulario">
+              <a id="btn-whatsapp-directo" href="#" target="_blank" rel="noopener" class="btn-solar btn-solar-primario">
+                📲 1. Enviar Orden por WhatsApp al Mensajero
+              </a>
+              <a id="btn-whatsapp-destinatario" href="#" target="_blank" rel="noopener" class="btn-solar btn-solar-secundario">
+                📬 2. Enviar Rastreo y Llave Token al Destinatario
+              </a>
+              <button type="button" class="btn-solar btn-solar-ghost" onclick="reiniciarFormularioCliente()">
+                + Preparar otro envío
+              </button>
+            </div>
+          </article>
+        </section>
+
+        <!-- ===============================================================
+             VISTA 2: NEGOCIOS Y RESTAURANTES ASOCIADOS
+             =============================================================== -->
+        <section id="vista-negocios" class="app-view">
+          <div class="banner-solarpunk">
+            <div class="banner-icono">🏪</div>
+            <div class="banner-contenido">
+              <strong>Comercios y Restaurantes Asociados · 0% Comisión</strong>
+              <p>Pide directo a precio real de carta. Visibilidad ordenada por reputación PGP verificada por la comunidad, nunca por pauta paga.</p>
+            </div>
+          </div>
+
+          <!-- BUSCADOR Y FILTROS POR CATEGORÍA -->
+          <article class="card-solar">
+            <div class="card-header-solar">
+              <h2><span>🏅</span> Directorio Ordenado por Reputación PGP</h2>
+              <span class="pill-telemetria">Tablero Comunitario</span>
+            </div>
+
+            <div class="campo-grupo">
+              <input type="search" class="input-solar" id="buscador-negocios" placeholder="🔍 Buscar restaurante, plato, panadería o barrio..." oninput="filtrarNegociosAliados()">
+            </div>
+
+            <div class="filtros-categorias-row" id="filtros-categorias-negocios">
+              <button type="button" class="chip-filtro active" data-cat="TODOS" onclick="seleccionarCategoriaNegocio('TODOS')">🌿 Todos</button>
+              <button type="button" class="chip-filtro" data-cat="RESTAURANTE" onclick="seleccionarCategoriaNegocio('RESTAURANTE')">🍽️ Restaurantes</button>
+              <button type="button" class="chip-filtro" data-cat="PANADERIA_CAFE" onclick="seleccionarCategoriaNegocio('PANADERIA_CAFE')">🥖 Panadería & Café</button>
+              <button type="button" class="chip-filtro" data-cat="TIENDA_MERCADO" onclick="seleccionarCategoriaNegocio('TIENDA_MERCADO')">🛒 Tienda & Mercado</button>
+            </div>
+
+            <!-- LISTADO DE COMERCIOS ASOCIADOS -->
+            <div id="grid-negocios-aliados" class="negocios-aliados-grid"></div>
+          </article>
+
+          <!-- PANEL DE PEDIDO AL NEGOCIO SELECCIONADO -->
+          <article class="card-solar card-pedido-negocio" id="panel-pedido-negocio" style="display: none;" aria-live="polite">
+            <div class="card-header-solar">
+              <h2><span>🛒</span> Pedido Directo: <em id="negocio-activo-nombre" style="font-style:normal; color:var(--solar-amber);">Negocio</em></h2>
+              <button type="button" class="btn-pill-peligro" onclick="cerrarPedidoNegocio()">✕ Cerrar</button>
+            </div>
+
+            <div class="negocio-meta-bar" id="negocio-activo-meta"></div>
+
+            <!-- CATÁLOGO RÁPIDO DEL NEGOCIO -->
+            <div class="campo-grupo" style="margin-top: 12px;">
+              <label>Selecciona productos de carta (precio limpio sin recargos):</label>
+              <div id="negocio-catalogo-items" class="catalogo-items-grid"></div>
+            </div>
+
+            <div class="form-grid-2" style="margin-top: 14px;">
+              <div class="campo-grupo">
+                <label for="neg-cliente-nombre">¿Quién recibe el pedido?</label>
+                <input type="text" class="input-solar" id="neg-cliente-nombre" placeholder="Tu nombre completo">
+              </div>
+              <div class="campo-grupo">
+                <label for="neg-cliente-tel">Tu celular de contacto</label>
+                <input type="tel" class="input-solar" id="neg-cliente-tel" placeholder="Ej: 3151234567">
+              </div>
+            </div>
+
+            <div class="campo-grupo" style="margin-top: 12px;">
+              <label for="neg-cliente-direccion">Dirección de entrega de tu domicilio</label>
+              <div class="input-con-geo">
+                <input type="text" class="input-solar" id="neg-cliente-direccion" placeholder="Ej: Calle 9 # 24-18, Apto 302">
+                <button type="button" class="btn-geo-solar" onclick="capturarGpsNegocio()">📍 GPS</button>
+              </div>
+              <span class="telemetria-texto" id="geo-log-negocio">Sensor GPS en espera</span>
+            </div>
+
+            <div class="form-grid-2" style="margin-top: 12px;">
+              <div class="campo-grupo">
+                <label for="neg-distancia-est">Distancia aproximada al negocio</label>
+                <select class="input-solar" id="neg-distancia-est" onchange="actualizarResumenPedidoNegocio()">
+                  <option value="2.5">Cercano (~2.5 km · Mismo barrio)</option>
+                  <option value="5.0" selected>Urbano (~5.0 km · Sector vecino)</option>
+                  <option value="8.5">Largo (~8.5 km · Cruce de zona)</option>
+                </select>
+              </div>
+              <div class="campo-grupo">
+                <label for="neg-nota-comanda">Notas para cocina / tienda</label>
+                <input type="text" class="input-solar" id="neg-nota-comanda" placeholder="Ej: Sin cebolla, traer vuelto de $50mil">
+              </div>
+            </div>
+
+            <!-- RESUMEN FINANCIERO SEPARADO: COMERCIO VS MENSAJERO/RED -->
+            <div class="panel-cotizacion-solar" style="margin-top: 14px;">
+              <div class="cotizacion-top">
+                <span class="cotizacion-titulo">☀️ Liquidación Transparente del Domicilio</span>
+                <span class="pill-telemetria">Comisión comercio: $0 COP</span>
+              </div>
+
+              <div class="desglose-caja">
+                <div class="desglose-linea">
+                  <span>• Pedido para el negocio (100% para el local):</span>
+                  <strong id="neg-resumen-productos">$0 COP</strong>
+                </div>
+                <div class="desglose-linea">
+                  <span>• Honorario íntegro del mensajero (trayecto):</span>
+                  <strong class="txt-secure" id="neg-resumen-honorario">$6.000 COP</strong>
+                </div>
+                <div class="desglose-linea">
+                  <span>• Aporte de red ciudadana ($250 dev + $250 arca):</span>
+                  <strong class="txt-amber">$500 COP</strong>
+                </div>
+                <div class="desglose-divider"></div>
+                <div class="desglose-linea desglose-destacado verde">
+                  <span>= TOTAL A PAGAR AL RECIBIR:</span>
+                  <span id="neg-resumen-total">$6.500 COP</span>
+                </div>
+              </div>
+              <p class="nota-etica">
+                🤝 El negocio recibe íntegro el valor de sus productos. El aporte de $500 COP lo gestiona el mensajero en la red sin afectar la caja del restaurante.
+              </p>
+            </div>
+
+            <div class="acciones-formulario">
+              <button type="button" class="btn-solar btn-solar-primario" onclick="confirmarPedidoNegocioAliado()">
+                🌱 Confirmar Pedido al Negocio y Llamar Mensajero
+              </button>
+            </div>
+          </article>
+
+          <!-- CONFIRMACIÓN DUAL: COMERCIO + MENSAJERO -->
+          <article class="card-solar card-exito" id="panel-confirmacion-negocio" style="display: none;" aria-live="polite">
+            <div class="card-header-solar">
+              <h2><span>✅</span> Pedido Enviado al Comercio y al Pool</h2>
+              <span class="badge-contrato" id="neg-contrato-id">#ALI-0000</span>
+            </div>
+            <p class="texto-exito" id="neg-confirmacion-texto"></p>
+            <div class="acciones-formulario">
+              <a id="btn-wa-comercio-comanda" href="#" target="_blank" rel="noopener" class="btn-solar btn-solar-secundario">
+                🏪 1. Enviar Comanda por WhatsApp al Negocio
+              </a>
+              <a id="btn-wa-mensajero-aliado" href="#" target="_blank" rel="noopener" class="btn-solar btn-solar-primario">
+                🚲 2. Despachar Orden a Mensajero (Pool)
+              </a>
+            </div>
+          </article>
+        </section>
+
+        <!-- ===============================================================
+             VISTA 3: RECIBIR / RASTREAR (ROL DESTINATARIO INTEGRADO)
+             =============================================================== -->
+        <section id="vista-recibir" class="app-view">
+          <div class="banner-solarpunk">
+            <div class="banner-icono">📬</div>
+            <div class="banner-contenido">
+              <strong>Estación Ciudadana de Recepción</strong>
+              <p>Rastrea un paquete o domicilio que viene hacia ti y muestra tu Llave Token al mensajero para validar la entrega física.</p>
+            </div>
+          </div>
+
+          <!-- BUSCADOR DE CONTRATO ENTRANTE -->
+          <article class="card-solar">
+            <div class="card-header-solar">
+              <h2><span>01</span> Monitoreo de Custodia Entrante</h2>
+            </div>
+            <p class="texto-suave" style="margin-bottom: 12px;">
+              Introduce el código de envío (ej. <strong>#SOL-4821</strong> o <strong>#ALI-3012</strong>) o selecciona uno de tus pedidos recientes.
+            </p>
+
+            <div class="input-con-geo">
+              <input type="text" class="input-solar" id="id-contrato-buscar" placeholder="Ej: #SOL-4821" autocomplete="off">
+              <button type="button" class="btn-geo-solar" onclick="buscarContratoEntrante()">
+                🔍 Rastrear
+              </button>
+            </div>
+
+            <div id="chips-envios-recientes-receptor" class="chips-rapidos-row"></div>
+          </article>
+
+          <!-- PANEL DINÁMICO DE VALIDACIÓN FÍSICA Y LLAVE DE CIERRE -->
+          <article class="card-solar card-recepcion-activa" id="panel-estado-entrega" style="display: none;" aria-live="polite">
+            <div class="card-header-solar">
+              <h2><span>🛡️</span> Contrato Comprometido</h2>
+              <span class="badge-contrato" id="txt-id-activo">#SOL-0000</span>
+            </div>
+
+            <div class="telemetria-recepcion-box">
+              <div class="rec-fila">
+                <span class="rec-lbl">Estado de Custodia:</span>
+                <strong class="rec-val verde" id="rec-estado-texto">CUSTODIO_EN_RUTA</strong>
+              </div>
+              <div class="rec-fila">
+                <span class="rec-lbl">Origen / Comercio:</span>
+                <span class="rec-val" id="rec-origen-texto">Nodo Remitente</span>
+              </div>
+              <div class="rec-fila">
+                <span class="rec-lbl">Destino de Entrega:</span>
+                <span class="rec-val" id="rec-destino-texto">Dirección de entrega</span>
+              </div>
+              <div class="rec-fila">
+                <span class="rec-lbl">Contenido / Comanda:</span>
+                <span class="rec-val" id="rec-carga-texto">Paquete ciudadano</span>
+              </div>
+              <div class="rec-fila">
+                <span class="rec-lbl">Valor de Recaudo:</span>
+                <strong class="rec-val dorado" id="rec-recaudo-texto">$0 COP</strong>
+              </div>
+            </div>
+
+            <div class="bloque-token-solarpunk">
+              <span class="token-titulo">🔑 LLAVE DE CIERRE DE CONTRATO (Firma Token)</span>
+              <p class="texto-suave" style="margin: 4px 0 10px 0;">
+                Muestra este código al mensajero cuando tengas el pedido físicamente en tus manos para confirmar la recepción.
+              </p>
+              <div class="token-visor-solar" id="token-display">MCD-00000-SIG</div>
+            </div>
+
+            <div class="acciones-formulario" style="margin-top: 14px;">
+              <button type="button" class="btn-solar btn-solar-primario" id="btn-confirmar-recepcion-fisica" onclick="confirmarRecepcionDestinatario()">
+                ✅ Confirmar Pedido Recibido en Mano
+              </button>
+            </div>
+          </article>
+        </section>
+
+        <!-- ===============================================================
+             VISTA 4: MIS ENVÍOS (BITÁCORA UNIFICADA)
+             =============================================================== -->
+        <section id="vista-envios" class="app-view">
+          <div class="metricas-strip">
+            <div class="metrica-card">
+              <span class="metrica-num" id="stat-total-envios">0</span>
+              <span class="metrica-lbl">Órdenes totales</span>
+            </div>
+            <div class="metrica-card">
+              <span class="metrica-num" id="stat-aporte-comunidad">$0</span>
+              <span class="metrica-lbl">Aporte red & dev</span>
+            </div>
+            <div class="metrica-card">
+              <span class="metrica-num" id="stat-ahorro-total">$0</span>
+              <span class="metrica-lbl">Ahorro ciudadano</span>
+            </div>
+          </div>
+
+          <article class="card-solar">
+            <div class="card-header-solar">
+              <h2><span>📦</span> Bitácora de Envíos y Domicilios</h2>
+              <button type="button" class="btn-pill-accion" onclick="navegarVista('vista-solicitar')">
+                + Nuevo envío
+              </button>
+            </div>
+            <p class="texto-suave">Gestiona tus paquetes y pedidos a negocios aliados. Abre cualquiera en Receptor para mostrar su Llave Token.</p>
+            <div id="lista-mis-envios" class="lista-envios-grid"></div>
+          </article>
+        </section>
+
+        <!-- ===============================================================
+             VISTA 5: PERFIL CIUDADANO
+             =============================================================== -->
+        <section id="vista-perfil" class="app-view">
+          <article class="card-solar">
+            <div class="perfil-cabecera">
+              <div class="perfil-avatar">🌻</div>
+              <div>
+                <h2 id="perfil-display-nombre" style="margin:0;">Ciudadano Macondo</h2>
+                <span class="texto-suave" id="perfil-display-nodo">Identidad soberana dual · Remitente y Receptor</span>
+              </div>
+            </div>
+
+            <form id="form-perfil-ciudadano" onsubmit="guardarPerfilCiudadano(event)" style="margin-top: 16px;">
+              <div class="form-grid-2">
+                <div class="campo-grupo">
+                  <label for="perfil-nombre">Tu nombre completo</label>
+                  <input type="text" class="input-solar" id="perfil-nombre" placeholder="Ej: Camila Restrepo">
+                </div>
+                <div class="campo-grupo">
+                  <label for="perfil-telefono">Tu número celular</label>
+                  <input type="tel" class="input-solar" id="perfil-telefono" placeholder="Ej: 3151234567">
+                </div>
+              </div>
+
+              <div class="campo-grupo" style="margin-top: 12px;">
+                <label for="perfil-direccion">Dirección habitual (para enviar o recibir)</label>
+                <input type="text" class="input-solar" id="perfil-direccion" placeholder="Ej: Cra 15 # 28-40, Barrio Obrero, Cali">
+              </div>
+
+              <div class="campo-grupo" style="margin-top: 12px;">
+                <label for="perfil-barrio">Barrio / Comuna</label>
+                <input type="text" class="input-solar" id="perfil-barrio" placeholder="Ej: Comuna 8 · Barrio Obrero">
+              </div>
+
+              <div class="acciones-formulario" style="margin-top: 16px;">
+                <button type="submit" class="btn-solar btn-solar-primario">
+                  💾 Guardar Identidad en este Dispositivo
+                </button>
+              </div>
+            </form>
+          </article>
+        </section>
+
+        <!-- ===============================================================
+             VISTA 6: CONFIGURACIONES
+             =============================================================== -->
+        <section id="vista-config" class="app-view">
+          <article class="card-solar">
+            <div class="card-header-solar">
+              <h2><span>⚙️</span> Preferencias del Terminal Ciudadano</h2>
+            </div>
+
+            <div class="config-lista">
+              <div class="config-item">
+                <div>
+                  <strong>Autocompletar mis datos con mi perfil</strong>
+                  <p>Rellena automáticamente tu nombre, teléfono y dirección en envíos y pedidos a aliados.</p>
+                </div>
+                <label class="switch-solar">
+                  <input type="checkbox" id="cfg-autocompletar" checked onchange="guardarConfiguraciones()">
+                  <span class="slider-solar"></span>
+                </label>
+              </div>
+
+              <div class="config-item">
+                <div>
+                  <strong>Método de pago predeterminado</strong>
+                  <p>Selecciona cómo prefieres pagar habitualmente al mensajero.</p>
+                </div>
+                <select class="input-solar" id="cfg-pago-default" style="max-width: 220px;" onchange="guardarConfiguraciones()">
+                  <option value="EFECTIVO_ORIGEN">Efectivo en Origen</option>
+                  <option value="EFECTIVO_DESTINO">Efectivo en Destino</option>
+                  <option value="TRANSFERENCIA_NEQUI">Nequi / Daviplata</option>
+                </select>
+              </div>
+
+              <div class="config-item">
+                <div>
+                  <strong>Respaldo de datos Local-First</strong>
+                  <p>Descarga un archivo JSON con tu historial de envíos y perfil.</p>
+                </div>
+                <button type="button" class="btn-pill-accion" onclick="exportarDatosLocales()">
+                  ⬇️ Exportar JSON
+                </button>
+              </div>
+
+              <div class="config-item config-peligro">
+                <div>
+                  <strong>Limpiar historial local</strong>
+                  <p>Borra los envíos guardados en la memoria local de este navegador.</p>
+                </div>
+                <button type="button" class="btn-pill-peligro" onclick="limpiarHistorialEnvios()">
+                  🗑️ Borrar historial
+                </button>
+              </div>
+            </div>
+          </article>
+        </section>
+
+      </main>
+
+      <!-- BARRA INFERIOR DE NAVEGACIÓN (5 PESTAÑAS PRINCIPALES) -->
+      <nav class="app-bottombar" aria-label="Navegación inferior">
+        <button type="button" class="bottom-tab active" data-vista="vista-solicitar" onclick="navegarVista('vista-solicitar')">
+          <span class="tab-ico">🚲</span>
+          <span class="tab-lbl">Enviar</span>
+        </button>
+        <button type="button" class="bottom-tab" data-vista="vista-negocios" onclick="navegarVista('vista-negocios')">
+          <span class="tab-ico">🏪</span>
+          <span class="tab-lbl">Aliados</span>
+        </button>
+        <button type="button" class="bottom-tab" data-vista="vista-recibir" onclick="navegarVista('vista-recibir')">
+          <span class="tab-ico">📬</span>
+          <span class="tab-lbl">Recibir</span>
+        </button>
+        <button type="button" class="bottom-tab" data-vista="vista-envios" onclick="navegarVista('vista-envios')">
+          <span class="tab-ico">📦</span>
+          <span class="tab-lbl">Bitácora</span>
+        </button>
+        <button type="button" class="bottom-tab" data-vista="vista-perfil" onclick="navegarVista('vista-perfil')">
+          <span class="tab-ico">🌻</span>
+          <span class="tab-lbl">Perfil</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- MODAL DE SELLADO CRIPTOGRÁFICO SOLARPUNK -->
+  <div class="overlay-solar" id="overlay-cifrando" style="display: none;" role="dialog" aria-modal="true">
+    <div class="modal-solar-caja">
+      <div class="modal-solar-orb">☀️</div>
+      <h3>Sembrando Contrato en la Red Libre</h3>
+      <div class="logs-solar" id="log-consola-cifrado" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <script src="script.js" defer></script>
+</body>
+</html>

@@ -8,22 +8,51 @@ import { IndexedStore } from "../../db/indexed-store.js";
 import { guardarRutaZonificada } from "../../mensajero-persistencia.js";
 
 const dbStore = new IndexedStore();
-const KEY_COLA_OFFLINE = 'macondo_cola_offline_pwa';
+const KEY_COLA_OFFLINE = "macondo_cola_offline_pwa";
 
-/**
- * Detecta si el entorno actual soporta API REST backend en PHP o es un hosting estático (GitHub Pages).
- * @returns {boolean}
- */
-function esEntornoEstatico() {
-    if (typeof window === "undefined") return false;
-    return window.location.hostname.includes("github.io");
+function notificarModalUI(mensaje, tipo = "info") {
+    if (typeof window.mostrarAvisoProceso === "function") {
+        window.mostrarAvisoProceso(mensaje, tipo);
+    } else if (tipo === "error") {
+        console.error(`❌ [MAPA_MODAL]: ${mensaje}`);
+    } else {
+        console.log(`ℹ️ [MAPA_MODAL]: ${mensaje}`);
+    }
 }
 
-/**
- * Registra defensivamente operaciones pendientes en la cola offline (IndexedDB o localStorage fallback).
- * @param {string} accion 
- * @param {Object} payload 
- */
+function escaparAtributoHtml(valor) {
+    return String(valor ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
+function esEntornoEstatico() {
+    if (typeof window === "undefined") return false;
+    return window.location.hostname.includes("github.io") || window.location.protocol === "file:";
+}
+
+async function leerArchivoComoDataURL(inputId) {
+    const input = document.getElementById(inputId);
+    const archivo = input?.files?.[0];
+    if (!archivo) return null;
+
+    return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+            resolve({
+                nombre: archivo.name,
+                tipo: archivo.type,
+                tamano: archivo.size,
+                dataUrl: reader.result
+            });
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(archivo);
+    });
+}
+
 async function registrarOperacionPendienteDefensivo(accion, payload) {
     try {
         if (typeof dbStore.registrarOperacionPendiente === "function") {
@@ -40,10 +69,6 @@ async function registrarOperacionPendienteDefensivo(accion, payload) {
     }
 }
 
-/**
- * Obtiene la URL base válida para la API REST local o remota.
- * @returns {string}
- */
 function obtenerEndpointAPI() {
     if (typeof window !== "undefined" && window.API_ENDPOINT) {
         return window.API_ENDPOINT;
@@ -55,15 +80,15 @@ function obtenerEndpointAPI() {
     return `${origin}/api.php`;
 }
 
-/**
- * Sincroniza las modificaciones de una parada dentro de todas las colecciones de memoria RAM activa.
- * @param {Object} paradaActualizada 
- * @param {string} targetId 
- */
 function sincronizarBuffersRAM(paradaActualizada, targetId) {
+    const normTarget = String(targetId).replace(/^[#PNT-]+/i, "").trim();
     const actualizarLista = (buffer) => {
         if (!Array.isArray(buffer)) return;
-        const idx = buffer.findIndex(p => p && String(p.id || p.ssc || "").replace(/^[#PNT-]+/i, '').trim() === String(targetId).replace(/^[#PNT-]+/i, '').trim());
+        const idx = buffer.findIndex((p) => {
+            if (!p) return false;
+            const normP = String(p.id || p.ssc || p.scc || "").replace(/^[#PNT-]+/i, "").trim();
+            return normP === normTarget;
+        });
         if (idx !== -1) {
             buffer[idx] = { ...buffer[idx], ...paradaActualizada };
         }
@@ -76,11 +101,16 @@ function sincronizarBuffersRAM(paradaActualizada, targetId) {
 }
 
 export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
-    let modalExistente = document.getElementById("modal-gestion-parada-mapa");
+    if (!pedido || typeof pedido !== "object") return;
+
+    const modalExistente = document.getElementById("modal-gestion-parada-mapa");
     if (modalExistente) modalExistente.remove();
 
-    const nombreCliente = pedido.destinatario || pedido.cliente || pedido.nombre_cliente || "Cliente";
-    const estadoActual = (pedido.estado || pedido.status || "asignado").toLowerCase();
+    const nombreCliente = escaparAtributoHtml(pedido.destinatario || pedido.cliente || pedido.nombre_cliente || "Cliente");
+    const direccionVal = escaparAtributoHtml(pedido.direccion || pedido.dir || "");
+    const telefonoVal = escaparAtributoHtml(pedido.telefono || pedido.tel || "");
+    const idVal = escaparAtributoHtml(pedido.id || pedido.ssc || "");
+    const estadoActual = String(pedido.estado || pedido.status || "asignado").toLowerCase();
 
     const modalHTML = `
         <div id="modal-gestion-parada-mapa" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(5, 7, 15, 0.88); backdrop-filter: blur(6px); z-index: 99999; display: flex; align-items: center; justify-content: center; font-family: 'Fira Code', monospace;">
@@ -91,7 +121,7 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
                 </div>
 
                 <form id="form-gestion-pin-mapa" style="display: flex; flex-direction: column; gap: 14px;">
-                    <input type="hidden" name="id" value="${pedido.id || ""}">
+                    <input type="hidden" name="id" value="${idVal}">
 
                     <div>
                         <label style="color: #8af7b3; font-size: 0.8rem; display: block; margin-bottom: 4px;">DESTINATARIO:</label>
@@ -100,14 +130,14 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
 
                     <div>
                         <label style="color: #8af7b3; font-size: 0.8rem; display: block; margin-bottom: 4px;">DIRECCIÓN:</label>
-                        <input type="text" id="modal-direccion" value="${pedido.direccion || pedido.dir || ""}" style="width: 100%; background: #161b22; border: 1px solid #30363d; color: #fff; padding: 10px; border-radius: 6px; font-size: 0.88rem; box-sizing: border-box;" />
+                        <input type="text" id="modal-direccion" value="${direccionVal}" style="width: 100%; background: #161b22; border: 1px solid #30363d; color: #fff; padding: 10px; border-radius: 6px; font-size: 0.88rem; box-sizing: border-box;" />
                     </div>
 
                     <div>
                         <label style="color: #8af7b3; font-size: 0.8rem; display: block; margin-bottom: 4px;">TELÉFONO:</label>
                         <div style="display: flex; gap: 8px; align-items: center;">
-                            <input type="text" id="modal-telefono" value="${pedido.telefono || pedido.tel || ""}" style="flex: 1; background: #161b22; border: 1px solid #30363d; color: #fff; padding: 10px; border-radius: 6px; font-size: 0.88rem; box-sizing: border-box;" />
-                            <button type="button" onclick="window.iniciarLlamadaAndroid(document.getElementById('modal-telefono').value)" title="Llamar a cliente" style="background: #238636; border: 1px solid #2ea043; color: #fff; padding: 0 14px; min-height: 44px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.1rem;">
+                            <input type="text" id="modal-telefono" value="${telefonoVal}" style="flex: 1; background: #161b22; border: 1px solid #30363d; color: #fff; padding: 10px; border-radius: 6px; font-size: 0.88rem; box-sizing: border-box;" />
+                            <button type="button" id="btn-llamar-modal-parada" title="Llamar a cliente" style="background: #238636; border: 1px solid #2ea043; color: #fff; padding: 0 14px; min-height: 44px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 1.1rem;">
                                 📞
                             </button>
                         </div>
@@ -116,9 +146,10 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
                     <div>
                         <label style="color: #ffb300; font-size: 0.8rem; display: block; margin-bottom: 4px;">ESTADO DE LA PARADA:</label>
                         <select id="modal-estado" style="width: 100%; background: #161b22; border: 1px solid #ffb300; color: #fff; padding: 10px; border-radius: 6px; font-size: 0.88rem; box-sizing: border-box;">
-                            <option value="en-camino" ${estadoActual === "en-camino" ? "selected" : ""}>EN CAMINO</option>
-                            <option value="entregado" ${estadoActual === "entregado" ? "selected" : ""}>ENTREGADO</option>
-                            <option value="no-entregado" ${estadoActual === "no-entregado" ? "selected" : ""}>NO ENTREGADO</option>
+                            <option value="asignado" ${estadoActual === "asignado" ? "selected" : ""}>ASIGNADO</option>
+                            <option value="en-camino" ${estadoActual === "en-camino" || estadoActual === "en_camino" ? "selected" : ""}>EN CAMINO</option>
+                            <option value="entregado" ${estadoActual === "entregado" || estadoActual === "finalizado" ? "selected" : ""}>ENTREGADO</option>
+                            <option value="no-entregado" ${estadoActual === "no-entregado" || estadoActual === "novedad" ? "selected" : ""}>NO ENTREGADO / NOVEDAD</option>
                         </select>
                     </div>
 
@@ -140,7 +171,7 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
 
                     <div style="display: flex; gap: 10px; margin-top: 10px;">
                         <button type="button" id="btn-cancelar-modal-gestion" style="flex: 1; background: #21262d; border: 1px solid #30363d; color: #c9d1d9; padding: 12px; border-radius: 6px; font-weight: bold; cursor: pointer; min-height: 44px;">CANCELAR</button>
-                        <button type="submit" style="flex: 1; background: #00e5ff; border: none; color: #05070f; padding: 12px; border-radius: 6px; font-weight: bold; cursor: pointer; min-height: 44px;">GUARDAR CAMBIOS</button>
+                        <button type="submit" id="btn-guardar-modal-gestion" style="flex: 1; background: #00e5ff; border: none; color: #05070f; padding: 12px; border-radius: 6px; font-weight: bold; cursor: pointer; min-height: 44px;">GUARDAR CAMBIOS</button>
                     </div>
                 </form>
             </div>
@@ -150,20 +181,72 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
     document.body.insertAdjacentHTML("beforeend", modalHTML);
 
     const modalElem = document.getElementById("modal-gestion-parada-mapa");
+    const btnGuardar = document.getElementById("btn-guardar-modal-gestion");
+
+    const handleKeyDown = (ev) => {
+        if (ev.key === "Escape") {
+            cerrarModal();
+        }
+    };
+
     const cerrarModal = () => {
+        document.removeEventListener("keydown", handleKeyDown);
         if (modalElem) modalElem.remove();
     };
 
+    document.addEventListener("keydown", handleKeyDown);
     document.getElementById("btn-cerrar-modal-gestion")?.addEventListener("click", cerrarModal);
     document.getElementById("btn-cancelar-modal-gestion")?.addEventListener("click", cerrarModal);
+    modalElem?.addEventListener("click", (ev) => {
+        if (ev.target === modalElem) cerrarModal();
+    });
+
+    document.getElementById("btn-llamar-modal-parada")?.addEventListener("click", () => {
+        const tel = document.getElementById("modal-telefono")?.value?.trim() || "";
+        if (!tel) return;
+        if (typeof window.iniciarLlamadaAndroid === "function") {
+            window.iniciarLlamadaAndroid(tel);
+        } else {
+            window.location.href = `tel:${tel.replace(/[^\d+]/g, "")}`;
+        }
+    });
 
     document.getElementById("form-gestion-pin-mapa")?.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (btnGuardar) {
+            btnGuardar.disabled = true;
+            btnGuardar.textContent = "GUARDANDO...";
+        }
 
-        const nuevoEstado = document.getElementById("modal-estado").value;
-        const nuevoDest = document.getElementById("modal-destinatario").value;
-        const nuevaDir = document.getElementById("modal-direccion").value;
-        const nuevoTel = document.getElementById("modal-telefono").value;
+        const nuevoEstado = document.getElementById("modal-estado")?.value || "asignado";
+        const nuevoDest =
+            document.getElementById("modal-destinatario")?.value?.trim() ||
+            pedido.destinatario ||
+            pedido.cliente ||
+            "Cliente";
+        const nuevaDir =
+            document.getElementById("modal-direccion")?.value?.trim() ||
+            pedido.direccion ||
+            pedido.dir ||
+            "";
+        const nuevoTel =
+            document.getElementById("modal-telefono")?.value?.trim() ||
+            pedido.telefono ||
+            pedido.tel ||
+            "";
+
+        const [evLlamada, evFachada, evTirilla] = await Promise.all([
+            leerArchivoComoDataURL("evidencia-llamada"),
+            leerArchivoComoDataURL("evidencia-fachada"),
+            leerArchivoComoDataURL("evidencia-tirilla")
+        ]);
+
+        const evidenciasActualizadas = {
+            ...(pedido.evidencias || {}),
+            ...(evLlamada ? { llamada: evLlamada } : {}),
+            ...(evFachada ? { fachada: evFachada } : {}),
+            ...(evTirilla ? { tirilla: evTirilla } : {})
+        };
 
         pedido.destinatario = nuevoDest;
         pedido.cliente = nuevoDest;
@@ -172,13 +255,13 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
         pedido.telefono = nuevoTel;
         pedido.tel = nuevoTel;
         pedido.estado = nuevoEstado;
-        pedido.status = nuevoEstado; // Asignación dual para filtros de UI
+        pedido.status = nuevoEstado;
+        pedido.evidencias = evidenciasActualizadas;
         pedido.updated_at = new Date().toISOString();
 
         const idUnico = String(pedido.id || pedido.ssc || `#PNT-${indice}`).trim();
 
         try {
-            // 1. Actualizar registros individuales en IndexedDB
             if (typeof dbStore.actualizarParada === "function") {
                 await dbStore.actualizarParada(pedido, "paradas_rutas");
             } else if (typeof dbStore.guardarRegistro === "function") {
@@ -191,22 +274,25 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
                     direccion: nuevaDir,
                     telefono: nuevoTel,
                     estado: nuevoEstado,
-                    status: nuevoEstado
+                    status: nuevoEstado,
+                    evidencias: evidenciasActualizadas
                 });
             }
 
-            // 2. Sincronizar memorias RAM globales
             sincronizarBuffersRAM(pedido, idUnico);
 
-            // 3. Sobrescribir Snapshot contenedora en IndexedDB para asegurar persistencia tras F5
-            const datasetMemoria = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
+            const datasetMemoria =
+                window.__CACHE_PARADAS_MACONDO__ ||
+                window.paradasMemoriaLocal ||
+                window.paradasRutaActiva ||
+                [];
+
             if (datasetMemoria.length > 0 && typeof guardarRutaZonificada === "function") {
                 await guardarRutaZonificada(datasetMemoria);
             }
 
             console.log("💾 [MAPA_MODAL]: Parada e IndexedDB Snapshot actualizadas desde Modal:", pedido);
 
-            // 4. Mutar marcador en capa gráfica de Google Maps
             if (typeof mutarMarcadorCallback === "function") {
                 mutarMarcadorCallback(idUnico, nuevoEstado);
             } else if (typeof window.mutarMarcadorPorId === "function") {
@@ -214,13 +300,12 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
             }
 
             cerrarModal();
+            notificarModalUI(`✅ Parada #${indice} actualizada (${nuevoEstado.toUpperCase()})`, "success");
 
-            // 5. Refrescar Consola de Operaciones de forma reactiva
             if (typeof window.refrescarConsolaOperacionesUI === "function") {
                 await window.refrescarConsolaOperacionesUI(datasetMemoria);
             }
 
-            // 6. Sincronización Backend REST o Cola Offline
             const payload = {
                 action: "actualizar_parada",
                 id: pedido.id || idUnico,
@@ -233,6 +318,7 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
                 telefono: nuevoTel,
                 lat: pedido.lat,
                 lng: pedido.lng,
+                evidencias: evidenciasActualizadas,
                 updated_at: pedido.updated_at
             };
 
@@ -260,6 +346,11 @@ export function abrirModalGestionParada(pedido, indice, mutarMarcadorCallback) {
             }
         } catch (err) {
             console.error("❌ [MAPA_MODAL]: Error al guardar parada desde modal:", err);
+            notificarModalUI("❌ Error al guardar los cambios de la parada", "error");
+            if (btnGuardar) {
+                btnGuardar.disabled = false;
+                btnGuardar.textContent = "GUARDAR CAMBIOS";
+            }
         }
     });
 }

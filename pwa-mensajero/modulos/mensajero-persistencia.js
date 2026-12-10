@@ -16,11 +16,8 @@ const ENDPOINT_SAVE_PHP = "../save_pool.php";
 const CLAVE_RUTA_ACTIVA = "pwa_mensajero_paradas_zonificadas";
 const CLAVE_STORAGE_PARADAS = "macondo_paradas_cache_v1";
 const CLAVE_POOL_LOCAL = "MACONDO_POOL";
+const CLAVE_TRANSITO_LOCAL = "MACONDO_TRANSITO_LOCAL";
 
-/**
- * Sincroniza las referencias de la colección de paradas en todas las cachés volátiles de RAM.
- * @param {Array<Object>} paradas 
- */
 function actualizarCachesRAMGlobales(paradas = []) {
     if (!Array.isArray(paradas)) return;
     window.__CACHE_PARADAS_MACONDO__ = paradas;
@@ -29,15 +26,19 @@ function actualizarCachesRAMGlobales(paradas = []) {
     window.pedidosGlobales = paradas;
 }
 
+function escaparAtributoHTML(valor) {
+    return String(valor ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
 // =============================================================================
 // 1. GESTIÓN Y PERSISTENCIA DE LA MÁQUINA DE ESTADOS LOCAL
 // =============================================================================
 
-/**
- * Guarda o reemplaza el conjunto de paradas zonificadas en IndexedDB, localStorage y RAM.
- * @param {Array<Object>} ruta - Arreglo de paradas a guardar.
- * @returns {Promise<boolean>}
- */
 export async function guardarRutaZonificada(ruta) {
     if (!Array.isArray(ruta)) {
         console.error("❌ [PERSISTENCIA_ERROR]: Se esperaba un arreglo de paradas.");
@@ -46,7 +47,6 @@ export async function guardarRutaZonificada(ruta) {
 
     console.log(`>>> [PERSISTENCIA]: Guardando ${ruta.length} parada(s) en la base local...`);
 
-    // 1. Resguardo inmediato en localStorage y RAM
     try {
         const payloadJson = JSON.stringify(ruta);
         localStorage.setItem(CLAVE_RUTA_ACTIVA, payloadJson);
@@ -56,7 +56,6 @@ export async function guardarRutaZonificada(ruta) {
         console.warn("⚠️ [PERSISTENCIA_STORAGE_WARN]: No se pudo escribir en localStorage:", errStorage);
     }
 
-    // 2. Persistencia en IndexedDB vía IndexedStore Singleton
     try {
         if (indexedStore && typeof indexedStore.guardarColeccionParadas === "function") {
             await indexedStore.guardarColeccionParadas(ruta);
@@ -69,10 +68,6 @@ export async function guardarRutaZonificada(ruta) {
     return true;
 }
 
-/**
- * Obtiene la lista actual de paradas guardadas desde IndexedDB o localStorage.
- * @returns {Promise<Array<Object>>}
- */
 export async function obtenerParadasGuardadas() {
     try {
         if (indexedStore && typeof indexedStore.obtenerParadas === "function") {
@@ -82,7 +77,7 @@ export async function obtenerParadasGuardadas() {
                 return registros;
             }
         } else if (indexedStore && typeof indexedStore._execTx === "function") {
-            const registros = await indexedStore._execTx('paradas_rutas', 'readonly', (store) => {
+            const registros = await indexedStore._execTx("paradas_rutas", "readonly", (store) => {
                 return new Promise((resolve, reject) => {
                     const req = store.getAll();
                     req.onsuccess = () => resolve(req.result || []);
@@ -103,21 +98,16 @@ export async function obtenerParadasGuardadas() {
     return resultadoFallback;
 }
 
-/**
- * Alias de compatibilidad para obtener la ruta zonificada.
- */
 export async function obtenerRutaZonificada() {
     return await obtenerParadasGuardadas();
 }
 
-/**
- * Lee directamente del respaldo en localStorage o memoria.
- */
 function obtenerParadasLocalStorage() {
     try {
         const data = localStorage.getItem(CLAVE_RUTA_ACTIVA) || localStorage.getItem(CLAVE_STORAGE_PARADAS);
         if (data) {
-            return JSON.parse(data);
+            const parsed = JSON.parse(data);
+            return Array.isArray(parsed) ? parsed : [];
         }
     } catch (e) {
         console.error("❌ [PERSISTENCIA_ERROR]: Error leyendo de localStorage:", e);
@@ -125,19 +115,19 @@ function obtenerParadasLocalStorage() {
     return window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
 }
 
-/**
- * Actualiza el estado y metadatos de un pedido específico.
- * @param {string|number} idPedido 
- * @param {string} nuevoEstado 
- * @param {Object} metadataExtra 
- */
 export async function actualizarEstadoPedido(idPedido, nuevoEstado, metadataExtra = {}) {
     const ruta = await obtenerParadasGuardadas();
     const index = ruta.findIndex(p => String(p.id || p.ssc) === String(idPedido));
 
     if (index !== -1) {
-        ruta[index].estado = nuevoEstado;
-        ruta[index].ultimaActualizacion = new Date().toISOString();
+        const estadoUpper = String(nuevoEstado).toUpperCase();
+        const ahoraIso = new Date().toISOString();
+
+        ruta[index].estado = estadoUpper;
+        ruta[index].status = estadoUpper.toLowerCase();
+        ruta[index].causal = estadoUpper;
+        ruta[index].ultimaActualizacion = ahoraIso;
+        ruta[index].updated_at = ahoraIso;
 
         if (Object.keys(metadataExtra).length > 0) {
             ruta[index].registroOperaciones = {
@@ -146,42 +136,29 @@ export async function actualizarEstadoPedido(idPedido, nuevoEstado, metadataExtr
             };
         }
 
-        try {
-            if (indexedStore && typeof indexedStore.actualizarParada === "function") {
-                await indexedStore.actualizarParada(ruta[index]);
-            }
-        } catch (e) {
-            console.warn("⚠️ [PERSISTENCIA]: No se pudo actualizar parada individual en IndexedDB:", e);
-        }
-
         await guardarRutaZonificada(ruta);
     }
     return ruta;
 }
 
-/**
- * Elimina una parada específica de la base local por su ID.
- * @param {string|number} idParada 
- */
 export async function eliminarParadaLocal(idParada) {
     console.log(`>>> [PERSISTENCIA]: Eliminando parada local con ID: ${idParada}`);
+    const rutaActual = await obtenerParadasGuardadas();
+    const rutaFiltrada = rutaActual.filter(p => String(p.id || p.ssc) !== String(idParada));
+
+    await guardarRutaZonificada(rutaFiltrada);
+
     try {
         if (indexedStore && typeof indexedStore.eliminarParada === "function") {
             await indexedStore.eliminarParada(idParada);
         }
     } catch (e) {
-        console.warn("⚠️ Error eliminando parada individual de IndexedDB:", e);
+        console.warn("⚠️ Error limpiando registro individual en IndexedDB:", e);
     }
 
-    let rutaActual = await obtenerParadasGuardadas();
-    rutaActual = rutaActual.filter(p => String(p.id || p.ssc) !== String(idParada));
-    await guardarRutaZonificada(rutaActual);
-    return rutaActual;
+    return rutaFiltrada;
 }
 
-/**
- * Purga la totalidad de paradas y datos de ruta de la base de datos local.
- */
 export async function borrarRutaCompletaLocal() {
     console.log(">>> [PERSISTENCIA]: Purgando todos los datos de ruta de la base local...");
     localStorage.removeItem(CLAVE_RUTA_ACTIVA);
@@ -190,7 +167,7 @@ export async function borrarRutaCompletaLocal() {
 
     try {
         if (indexedStore && typeof indexedStore.limpiarStore === "function") {
-            await indexedStore.limpiarStore('paradas_rutas');
+            await indexedStore.limpiarStore("paradas_rutas");
         }
     } catch (e) {
         console.warn("⚠️ Error purgando IndexedDB:", e);
@@ -244,20 +221,22 @@ export async function sincronizarYRenderizarPool() {
                 poolRaw = await response.json();
                 localStorage.setItem(CLAVE_POOL_LOCAL, JSON.stringify(poolRaw));
             } else {
-                throw new Error("Respuesta de red no válida");
+                throw new Error(`HTTP ${response.status}`);
             }
         } catch (error) {
             console.warn(">>> [RED]: Relevo inaccesible. Conmutando a buffer LocalStorage.", error);
-            poolRaw = JSON.parse(localStorage.getItem(CLAVE_POOL_LOCAL)) || {};
+            poolRaw = JSON.parse(localStorage.getItem(CLAVE_POOL_LOCAL) || "{}");
         }
     } else {
-        poolRaw = JSON.parse(localStorage.getItem(CLAVE_POOL_LOCAL)) || {};
+        poolRaw = JSON.parse(localStorage.getItem(CLAVE_POOL_LOCAL) || "{}");
     }
 
-    const lotesConvertidos = Object.values(poolRaw || {});
+    const entradas = Object.entries(poolRaw || {});
     contenedor.innerHTML = "";
 
-    const disponibles = lotesConvertidos.filter(lote => lote && (lote.estado === "POOL_DISPONIBLE" || !lote.estado));
+    const disponibles = entradas
+        .map(([key, lote]) => (lote && typeof lote === "object" ? { id: lote.id || key, ...lote } : null))
+        .filter(lote => lote && (lote.estado === "POOL_DISPONIBLE" || !lote.estado));
 
     if (disponibles.length === 0) {
         contenedor.innerHTML = `<div class="panel-maquina" style="text-align:center;color:var(--text-muted)">[POOL_IDLE] No hay contratos disponibles en la red local.</div>`;
@@ -265,21 +244,24 @@ export async function sincronizarYRenderizarPool() {
     }
 
     disponibles.forEach((lote) => {
+        const idSeguro = escaparAtributoHTML(lote.id);
+        const destinoSeguro = escaparAtributoHTML(lote.destino || lote.direccion || "Cali");
+        const masaSegura = escaparAtributoHTML(lote.masaTotal || "1.5 kg");
+        const totalParadas = lote.paradas || (Array.isArray(lote.puntos) ? lote.puntos.length : 1);
+
         const tarjeta = document.createElement("div");
         tarjeta.className = "panel-maquina tarjeta-pedido";
-        const loteEscapado = JSON.stringify(lote).replace(/'/g, "&#39;").replace(/"/g, "&quot;");
-
         tarjeta.innerHTML = `
             <div class="header-status">
-                <span style="color: var(--crypto-secure, #00ff66);">[ID: ${lote.id || '#MAC'}]</span>
-                <span style="color: var(--text-primary, #fff);">[PARADAS: ${lote.paradas || (lote.puntos ? lote.puntos.length : 1)}]</span>
+                <span style="color: var(--crypto-secure, #00ff66);">[ID: ${idSeguro || "#MAC"}]</span>
+                <span style="color: var(--text-primary, #fff);">[PARADAS: ${totalParadas}]</span>
             </div>
             <div style="font-family:monospace; font-size:0.8rem; margin: 8px 0; color:#bbb;">
-                • Frente Logístico: <span style="color:var(--crypto-secure, #00ff66);">${lote.destino || lote.direccion || "Cali"}</span><br>
-                • Masa Chasis: ${lote.masaTotal || "1.5 kg"}<br>
+                • Frente Logístico: <span style="color:var(--crypto-secure, #00ff66);">${destinoSeguro}</span><br>
+                • Masa Chasis: ${masaSegura}<br>
                 • Valor Retenido: <span style="color:var(--crypto-secure, #00ff66); font-weight:bold;">$${Math.round(lote.tarifa || 0).toLocaleString()} COP</span>
             </div>
-            <button class="btn-terminal btn-crypto" onclick="procesarCustodiaEnServidor('${lote.id}', ${loteEscapado})">
+            <button class="btn-terminal btn-crypto" onclick="procesarCustodiaPorId('${idSeguro}')">
                 EXECUTE_CUSTODY_ASIGNATION
             </button>
         `;
@@ -291,13 +273,45 @@ export async function sincronizarYRenderizarPool() {
 // 3. CONMUTADOR DE CUSTODIA E INGESTIÓN DE ENTRADA EN TRÁNSITO
 // =============================================================================
 
+export async function procesarCustodiaPorId(idLote) {
+    const poolLocal = JSON.parse(localStorage.getItem(CLAVE_POOL_LOCAL) || "{}");
+    const loteObjeto = poolLocal[idLote] || Object.values(poolLocal).find(l => String(l?.id) === String(idLote));
+    if (!loteObjeto) {
+        console.warn(`⚠️ [CUSTODIA]: Lote ${idLote} no encontrado en caché local.`);
+        return false;
+    }
+    return await procesarCustodiaEnServidor(idLote, { id: idLote, ...loteObjeto });
+}
+
 export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
     const estaOnline = window.estaOnline !== undefined ? window.estaOnline : navigator.onLine;
-    if (!estaOnline) return true;
+
+    const loteEnTransito = {
+        ...loteObjeto,
+        estado: "TRANSITO",
+        transportador: "Unidad Discover 125 (Custodio)",
+        fechaTransito: new Date().toISOString()
+    };
+
+    // Actualizar caché local inmediatamente (soporte Offline-First)
+    const poolLocal = JSON.parse(localStorage.getItem(CLAVE_POOL_LOCAL) || "{}");
+    delete poolLocal[idLote];
+    localStorage.setItem(CLAVE_POOL_LOCAL, JSON.stringify(poolLocal));
+
+    const transitoLocal = JSON.parse(localStorage.getItem(CLAVE_TRANSITO_LOCAL) || "{}");
+    transitoLocal[idLote] = loteEnTransito;
+    localStorage.setItem(CLAVE_TRANSITO_LOCAL, JSON.stringify(transitoLocal));
+
+    if (!estaOnline) {
+        console.log(`📴 [OFFLINE_CUSTODY]: Lote ${idLote} asignado en modo offline.`);
+        sincronizarYRenderizarPool();
+        sincronizarYRenderizarTransito();
+        return true;
+    }
 
     try {
         const resPoolGet = await fetch(ENDPOINT_POOL, { cache: "no-store" });
-        let poolCompleta = resPoolGet.ok ? await resPoolGet.json() : {};
+        const poolCompleta = resPoolGet.ok ? await resPoolGet.json() : {};
         delete poolCompleta[idLote];
 
         await fetch(ENDPOINT_SAVE_PHP, {
@@ -307,13 +321,10 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
         });
 
         const resTransitoGet = await fetch(ENDPOINT_TRANSITO, { cache: "no-store" })
-            .then(r => r.ok ? r.json() : {})
+            .then(r => (r.ok ? r.json() : {}))
             .catch(() => ({}));
 
-        loteObjeto.estado = "TRANSITO";
-        loteObjeto.transportador = "Unidad Discover 125 (Custodio)";
-        loteObjeto.fechaTransito = new Date().toISOString();
-        resTransitoGet[idLote] = loteObjeto;
+        resTransitoGet[idLote] = loteEnTransito;
 
         await fetch(ENDPOINT_SAVE_PHP, {
             method: "POST",
@@ -327,7 +338,9 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
         sincronizarYRenderizarTransito();
         return true;
     } catch (e) {
-        console.error(">>> [IO_WRITE_ERROR]: Caída de sincronización de archivos físicos PHP.", e);
+        console.error(">>> [IO_WRITE_ERROR]: Caída de sincronización PHP. Conservado en caché local.", e);
+        sincronizarYRenderizarPool();
+        sincronizarYRenderizarTransito();
         return false;
     }
 }
@@ -340,34 +353,52 @@ export async function sincronizarYRenderizarTransito() {
     const contenedor = document.getElementById("transito-pedidos-dinamico");
     if (!contenedor) return;
 
-    try {
-        const response = await fetch(ENDPOINT_TRANSITO, { cache: "no-store" });
-        if (!response.ok) return;
+    const estaOnline = window.estaOnline !== undefined ? window.estaOnline : navigator.onLine;
+    let transitoRaw = {};
 
-        const transitoRaw = await response.json();
-        const lotes = Object.values(transitoRaw || {});
+    try {
+        if (estaOnline) {
+            const response = await fetch(ENDPOINT_TRANSITO, { cache: "no-store" });
+            if (response.ok) {
+                transitoRaw = await response.json();
+                localStorage.setItem(CLAVE_TRANSITO_LOCAL, JSON.stringify(transitoRaw));
+            } else {
+                transitoRaw = JSON.parse(localStorage.getItem(CLAVE_TRANSITO_LOCAL) || "{}");
+            }
+        } else {
+            transitoRaw = JSON.parse(localStorage.getItem(CLAVE_TRANSITO_LOCAL) || "{}");
+        }
+
+        const lotes = Object.entries(transitoRaw || {}).map(([key, lote]) => ({ id: lote.id || key, ...lote }));
 
         if (lotes.length === 0) {
             contenedor.innerHTML = `<div class="panel-maquina" style="text-align:center;color:var(--text-muted)">[CONTRATO_VACÍO] No tiene vectores en tránsito sobre el asfalto.</div>`;
             return;
         }
 
-        contenedor.innerHTML = lotes.map(lote => `
-            <div class="panel-maquina tarjeta-pedido" style="border-color: var(--neon-blue, #00e5ff); box-shadow: 0 0 10px rgba(0,229,255,0.1);">
-                <div class="header-status">
-                    <span style="color: var(--neon-blue, #00e5ff);">[EN_MOTO: ${lote.id}]</span>
-                    <span style="color: #fff;">${lote.destino || lote.direccion || "Zona Asignada"}</span>
+        contenedor.innerHTML = lotes.map(lote => {
+            const idSeguro = escaparAtributoHTML(lote.id);
+            const destinoSeguro = escaparAtributoHTML(lote.destino || lote.direccion || "Zona Asignada");
+            const masaSegura = escaparAtributoHTML(lote.masaTotal || "1.5 kg");
+            const paradasCount = lote.paradas || (Array.isArray(lote.puntos) ? lote.puntos.length : 1);
+
+            return `
+                <div class="panel-maquina tarjeta-pedido" style="border-color: var(--neon-blue, #00e5ff); box-shadow: 0 0 10px rgba(0,229,255,0.1);">
+                    <div class="header-status">
+                        <span style="color: var(--neon-blue, #00e5ff);">[EN_MOTO: ${idSeguro}]</span>
+                        <span style="color: #fff;">${destinoSeguro}</span>
+                    </div>
+                    <div style="font-family:monospace; font-size:0.75rem; margin:6px 0; color:#aaa;">
+                        • Paradas en curso: ${paradasCount}<br>
+                        • Masa Acumulada: ${masaSegura}<br>
+                        • Ganancia Retenida: <span style="color:var(--crypto-secure, #00ff66); font-weight:bold;">$${Math.round(lote.neto || lote.tarifa || 0).toLocaleString()} COP</span>
+                    </div>
+                    <button class="btn-terminal" onclick="liquidarEntregaEnAsfalto('${idSeguro}')" style="border-color: var(--crypto-secure, #00ff66); color: var(--crypto-secure, #00ff66); width: 100%; font-weight: bold; margin-top: 4px;">
+                        [✅] CONFIRMAR_ENTREGA_Y_LIQUIDAR_BONO
+                    </button>
                 </div>
-                <div style="font-family:monospace; font-size:0.75rem; margin:6px 0; color:#aaa;">
-                    • Paradas en curso: ${lote.paradas || (lote.puntos ? lote.puntos.length : 1)}<br>
-                    • Masa Acumulada: ${lote.masaTotal || "1.5 kg"}<br>
-                    • Ganancia Retenida: <span style="color:var(--crypto-secure, #00ff66); font-weight:bold;">$${Math.round(lote.neto || lote.tarifa || 0).toLocaleString()} COP</span>
-                </div>
-                <button class="btn-terminal" onclick="liquidarEntregaEnAsfalto('${lote.id}')" style="border-color: var(--crypto-secure, #00ff66); color: var(--crypto-secure, #00ff66); width: 100%; font-weight: bold; margin-top: 4px;">
-                    [✅] CONFIRMAR_ENTREGA_Y_LIQUIDAR_BONO
-                </button>
-            </div>
-        `).join("");
+            `;
+        }).join("");
     } catch (e) {
         console.error("Fallo leyendo el archivo de tránsito", e);
     }
@@ -383,9 +414,11 @@ export async function liquidarEntregaEnAsfalto(idLote) {
 
     try {
         const resTransito = await fetch(ENDPOINT_TRANSITO, { cache: "no-store" });
-        let transitoData = await resTransito.json();
+        const transitoData = resTransito.ok ? await resTransito.json() : {};
         const loteALiquidar = transitoData[idLote];
         delete transitoData[idLote];
+
+        localStorage.setItem(CLAVE_TRANSITO_LOCAL, JSON.stringify(transitoData));
 
         await fetch(ENDPOINT_SAVE_PHP, {
             method: "POST",
@@ -394,7 +427,7 @@ export async function liquidarEntregaEnAsfalto(idLote) {
         });
 
         const resFinalizados = await fetch(ENDPOINT_FINALIZADOS, { cache: "no-store" })
-            .then(r => r.ok ? r.json() : {})
+            .then(r => (r.ok ? r.json() : {}))
             .catch(() => ({}));
 
         if (loteALiquidar) {
@@ -431,6 +464,7 @@ if (typeof window !== "undefined") {
     window.eliminarParadaLocal = eliminarParadaLocal;
     window.borrarRutaCompletaLocal = borrarRutaCompletaLocal;
     window.sincronizarYRenderizarPool = sincronizarYRenderizarPool;
+    window.procesarCustodiaPorId = procesarCustodiaPorId;
     window.procesarCustodiaEnServidor = procesarCustodiaEnServidor;
     window.sincronizarYRenderizarTransito = sincronizarYRenderizarTransito;
     window.liquidarEntregaEnAsfalto = liquidarEntregaEnAsfalto;

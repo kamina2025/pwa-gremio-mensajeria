@@ -8,9 +8,7 @@ import {
     guardarRutaZonificada,
     obtenerParadasGuardadas,
     sincronizarYRenderizarPool,
-    sincronizarYRenderizarTransito,
-    eliminarParadaLocal,
-    borrarRutaCompletaLocal
+    sincronizarYRenderizarTransito
 } from "./modulos/mensajero-persistencia.js";
 
 import { inicializarMapaMensajero, refrescarLienzoMapa } from "./modulos/mapa/mapa-visor.js";
@@ -20,7 +18,6 @@ import {
     configurarEventosFormularioNovedad
 } from "./modulos/mensajero-flujo.js";
 
-// Submódulos desacoplados
 import {
     inicializarRutaPayload,
     obtenerListaPedidosGlobal,
@@ -45,64 +42,38 @@ import {
     manejarNavegacionSidebar
 } from "./modulos/mensajero-sidebar.js";
 import { inicializarEventosPWA } from "./modulos/mensajero-pwa.js";
-
-// Controller de mapa
 import "./modulos/mapa/mapa-controlador.js";
 
-// Importaciones Módulo Planillas
 import { cambiarPestanaPlanillas, cargarPlanillasReportadasUI } from "./modulos/planilla/planillas-ui.js";
 import { exportarYRespaldarPlanillaPDF } from "./modulos/planilla/planillas-pdf-sync.js";
-import { guardarPlanillaReportada } from "./modulos/planilla/planillas-db.js";
+import { guardarPlanillaReportada } from "./modulos/procesamiento-datos/planillas-db.js";
+import { cargarPerfilUI, manejarGuardarPerfil } from "./modulos/perfil-ui.js";
 
-// Importaciones Módulo Perfil del Conductor
-import { cargarPerfilUI, manejarGuardarPerfil } from "./modulos/perfil/perfil-ui.js";
-
-// --- CONFIGURACIÓN DE ENDPOINT API (RESOLUCIÓN DINÁMICA DE RUTA BASE) ---
-/**
- * PROTOCOLO MACONDO - CONTROLADOR PRINCIPAL Y ORQUESTADOR PWA TÁCTICO
- * Ubicación: pwa-mensajero/script2.js
- */
-
-// --- CONFIGURACIÓN DE ENDPOINT API (RESOLUCIÓN ABSOLUTA INMUTABLE) ---
+// --- 1. CONFIGURACIÓN DE ENDPOINT API ---
 if (typeof window !== "undefined") {
-    // Calculamos la ruta absoluta de api.php un nivel arriba de pwa-mensajero de forma inmutable
-    let endpointAbsoluto = "../api.php";
-
     try {
-        // window.location.href garantiza que se incluya el host (ej. localhost) y el puerto
-        endpointAbsoluto = new URL("../api.php", window.location.href).href;
-    } catch (e) {
-        endpointAbsoluto = "../api.php";
+        window.ENDPOINT_API_PHP = new URL("../api.php", window.location.href).href;
+    } catch {
+        window.ENDPOINT_API_PHP = "../api.php";
     }
-
-    window.ENDPOINT_API_PHP = endpointAbsoluto;
-    console.log(`🌐 [CONFIG_ENDPOINT]: API local configurada dinámicamente -> ${window.ENDPOINT_API_PHP}`);
+    console.log(`🌐 [CONFIG_ENDPOINT]: API local configurada -> ${window.ENDPOINT_API_PHP}`);
 }
-console.log("🟢 [script2.js]: Orquestador PWA modularizado cargado.");
 
-// --- CONTROL DE BARRA INFERIOR CON MUTEX ANTI-CARRERA ---
+// --- 2. CONTROL DE BARRA INFERIOR CON MUTEX ANTI-CARRERA ---
 let cargandoBarraPromesa = null;
 
-/**
- * Carga dinámicamente la barra inferior en función estricta de la vista activa.
- */
 export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
     const contenedorFooter = document.getElementById("contenedor-barra-inferior") || document.querySelector("footer");
 
     if (!contenedorFooter) {
         if (reintentos > 0) {
             setTimeout(() => cargarBarraInferior(vistaTarget, reintentos - 1), 100);
-            return;
         }
-        console.warn("⚠️️ [BARRA_INFERIOR]: Contenedor de barra inferior no hallado en el DOM.");
         return;
     }
 
     const vistaActivaActual = vistaTarget || localStorage.getItem("vista_activa") || "pestana-ruta-activa";
-    const esVistaMapa =
-        vistaActivaActual.includes("mapa-fullscreen-container") ||
-        vistaActivaActual.includes("mapa-activa") ||
-        vistaActivaActual.includes("mapa");
+    const esVistaMapa = vistaActivaActual === "mapa-fullscreen-container";
 
     const rutaComponente = esVistaMapa
         ? "componentes/barra-inferior/mapa-barra-infe.html"
@@ -117,8 +88,6 @@ export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
         if (contenedorFooter.dataset.componenteCargado === rutaComponente) return;
     }
 
-    console.log(`[BARRA_INFERIOR] Cargando barra [Target: ${vistaActivaActual}] -> ${rutaComponente}`);
-
     cargandoBarraPromesa = fetch(rutaComponente)
         .then((res) => {
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -127,7 +96,6 @@ export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
         .then((html) => {
             contenedorFooter.innerHTML = html;
             contenedorFooter.dataset.componenteCargado = rutaComponente;
-            console.log(`✅ [BARRA_INFERIOR]: Barra (${esVistaMapa ? "MAPA" : "INICIO"}) fijada exitosamente.`);
         })
         .catch((err) => {
             console.error("❌ [BARRA_INFERIOR]: Error al cargar componente de barra:", err);
@@ -139,11 +107,7 @@ export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
     return cargandoBarraPromesa;
 }
 
-/**
- * Transición atómica de pestañas y vistas en la PWA garantizando visibilidad y re-renderizado de Google Maps
- * @param {string} targetInput - Selector (#id), ruta relativa o ID de contenedor
- * @param {boolean} forzarNavegacion - Omitir bloqueos de seguridad anti-rebote
- */
+// --- 3. ENRUTADOR ATÓMICO DE VISTAS Y PESTAÑAS ---
 export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
     if (!targetInput) return;
 
@@ -172,20 +136,13 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
     }
 
     const vistaPrevia = localStorage.getItem("vista_activa");
-    const esTransicionMapa = targetId === "mapa-fullscreen-container" || targetId.includes("mapa");
+    const esTransicionMapa = targetId === "mapa-fullscreen-container";
 
     if (window.__BLOQUEAR_REBOOT_VISTA__ && !forzarNavegacion) {
-        if (vistaPrevia === targetId) {
-            console.log(`🛑 [ALTERNAR_VISTA]: Transición redundante a #${targetId} omitida por anti-rebote.`);
-            return;
-        }
-        console.warn(
-            `🔓 [ALTERNAR_VISTA]: Levantando bloqueo anti-rebote para transición prioritaria a -> #${targetId}`
-        );
+        if (vistaPrevia === targetId) return;
         window.__BLOQUEAR_REBOOT_VISTA__ = false;
     }
 
-    console.log(`🔄 [ALTERNAR_VISTA]: Transición a -> #${targetId}`);
     localStorage.setItem("vista_activa", targetId);
 
     const todasLasVistas = document.querySelectorAll(
@@ -194,9 +151,7 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
     let nodoEncontrado = false;
 
     todasLasVistas.forEach((v) => {
-        if (v.id !== targetId && v.closest && v.closest(`#${targetId}`)) {
-            return;
-        }
+        if (v.id !== targetId && v.closest?.(`#${targetId}`)) return;
 
         if (v.id === targetId) {
             v.style.display = "block";
@@ -228,12 +183,10 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
     if (sidebarNavBtn) sidebarNavBtn.classList.add("active");
 
     if (targetId === "pestana-notificaciones-planillas") {
-        if (typeof window.cargarPlanillasReportadasUI === "function") window.cargarPlanillasReportadasUI();
+        cargarPlanillasReportadasUI();
     } else if (targetId === "pestana-perfil-conductor") {
-        if (typeof window.cargarPerfilUI === "function") window.cargarPerfilUI();
+        cargarPerfilUI();
     } else if (esTransicionMapa) {
-        console.log("🗺️ [ALTERNAR_VISTA]: Vista de mapa activa. Sincronizando dimensiones de lienzo Google Maps...");
-
         const mapaLienzo = document.getElementById("mapa-lienzo") || document.querySelector(".mapa-lienzo");
         if (mapaLienzo) {
             mapaLienzo.style.display = "block";
@@ -241,97 +194,104 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
             mapaLienzo.style.height = "100%";
         }
 
-        const sincronizarMapaGoogle = () => {
-            if (typeof inicializarMapaMensajero === "function") {
-                inicializarMapaMensajero();
-            } else if (typeof window.inicializarMapaMensajero === "function") {
-                window.inicializarMapaMensajero();
-            }
-
-            window.dispatchEvent(new Event("resize"));
-            const instanciaMapa = window.mapaInstanciaGlobal || window.mapaMensajero || window.mapaInstancia;
-            if (window.google?.maps && instanciaMapa) {
-                window.google.maps.event.trigger(instanciaMapa, "resize");
-            }
-
-            if (typeof refrescarLienzoMapa === "function") {
-                refrescarLienzoMapa();
-            } else if (typeof window.refrescarLienzoMapa === "function") {
-                window.refrescarLienzoMapa();
-            }
-        };
-
         requestAnimationFrame(() => {
-            sincronizarMapaGoogle();
-            setTimeout(sincronizarMapaGoogle, 100);
-            setTimeout(sincronizarMapaGoogle, 300);
+            inicializarMapaMensajero();
+            setTimeout(() => {
+                window.dispatchEvent(new Event("resize"));
+                const instanciaMapa = window.mapaInstanciaGlobal || window.mapaMensajero || window.mapaInstancia;
+                if (window.google?.maps && instanciaMapa) {
+                    window.google.maps.event.trigger(instanciaMapa, "resize");
+                }
+                refrescarLienzoMapa();
+            }, 120);
         });
     }
 
     cargarBarraInferior(targetId);
 }
 
-// Aliases e inyecciones globales
-window.cargarBarraInferior = cargarBarraInferior;
-window.alternarVistaPestaña = alternarVistaPestaña;
-window.alternarVista = alternarVistaPestaña;
-window.inicializarMapaMensajero = inicializarMapaMensajero;
-window.refrescarLienzoMapa = refrescarLienzoMapa;
+// --- 4. GESTIÓN DE MODALIDADES Y ROLES OPERATIVOS ---
+function resolverVistaInicialPorModalidad() {
+    const modalidadGuardada = localStorage.getItem("modalidad_activa");
+    if (!modalidadGuardada) {
+        localStorage.setItem("vista_activa", "pestana-selector-modalidad");
+        return "pestana-selector-modalidad";
+    }
+    return localStorage.getItem("vista_activa") || "pestana-ruta-activa";
+}
 
-window.navegarA = (rutaVista, forzar = true) => {
-    alternarVistaPestaña(rutaVista, forzar);
-};
+export function abrirSelectorModalidades() {
+    alternarVistaPestaña("pestana-selector-modalidad", true);
+}
 
-window.manejarNavegacionSidebar = (btnNav) => {
-    manejarNavegacionSidebar(btnNav, (targetId) => {
-        console.log(`📍 [SIDEBAR_NAV]: Cambiando vista objetivo -> ${targetId}`);
-        window.alternarVistaPestaña(targetId, true);
-    });
-};
+export function seleccionarModalidadOperativa(modo) {
+    localStorage.setItem("modalidad_activa", modo);
 
-window.manejarClicSubmenu = manejarClicSubmenu;
-window.cargarPerfilUI = cargarPerfilUI;
-window.manejarGuardarPerfil = manejarGuardarPerfil;
-window.cambiarPestanaPlanillas = cambiarPestanaPlanillas;
-window.cargarPlanillasReportadasUI = cargarPlanillasReportadasUI;
-window.ejecutarPasoAceptarPedido = ejecutarPasoAceptarPedido;
-window.ejecutarPasoNotificarLlegada = ejecutarPasoNotificarLlegada;
-window.ejecutarPasoFinalizarPedido = ejecutarPasoFinalizarPedido;
-window.borrarParadaLocalUI = borrarParadaLocalUI;
-window.purgarTodaLaRutaUI = purgarTodaLaRutaUI;
-window.iniciarRutaCompleta = iniciarRutaCompleta;
-window.procesarCargaManualEnlace = procesarCargaManualEnlace;
-window.refrescarUI = refrescarUI;
+    if (typeof window.renderizarMenuPorModalidad === "function") {
+        window.renderizarMenuPorModalidad();
+    }
 
-// Inicialización de eventos PWA
-inicializarEventosPWA();
+    document.dispatchEvent(new CustomEvent("modalidadCambiada", { detail: { modo } }));
 
-let aplicacionInicializada = false;
+    const rutasPorModalidad = {
+        mensajero: "pestana-ruta-activa",
+        restaurante: "pestana-en-pool",
+        bodega: "pestana-ruta-crear"
+    };
 
-// --- INICIALIZADOR DE CONSOLA Y COMPONENTES ---
-async function inicializarConsolaYMenu() {
-    if (aplicacionInicializada) {
-        console.log("ℹ️ [PWA_INIT]: Inicialización ya ejecutada previamente. Omitiendo duplicados.");
+    if (modo === "cliente") {
+        window.location.href = "../pwa-cliente/remitente/index.html";
         return;
     }
+
+    alternarVistaPestaña(rutasPorModalidad[modo] || "pestana-ruta-activa", true);
+}
+
+// --- 5. EXPOSICIONES GLOBALES (COMPATIBILIDAD UI) ---
+Object.assign(window, {
+    cargarBarraInferior,
+    alternarVistaPestaña,
+    alternarVista: alternarVistaPestaña,
+    navegarA: (rutaVista, forzar = true) => alternarVistaPestaña(rutaVista, forzar),
+    manejarNavegacionSidebar: (btnNav) =>
+        manejarNavegacionSidebar(btnNav, (targetId) => alternarVistaPestaña(targetId, true)),
+    manejarClicSubmenu,
+    inicializarMapaMensajero,
+    refrescarLienzoMapa,
+    cargarPerfilUI,
+    manejarGuardarPerfil,
+    cambiarPestanaPlanillas,
+    cargarPlanillasReportadasUI,
+    ejecutarPasoAceptarPedido,
+    ejecutarPasoNotificarLlegada,
+    ejecutarPasoFinalizarPedido,
+    borrarParadaLocalUI,
+    purgarTodaLaRutaUI,
+    iniciarRutaCompleta,
+    procesarCargaManualEnlace,
+    refrescarUI,
+    abrirSelectorModalidades,
+    seleccionarModalidadOperativa
+});
+
+// --- 6. CICLO DE INICIALIZACIÓN DE LA PWA ---
+inicializarEventosPWA();
+let aplicacionInicializada = false;
+
+async function inicializarConsolaYMenu() {
+    if (aplicacionInicializada) return;
     aplicacionInicializada = true;
 
     console.group("🔄 [PWA_INIT]: Inicializando componentes y orquestador...");
-
     try {
+        const vistaInicial = resolverVistaInicialPorModalidad();
         inicializarControlSidebar();
 
-        if (window.ImportadorMasivoMensajero?.vincularEscuchas) {
-            console.log("📥 [PWA_INIT]: Vinculando escuchas del importador masivo...");
-            window.ImportadorMasivoMensajero.vincularEscuchas();
+        if (ImportadorMasivoMensajero?.vincularEscuchas) {
+            ImportadorMasivoMensajero.vincularEscuchas();
         }
 
-        console.log("🗺️ [PWA_INIT]: Inicializando visor de mapa...");
-        const mapa = inicializarMapaMensajero();
-        if (!mapa) {
-            console.log("⏳ [PWA_INIT]: Mapa en estado de espera por carga de elementos DOM.");
-        }
-
+        inicializarMapaMensajero();
         await inicializarRutaPayload();
 
         configurarEventosFormularioNovedad(
@@ -343,10 +303,8 @@ async function inicializarConsolaYMenu() {
         if (typeof sincronizarYRenderizarPool === "function") await sincronizarYRenderizarPool();
         if (typeof sincronizarYRenderizarTransito === "function") await sincronizarYRenderizarTransito();
 
-        const vistaInicial = localStorage.getItem("vista_activa") || "pestana-ruta-activa";
-        await cargarBarraInferior(vistaInicial);
-
-        console.log("✅ [PWA_INIT]: Inicialización de componentes completada.");
+        alternarVistaPestaña(vistaInicial, true);
+        console.log("✅ [PWA_INIT]: Inicialización completada.");
     } catch (err) {
         console.error("❌ [PWA_INIT_ERROR]: Fallo crítico durante la inicialización:", err);
     } finally {
@@ -354,21 +312,14 @@ async function inicializarConsolaYMenu() {
     }
 }
 
-// Escuchadores de Inicialización
-document.addEventListener("modulosCargados", () => {
-    console.log("🔔 [EVENT]: Evento 'modulosCargados' capturado.");
-    inicializarConsolaYMenu();
-});
-
+document.addEventListener("modulosCargados", inicializarConsolaYMenu);
 document.addEventListener("DOMContentLoaded", () => {
-    console.log("📄 [EVENT]: DOMContentLoaded detectado.");
     if (!document.querySelector("[data-include]")) {
-        console.log("⚡ [EVENT]: Estructura estática. Inicializando componentes...");
         inicializarConsolaYMenu();
     }
 });
 
-// --- DELEGACIÓN GLOBAL DE EVENTOS DE CLIC ---
+// --- 7. DELEGACIÓN GLOBAL DE EVENTOS ---
 document.addEventListener("click", (e) => {
     const btnSubmenu = e.target.closest(".btn-submenu-toggle");
     if (btnSubmenu) {
@@ -392,9 +343,7 @@ document.addEventListener("click", (e) => {
     const cardBtn = e.target.closest(".card-btn");
     if (cardBtn) {
         const targetId = cardBtn.getAttribute("data-target");
-        if (targetId) {
-            window.alternarVistaPestaña(targetId, true);
-        }
+        if (targetId) alternarVistaPestaña(targetId, true);
         return;
     }
 
@@ -404,8 +353,7 @@ document.addEventListener("click", (e) => {
         return;
     }
 
-    const btnRescanalizar = e.target.closest("#btn-rescanalizar-planillas");
-    if (btnRescanalizar) {
+    if (e.target.closest("#btn-rescanalizar-planillas")) {
         cargarPlanillasReportadasUI();
         return;
     }
@@ -415,45 +363,45 @@ document.addEventListener("click", (e) => {
         const planillaId = btnExportarPdf.getAttribute("data-id");
         const toastId = `pdf-${planillaId}`;
 
-        if (typeof window.mostrarAvisoProceso === "function") {
-            window.mostrarAvisoProceso({
-                id: toastId,
-                titulo: "Exportando PDF",
-                mensaje: "Generando archivo de planilla y respaldo...",
-                estado: "procesando",
-                progreso: 30
-            });
-        }
+        window.mostrarAvisoProceso?.({
+            id: toastId,
+            titulo: "Exportando PDF",
+            mensaje: "Generando archivo de planilla y respaldo...",
+            estado: "procesando",
+            progreso: 30
+        });
 
         exportarYRespaldarPlanillaPDF(planillaId)
             .then(() => {
-                if (typeof window.actualizarProgresoProceso === "function") {
-                    window.actualizarProgresoProceso(toastId, 100, "¡PDF generado exitosamente!", "exito");
-                }
-                if (typeof window.cerrarAvisoProceso === "function") {
-                    window.cerrarAvisoProceso(toastId, 1800);
-                }
+                window.actualizarProgresoProceso?.(toastId, 100, "¡PDF generado exitosamente!", "exito");
+                window.cerrarAvisoProceso?.(toastId, 1800);
             })
             .catch((err) => {
                 console.error("❌ [PLANILLAS]: Error al exportar PDF:", err);
-                if (typeof window.mostrarAvisoProceso === "function") {
-                    window.mostrarAvisoProceso({
-                        id: toastId,
-                        titulo: "Error de Exportación",
-                        mensaje: "No se pudo generar el documento PDF.",
-                        estado: "error",
-                        progreso: 100,
-                        acciones: [{ texto: "Cerrar", clase: "danger", accion: (id) => window.cerrarAvisoProceso(id) }]
-                    });
-                }
+                window.mostrarAvisoProceso?.({
+                    id: toastId,
+                    titulo: "Error de Exportación",
+                    mensaje: "No se pudo generar el documento PDF.",
+                    estado: "error",
+                    progreso: 100,
+                    acciones: [{ texto: "Cerrar", clase: "danger", accion: (id) => window.cerrarAvisoProceso?.(id) }]
+                });
             });
-        return;
     }
 });
 
-// --- MÉTODOS DE OPERACIÓN Y FORMULARIOS ---
+// --- 8. OPERACIONES DE PARADAS Y PLANILLAS ---
+function notificarTactico(titulo, mensaje, estado = "info", duracion = 2500) {
+    if (typeof window.mostrarAvisoProceso === "function") {
+        const id = `aviso-${Date.now()}`;
+        window.mostrarAvisoProceso({ id, titulo, mensaje, estado, progreso: 100 });
+        if (duracion > 0) window.cerrarAvisoProceso?.(id, duracion);
+    } else {
+        console.warn(`[${titulo}]: ${mensaje}`);
+    }
+}
+
 window.registrarIntentoLlamada = () => {
-    console.log("📞 [OPERACION]: Registrando intento de llamada...");
     registrarLlamadaFlujo(
         () => obtenerLlamadasRealizadas(),
         (v) => setLlamadasRealizadas(v),
@@ -463,7 +411,7 @@ window.registrarIntentoLlamada = () => {
 
 window.refrescarConsolaOperacionesUI = async (paradasOpcionales) => {
     const paradas = paradasOpcionales || (await obtenerParadasGuardadas());
-    let lista = obtenerListaPedidosGlobal();
+    const lista = obtenerListaPedidosGlobal();
     lista.length = 0;
     lista.push(...(Array.isArray(paradas) ? paradas : []));
     await determinarSiguientePedidoActivo();
@@ -474,19 +422,19 @@ window.prepararEdicionParadaUI = (idParada) => {
     const parada = obtenerListaPedidosGlobal().find((p) => p.id === idParada);
     if (!parada) return;
 
-    const elId = document.getElementById("edit-parada-id");
-    const elDest = document.getElementById("edit-parada-destinatario");
-    const elDir = document.getElementById("edit-parada-direccion");
-    const elTel = document.getElementById("edit-parada-telefono");
-    const elSsc = document.getElementById("edit-parada-ssc");
-    const elCuota = document.getElementById("edit-parada-cuota");
+    const campos = {
+        "edit-parada-id": parada.id,
+        "edit-parada-destinatario": parada.destinatario || "",
+        "edit-parada-direccion": parada.direccion || "",
+        "edit-parada-telefono": parada.telefono || "",
+        "edit-parada-ssc": parada.ssc || "",
+        "edit-parada-cuota": parada.cuotaModeradora || ""
+    };
 
-    if (elId) elId.value = parada.id;
-    if (elDest) elDest.value = parada.destinatario || "";
-    if (elDir) elDir.value = parada.direccion || "";
-    if (elTel) elTel.value = parada.telefono || "";
-    if (elSsc) elSsc.value = parada.ssc || "";
-    if (elCuota) elCuota.value = parada.cuotaModeradora || "";
+    Object.entries(campos).forEach(([id, valor]) => {
+        const el = document.getElementById(id);
+        if (el) el.value = valor;
+    });
 
     const detailsForm = document.getElementById("details-formulario-parada");
     if (detailsForm) detailsForm.open = true;
@@ -512,16 +460,16 @@ window.limpiarFormularioParadaUI = () => {
 window.agregarParadaLocal = async (nuevaParadaDatos) => {
     if (!nuevaParadaDatos?.direccion) return;
 
-    let rutaActual = (await obtenerParadasGuardadas()) || [];
+    const rutaActual = (await obtenerParadasGuardadas()) || [];
     const nuevaParada = {
         id: `#PNT-${Math.floor(1000 + Math.random() * 9000)}`,
         ssc: nuevaParadaDatos.ssc || "N/A",
         destinatario: nuevaParadaDatos.destinatario || "Cliente Nuevo",
         direccion: nuevaParadaDatos.direccion,
         telefono: nuevaParadaDatos.telefono || "3000000000",
-        puntoOrigen: "Cafam Cali Tequendama",
+        puntoOrigen: nuevaParadaDatos.puntoOrigen || "Punto de Origen",
         cuotaModeradora: nuevaParadaDatos.cuotaModeradora || "$0",
-        carga: "Medicamentos Dispensación",
+        carga: nuevaParadaDatos.carga || "Paquete Estándar",
         estado: "ASIGNADO",
         registroOperaciones: {},
         lat: nuevaParadaDatos.lat || null,
@@ -531,7 +479,7 @@ window.agregarParadaLocal = async (nuevaParadaDatos) => {
     rutaActual.push(nuevaParada);
     await guardarRutaZonificada(rutaActual);
 
-    let lista = obtenerListaPedidosGlobal();
+    const lista = obtenerListaPedidosGlobal();
     lista.length = 0;
     lista.push(...rutaActual);
 
@@ -548,79 +496,77 @@ window.guardarParadaManualUI = async () => {
     const cuotaModeradora = document.getElementById("edit-parada-cuota")?.value.trim();
 
     if (!destinatario || !direccion) {
-        alert(">>> [ALERTA]: Por favor ingrese al menos el Destinatario y la Dirección.");
+        notificarTactico("Campos Requeridos", "Ingrese al menos el Destinatario y la Dirección.", "error");
         return;
     }
 
     const toastId = "guardar-parada";
-    if (typeof window.mostrarAvisoProceso === "function") {
-        window.mostrarAvisoProceso({
-            id: toastId,
-            titulo: id ? "Actualizando Parada" : "Creando Parada",
-            mensaje: "Sincronizando con almacenamiento IndexedDB...",
-            estado: "procesando",
-            progreso: 40
-        });
-    }
+    window.mostrarAvisoProceso?.({
+        id: toastId,
+        titulo: id ? "Actualizando Parada" : "Creando Parada",
+        mensaje: "Sincronizando con almacenamiento IndexedDB...",
+        estado: "procesando",
+        progreso: 40
+    });
 
-    if (id) {
-        let rutaActual = (await obtenerParadasGuardadas()) || [];
-        rutaActual = rutaActual.map((p) => {
-            if (p.id === id) {
-                return {
-                    ...p,
-                    destinatario,
-                    direccion,
-                    telefono: telefono || "3000000000",
-                    ssc: ssc || "N/A",
-                    cuotaModeradora: cuotaModeradora || "$0"
-                };
-            }
-            return p;
-        });
+    try {
+        if (id) {
+            let rutaActual = (await obtenerParadasGuardadas()) || [];
+            rutaActual = rutaActual.map((p) =>
+                p.id === id
+                    ? {
+                          ...p,
+                          destinatario,
+                          direccion,
+                          telefono: telefono || "3000000000",
+                          ssc: ssc || "N/A",
+                          cuotaModeradora: cuotaModeradora || "$0"
+                      }
+                    : p
+            );
 
-        await guardarRutaZonificada(rutaActual);
-        let lista = obtenerListaPedidosGlobal();
-        lista.length = 0;
-        lista.push(...rutaActual);
+            await guardarRutaZonificada(rutaActual);
+            const lista = obtenerListaPedidosGlobal();
+            lista.length = 0;
+            lista.push(...rutaActual);
 
-        await determinarSiguientePedidoActivo();
-        refrescarUI();
+            await determinarSiguientePedidoActivo();
+            refrescarUI();
+        } else {
+            await window.agregarParadaLocal({
+                destinatario,
+                direccion,
+                telefono,
+                ssc,
+                cuotaModeradora
+            });
+        }
+
         window.limpiarFormularioParadaUI();
-    } else {
-        await window.agregarParadaLocal({
-            destinatario,
-            direccion,
-            telefono,
-            ssc,
-            cuotaModeradora
-        });
-        window.limpiarFormularioParadaUI();
-    }
-
-    if (typeof window.actualizarProgresoProceso === "function") {
-        window.actualizarProgresoProceso(toastId, 100, "¡Parada guardada con éxito!", "exito");
-        if (typeof window.cerrarAvisoProceso === "function") window.cerrarAvisoProceso(toastId, 1500);
+        window.actualizarProgresoProceso?.(toastId, 100, "¡Parada guardada con éxito!", "exito");
+        window.cerrarAvisoProceso?.(toastId, 1500);
+    } catch (err) {
+        console.error("❌ [PARADA_MANUAL]: Error guardando en IndexedDB:", err);
+        window.actualizarProgresoProceso?.(toastId, 100, "Error al guardar la parada localmente.", "error");
+        window.cerrarAvisoProceso?.(toastId, 2500);
     }
 };
 
 window.generarPlanillaDesdeRuta = async () => {
     const paradasActuales = (await obtenerParadasGuardadas()) || [];
-    if (!paradasActuales || paradasActuales.length === 0) {
-        alert("⚠️️ [ALERTA]: No hay datos de paradas para planillar.");
+    if (paradasActuales.length === 0) {
+        notificarTactico("Sin Datos", "No hay paradas activas para generar una planilla.", "error");
         return;
     }
 
     const toastId = `planilla-${Date.now()}`;
-    if (typeof window.mostrarAvisoProceso === "function") {
-        window.mostrarAvisoProceso({
-            id: toastId,
-            titulo: "Generando Planilla",
-            mensaje: "Procesando historial y estados SCC...",
-            estado: "procesando",
-            progreso: 30
-        });
-    }
+    window.mostrarAvisoProceso?.({
+        id: toastId,
+        titulo: "Generando Planilla",
+        mensaje: "Procesando historial y estados SCC...",
+        estado: "procesando",
+        progreso: 30
+    });
 
     const nuevaPlanilla = {
         scc: paradasActuales.map((p) => p.ssc || p.id).join(", "),
@@ -642,31 +588,21 @@ window.generarPlanillaDesdeRuta = async () => {
     };
 
     try {
-        if (typeof window.actualizarProgresoProceso === "function") {
-            window.actualizarProgresoProceso(toastId, 75, "Guardando en módulo de planillas...");
-        }
-
+        window.actualizarProgresoProceso?.(toastId, 75, "Guardando en módulo de planillas...");
         await guardarPlanillaReportada(nuevaPlanilla);
 
-        if (typeof window.actualizarProgresoProceso === "function") {
-            window.actualizarProgresoProceso(toastId, 100, "¡Planilla guardada exitosamente!", "exito");
-            if (typeof window.cerrarAvisoProceso === "function") window.cerrarAvisoProceso(toastId, 1500);
-        }
-
-        if (typeof window.navegarA === "function") {
-            window.navegarA("vistas/notificaciones/planillas.html");
-        }
+        window.actualizarProgresoProceso?.(toastId, 100, "¡Planilla guardada exitosamente!", "exito");
+        window.cerrarAvisoProceso?.(toastId, 1500);
+        alternarVistaPestaña("pestana-notificaciones-planillas", true);
     } catch (err) {
         console.error("❌ [PLANILLA]: Error generando planilla:", err);
-        if (typeof window.mostrarAvisoProceso === "function") {
-            window.mostrarAvisoProceso({
-                id: toastId,
-                titulo: "Error de Planilla",
-                mensaje: "Ocurrió un fallo al guardar la planilla local.",
-                estado: "error",
-                progreso: 100,
-                acciones: [{ texto: "Cerrar", clase: "danger", accion: (id) => window.cerrarAvisoProceso(id) }]
-            });
-        }
+        window.mostrarAvisoProceso?.({
+            id: toastId,
+            titulo: "Error de Planilla",
+            mensaje: "Ocurrió un fallo al guardar la planilla local.",
+            estado: "error",
+            progreso: 100,
+            acciones: [{ texto: "Cerrar", clase: "danger", accion: (id) => window.cerrarAvisoProceso?.(id) }]
+        });
     }
 };

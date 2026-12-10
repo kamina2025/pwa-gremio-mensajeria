@@ -6,28 +6,40 @@
 import { guardarRutaZonificada } from "../mensajero-persistencia.js";
 
 let itemArrastradoUI = null;
+const TAMANO_CLUSTER = 4;
+
+function obtenerIdParada(p) {
+    if (!p) return "";
+    return String(p.id || p.ssc || p.scc || p.idParada || p.id_parada || "").trim();
+}
+
+function sincronizarQuadRAM(lista) {
+    if (typeof window === "undefined" || !Array.isArray(lista)) return;
+    window.__CACHE_PARADAS_MACONDO__ = lista.map((p) => ({ ...p }));
+    window.paradasMemoriaLocal = lista.map((p) => ({ ...p }));
+    window.paradasRutaActiva = lista.map((p) => ({ ...p }));
+    window.pedidosGlobales = lista.map((p) => ({ ...p }));
+}
 
 /**
  * Registra los eventos Drag & Drop Nativo sobre una tarjeta de parada.
- * 
- * @param {HTMLElement} cardElement - Elemento HTML de la tarjeta
- * @param {string} zonaNombre - Nombre de la zona correspondiente
- * @param {Array<Object>} paradasMemoriaLocal - Arreglo local de paradas
- * @param {Function} [renderCallback] - Función opcional de re-renderizado
  */
 export function vincularDragDropUI(cardElement, zonaNombre, paradasMemoriaLocal, renderCallback) {
-    if (!cardElement) return;
+    if (!cardElement || cardElement.dataset.dndVinculado === "true") return;
+    cardElement.dataset.dndVinculado = "true";
 
     cardElement.addEventListener("dragstart", (e) => {
         itemArrastradoUI = cardElement;
         cardElement.classList.add("dragging");
-        e.dataTransfer.effectAllowed = "move";
-        e.dataTransfer.setData("text/plain", cardElement.getAttribute("data-id") || "");
+        if (e.dataTransfer) {
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", cardElement.getAttribute("data-id") || "");
+        }
     });
 
     cardElement.addEventListener("dragover", (e) => {
         e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
         if (cardElement !== itemArrastradoUI) {
             cardElement.classList.add("drag-over");
         }
@@ -43,6 +55,8 @@ export function vincularDragDropUI(cardElement, zonaNombre, paradasMemoriaLocal,
 
         if (itemArrastradoUI && itemArrastradoUI !== cardElement) {
             const contenedorPadre = cardElement.parentNode;
+            if (!contenedorPadre) return;
+
             const tarjetas = Array.from(contenedorPadre.querySelectorAll(".item-parada-lista, .parada-card"));
             const origenIndex = tarjetas.indexOf(itemArrastradoUI);
             const destinoIndex = tarjetas.indexOf(cardElement);
@@ -53,9 +67,8 @@ export function vincularDragDropUI(cardElement, zonaNombre, paradasMemoriaLocal,
                 contenedorPadre.insertBefore(itemArrastradoUI, cardElement);
             }
 
-            // Recalcular orden en memoria, persistir y refrescar mapa
             await recalcularYPersistirDragDrop(contenedorPadre, zonaNombre, paradasMemoriaLocal);
-            
+
             if (typeof renderCallback === "function") {
                 renderCallback();
             }
@@ -71,10 +84,6 @@ export function vincularDragDropUI(cardElement, zonaNombre, paradasMemoriaLocal,
 
 /**
  * Recalcula las secuencias según el DOM actual, actualiza cachés globales y persiste en IndexedDB.
- * 
- * @param {HTMLElement} contenedorPadre - Elemento contenedor de las tarjetas
- * @param {string} zonaNombre - Nombre de la zona actual
- * @param {Array<Object>} paradasMemoriaLocal - Arreglo local de paradas
  */
 export async function recalcularYPersistirDragDrop(contenedorPadre, zonaNombre, paradasMemoriaLocal) {
     if (!contenedorPadre) return;
@@ -82,19 +91,22 @@ export async function recalcularYPersistirDragDrop(contenedorPadre, zonaNombre, 
     const cards = Array.from(contenedorPadre.querySelectorAll(".item-parada-lista, .parada-card"));
     const mapaIdAParada = new Map();
 
-    // Colección global unificada
-    const listaOriginal = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || paradasMemoriaLocal || [];
-    
+    const listaOriginal =
+        window.__CACHE_PARADAS_MACONDO__ ||
+        window.paradasMemoriaLocal ||
+        window.paradasRutaActiva ||
+        paradasMemoriaLocal ||
+        [];
+
     listaOriginal.forEach((p) => {
-        const idUnico = String(p.id || p.ssc || p.idParada || p.id_parada || "").trim();
+        const idUnico = obtenerIdParada(p);
         if (idUnico) {
-            mapaIdAParada.set(idUnico, p);
+            mapaIdAParada.set(idUnico, { ...p });
         }
     });
 
     const subListaZonaReordenada = [];
 
-    // Reconstruir la secuencia de la zona según el orden del DOM
     cards.forEach((card, nuevoIndex) => {
         const cardId = String(card.getAttribute("data-id") || "").trim();
         const paradaObj = mapaIdAParada.get(cardId);
@@ -103,39 +115,35 @@ export async function recalcularYPersistirDragDrop(contenedorPadre, zonaNombre, 
             const nuevaSec = nuevoIndex + 1;
             paradaObj.secuencia = nuevaSec;
             paradaObj.secuenciaZona = nuevaSec;
+            paradaObj.consecutivoZona = nuevaSec;
             paradaObj.orden = nuevaSec;
+            paradaObj.grupoId = `GRUPO-${Math.ceil(nuevaSec / TAMANO_CLUSTER).toString().padStart(2, "0")}`;
             paradaObj.updated_at = new Date().toISOString();
             subListaZonaReordenada.push(paradaObj);
         }
 
-        // Refrescar el número de secuencia en el encabezado visible
         const strongEl = card.querySelector("strong");
         if (strongEl) {
             strongEl.textContent = strongEl.textContent.replace(/\[#\d+\]/, `[#${nuevoIndex + 1}]`);
         }
     });
 
-    // Re-ensamblar la lista global respetando paradas de otras zonas
-    const idsZonaSet = new Set(subListaZonaReordenada.map(p => String(p.id || p.ssc || p.idParada || p.id_parada).trim()));
+    const idsZonaSet = new Set(subListaZonaReordenada.map(obtenerIdParada));
     const listaGlobalActualizada = [];
     let idxInsert = 0;
 
     listaOriginal.forEach((p) => {
-        const idUnico = String(p.id || p.ssc || p.idParada || p.id_parada).trim();
-        if (idsZonaSet.has(idUnico)) {
+        const idUnico = obtenerIdParada(p);
+        if (idsZonaSet.has(idUnico) && idxInsert < subListaZonaReordenada.length) {
             listaGlobalActualizada.push(subListaZonaReordenada[idxInsert]);
             idxInsert++;
         } else {
-            listaGlobalActualizada.push(p);
+            listaGlobalActualizada.push({ ...p });
         }
     });
 
-    // Sincronizar todas las referencias RAM globales
-    window.__CACHE_PARADAS_MACONDO__ = [...listaGlobalActualizada];
-    window.paradasMemoriaLocal = [...listaGlobalActualizada];
-    window.paradasRutaActiva = [...listaGlobalActualizada];
+    sincronizarQuadRAM(listaGlobalActualizada);
 
-    // Persistir en IndexedDB / LocalStorage
     try {
         await guardarRutaZonificada(listaGlobalActualizada);
         localStorage.setItem("ruta_zonificada", JSON.stringify(listaGlobalActualizada));
@@ -144,20 +152,19 @@ export async function recalcularYPersistirDragDrop(contenedorPadre, zonaNombre, 
         console.error("❌ [UI_DND_ERROR]: Fallo al persistir secuencia reordenada:", err);
     }
 
-    // Refrescar marcadores en el mapa interactivo
     if (typeof window.actualizarPuntosEnMapa === "function") {
         window.actualizarPuntosEnMapa(listaGlobalActualizada, 0);
     }
 
-    // Emitir evento para componentes desacoplados
     if (typeof window.dispatchEvent === "function") {
-        window.dispatchEvent(new CustomEvent("rutasReordenadas", {
-            detail: { zonaId: zonaNombre, nuevaSecuencia: listaGlobalActualizada }
-        }));
+        window.dispatchEvent(
+            new CustomEvent("rutasReordenadas", {
+                detail: { zonaId: zonaNombre, nuevaSecuencia: listaGlobalActualizada }
+            })
+        );
     }
 }
 
-// Bindings globales inmediatos
 if (typeof window !== "undefined") {
     window.vincularDragDropUI = vincularDragDropUI;
     window.recalcularYPersistirDragDrop = recalcularYPersistirDragDrop;

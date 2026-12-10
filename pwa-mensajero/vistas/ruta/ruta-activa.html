@@ -203,61 +203,63 @@
 <!-- SCRIPT DE INMUNIZACIÓN INMEDIATA CONTRA RACES DE CARGA DE MÓDULOS -->
 <script>
     (function () {
-        console.log("🛡️ [INMUNIZADOR_INLINE]: Verificando inicialización de bindings UI...");
+        if (typeof window.limpiarFormularioParadaUI !== "function") {
+            window.limpiarFormularioParadaUI = function () {
+                const f = document.getElementById("form-gestion-parada");
+                if (f) f.reset();
+                const hiddenId = document.getElementById("input-parada-id");
+                if (hiddenId) hiddenId.value = "";
+            };
+        }
 
         if (typeof window.mostrarModalGestionParadaUI !== "function") {
             window.mostrarModalGestionParadaUI = function (datosParada) {
-                console.log("🛡️ [INMUNIZADOR_INLINE]: Desplegando #modal-gestion-parada");
+                window.limpiarFormularioParadaUI();
                 if (typeof window.precargarFormularioParadaUI === "function" && datosParada) {
                     window.precargarFormularioParadaUI(datosParada);
                 }
-                const m = document.getElementById('modal-gestion-parada');
+                const m = document.getElementById("modal-gestion-parada");
                 if (m) {
                     m.classList.add("active");
-                    typeof m.showModal === 'function' ? m.showModal() : m.style.display = 'block';
+                    typeof m.showModal === "function" ? (!m.open && m.showModal()) : (m.style.display = "block");
                 }
             };
         }
 
         if (typeof window.cerrarModalGestionParadaUI !== "function") {
             window.cerrarModalGestionParadaUI = function () {
-                console.log("🛡️ [INMUNIZADOR_INLINE]: Cerrando #modal-gestion-parada");
-                if (typeof window.limpiarFormularioParadaUI === "function") {
-                    window.limpiarFormularioParadaUI();
-                }
-                const m = document.getElementById('modal-gestion-parada');
+                window.limpiarFormularioParadaUI();
+                const m = document.getElementById("modal-gestion-parada");
                 if (m) {
                     m.classList.remove("active");
-                    typeof m.close === 'function' ? m.close() : m.style.display = 'none';
+                    typeof m.close === "function" ? (m.open && m.close()) : (m.style.display = "none");
                 }
             };
         }
 
         if (typeof window.mostrarModalImportarRutaUI !== "function") {
             window.mostrarModalImportarRutaUI = function () {
-                console.log("🛡️ [INMUNIZADOR_INLINE]: Desplegando #modal-importar-ruta");
-                const m = document.getElementById('modal-importar-ruta');
+                const m = document.getElementById("modal-importar-ruta");
                 if (m) {
                     m.classList.add("active");
-                    typeof m.showModal === 'function' ? m.showModal() : m.style.display = 'block';
+                    typeof m.showModal === "function" ? (!m.open && m.showModal()) : (m.style.display = "block");
                 }
             };
         }
 
         if (typeof window.cerrarModalImportarRutaUI !== "function") {
             window.cerrarModalImportarRutaUI = function () {
-                console.log("🛡️ [INMUNIZADOR_INLINE]: Cerrando #modal-importar-ruta");
-                const m = document.getElementById('modal-importar-ruta');
+                const m = document.getElementById("modal-importar-ruta");
                 if (m) {
                     m.classList.remove("active");
-                    typeof m.close === 'function' ? m.close() : m.style.display = 'none';
+                    typeof m.close === "function" ? (m.open && m.close()) : (m.style.display = "none");
                 }
             };
         }
 
         if (typeof window.ejecutarImportacionYRutaUI !== "function") {
             window.ejecutarImportacionYRutaUI = async function () {
-                if (typeof window.procesarCargaManualEnlace === 'function') {
+                if (typeof window.procesarCargaManualEnlace === "function") {
                     await window.procesarCargaManualEnlace();
                 }
                 window.cerrarModalImportarRutaUI();
@@ -266,7 +268,7 @@
 
         if (typeof window.guardarYcerrarParadaManualUI !== "function") {
             window.guardarYcerrarParadaManualUI = async function () {
-                if (typeof window.guardarParadaManualUI === 'function') {
+                if (typeof window.guardarParadaManualUI === "function") {
                     await window.guardarParadaManualUI();
                 }
                 window.cerrarModalGestionParadaUI();
@@ -276,17 +278,26 @@
         if (typeof window.purgarTodaLaRutaUI !== "function") {
             window.purgarTodaLaRutaUI = async function () {
                 if (confirm("⚠️ ¿Está seguro de que desea eliminar TODAS las paradas de la ruta activa?")) {
-                    console.log("🗑️ [INMUNIZADOR_INLINE]: Purgando la ruta completa...");
-                    if (typeof window.purgarRutaCompleta === 'function') {
+                    if (typeof window.purgarRutaCompleta === "function") {
                         await window.purgarRutaCompleta();
-                    } else if (typeof window.guardarRutaZonificada === 'function') {
+                    } else if (typeof window.guardarRutaZonificada === "function") {
                         await window.guardarRutaZonificada([]);
                     }
+                    try {
+                        localStorage.removeItem("ruta_zonificada");
+                        localStorage.removeItem("zona_activa_operacion");
+                    } catch (_) {}
+
                     window.__CACHE_PARADAS_MACONDO__ = [];
                     window.paradasMemoriaLocal = [];
                     window.paradasRutaActiva = [];
-                    if (typeof window.renderizarConsolaOperaciones === 'function') {
-                        await window.renderizarConsolaOperaciones([], 0, 0);
+                    window.pedidosGlobales = [];
+
+                    if (typeof window.renderizarParadasZonificadasUI === "function") {
+                        await window.renderizarParadasZonificadasUI([]);
+                    }
+                    if (typeof window.renderizarConsolaOperaciones === "function") {
+                        await window.renderizarConsolaOperaciones([]);
                     }
                 }
             };

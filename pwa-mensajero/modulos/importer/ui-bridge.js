@@ -1,15 +1,8 @@
 /**
  * PROTOCOLO MACONDO - ESPECIALIDAD: UI BRIDGE & NOTIFICACIONES
  * Ubicación: pwa-mensajero/modulos/importer/ui-bridge.js
- * Función: Desacopla la lógica de refresco de interfaz, eventos y mensajes visuales del importador.
  */
 
-/**
- * Dispara el refresco dinámico en cascada de la UI actualizando la consola de operaciones y el mapa.
- * 
- * @param {Array<Object>} listaParadasActualizada - Arreglo de paradas guardadas/unificadas.
- * @param {Function} [callbackRefresco] - Callback opcional pasado desde el orquestador.
- */
 export function dispararRefrescoUI(listaParadasActualizada, callbackRefresco) {
     console.log(`>>> [UI_BRIDGE]: Disparando refresco visual con ${listaParadasActualizada?.length || 0} parada(s)...`);
 
@@ -18,7 +11,6 @@ export function dispararRefrescoUI(listaParadasActualizada, callbackRefresco) {
         return;
     }
 
-    // 1. Prioridad: Renderizado directo pasando el array de paradas
     if (typeof window.renderizarConsolaOperaciones === "function") {
         window.renderizarConsolaOperaciones(listaParadasActualizada, 0, 0);
     } else if (typeof window.refrescarConsolaOperaciones === "function") {
@@ -27,19 +19,11 @@ export function dispararRefrescoUI(listaParadasActualizada, callbackRefresco) {
         window.refrescarUI();
     }
 
-    // 2. Notificar al mapa si el visor global está instanciado
     if (window.actualizarPuntosEnMapa && Array.isArray(listaParadasActualizada)) {
-        console.log("🗺️ [UI_BRIDGE]: Notificando al visor del mapa para actualizar marcadores...");
         window.actualizarPuntosEnMapa(listaParadasActualizada);
     }
 }
 
-/**
- * Actualiza la etiqueta de estado de ingestión de la interfaz en la pestaña Crear Ruta.
- * 
- * @param {string} mensaje - Texto explicativo.
- * @param {string} colorHex - Color CSS para la etiqueta.
- */
 export function actualizarEstadoIngestionUI(mensaje, colorHex = "var(--neon-green, #00ff66)") {
     const lblEstado = document.getElementById("txt-estado-ingestion");
     if (lblEstado) {
@@ -48,15 +32,23 @@ export function actualizarEstadoIngestionUI(mensaje, colorHex = "var(--neon-gree
     }
 }
 
-/**
- * Muestra alertas o diálogos al mensajero.
- * 
- * @param {string} titulo 
- * @param {string} detalle 
- * @param {boolean} esError 
- */
 export function notificarResultadoImportacion(titulo, detalle, esError = false) {
-    const mensajeLimpio = `>>> ${titulo}:\n\n${detalle}`;
-    console.log(esError ? `❌ [UI_BRIDGE_ALERT]: ${mensajeLimpio}` : `✅ [UI_BRIDGE_ALERT]: ${mensajeLimpio}`);
-    alert(mensajeLimpio);
+    console.log(esError ? `❌ [UI_BRIDGE_ALERT]: ${titulo} - ${detalle}` : `✅ [UI_BRIDGE_ALERT]: ${titulo} - ${detalle}`);
+
+    if (typeof window.mostrarAvisoProceso === "function") {
+        const toastId = `import-toast-${Date.now()}`;
+        window.mostrarAvisoProceso({
+            id: toastId,
+            titulo: titulo,
+            mensaje: detalle,
+            estado: esError ? "error" : "exito",
+            progreso: 100
+        });
+        if (typeof window.cerrarAvisoProceso === "function") {
+            window.cerrarAvisoProceso(toastId, esError ? 3500 : 2200);
+        }
+        return;
+    }
+
+    alert(`>>> ${titulo}:\n\n${detalle}`);
 }

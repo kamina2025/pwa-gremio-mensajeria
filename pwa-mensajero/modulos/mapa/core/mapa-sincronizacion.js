@@ -1,57 +1,159 @@
 /**
  * PROTOCOLO MACONDO - SINCRONIZACIÓN LOCAL-FIRST Y ACTUALIZACIÓN DE ESTADO
  * Ubicación: pwa-mensajero/modulos/mapa/core/mapa-sincronizacion.js
- * Arquitectura: Google Maps SDK / Local-First / Orden Persistente
+ * Arquitectura: Google Maps SDK / Nominatim Free-First / Local-First / Orden Persistente
  */
 
-import { obtenerParadasGuardadas } from "../../mensajero-persistencia.js";
+import { obtenerParadasGuardadas, guardarRutaZonificada } from "../../mensajero-persistencia.js";
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "../zonificacion/estandar-zonas.js";
+import { obtenerZonaPorCoordenadas } from "../zonificacion/geo-utils.js";
 import { refrescarLienzoMapa } from "./mapa-lienzo.js";
 import { obtenerCoordenadasValidasParada } from "../utils/mapa-coordenadas.js";
+import { geocodificarDireccionGratis } from "../geocoding-service.js";
 import { desplegarZonaMensajeroEnMapa } from "../mapa-mensajero-zonas.js";
 import { trazarPolilineaRuta } from "../mapa-rutas.js";
 import { renderizarMarcadoresInteractivos } from "../mapa-marcadores.js";
 
-/**
- * Consulta IndexedDB, resincroniza la RAM global y fuerza la actualización del canvas,
- * respetando de forma SAGRADA la secuenciaZona guardada por el usuario.
- * @returns {Promise<boolean>}
- */
-export async function recargarMapaCompleto() {
-    console.group("🔄 [MAPA_SYNC]: Ejecutando sincronización y refresco Local-First del mapa...");
+let promesaRecargaActiva = null;
 
-    try {
-        let paradasFrescas = await obtenerParadasGuardadas() || [];
-        if (!Array.isArray(paradasFrescas) || paradasFrescas.length === 0) {
-            paradasFrescas = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || window.pedidosGlobales || [];
+function obtenerMapaSync() {
+    return window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia || window.mapaVisorInstancia || null;
+}
+
+async function asegurarInstanciaMapaSync() {
+    let mapa = obtenerMapaSync();
+    if (mapa) return mapa;
+
+    if (typeof google !== "undefined" && google.maps) {
+        const fnInit = window.inicializarMapaMensajero || window.inicializarMapaVisor || window.inicializarMapaMacondo;
+        if (typeof fnInit === "function") {
+            try {
+                await fnInit();
+                mapa = obtenerMapaSync();
+            } catch (err) {
+                console.warn("⚠️ [MAPA_SYNC]: Fallo al intentar auto-inicializar el visor de mapa:", err);
+            }
+        }
+    }
+
+    return mapa;
+}
+
+/**
+ * Hidrata paradas sin coordenadas válidas priorizando geocodificación gratuita (Nominatim + Caché)
+ * y persiste los resultados una única vez mediante guardarRutaZonificada().
+ */
+async function hidratarCoordenadasFaltantesGratis(paradas) {
+    if (!Array.isArray(paradas) || paradas.length === 0) {
+        return { paradas: [], huboCambios: false };
+    }
+
+    let huboCambios = false;
+    const resultado = [];
+
+    for (const parada of paradas) {
+        if (!parada || typeof parada !== "object") {
+            resultado.push(parada);
+            continue;
         }
 
-        console.log(`📦 [MAPA_SYNC]: Total de paradas recuperadas para refresco: ${paradasFrescas.length}`);
+        const coordsExistentes = obtenerCoordenadasValidasParada(parada);
+        if (coordsExistentes) {
+            if (parada.lat !== coordsExistentes.lat || parada.lng !== coordsExistentes.lng) {
+                huboCambios = true;
+                resultado.push({ ...parada, lat: coordsExistentes.lat, lng: coordsExistentes.lng });
+            } else {
+                resultado.push(parada);
+            }
+            continue;
+        }
 
-        // ORDENACIÓN ESTRICTA: Respetar la secuencia exacta guardada por el usuario
+        const direccionTexto = String(parada.direccion || parada.dir || "").trim();
+        if (!direccionTexto) {
+            resultado.push(parada);
+            continue;
+        }
+
+        const coordsGratis = await geocodificarDireccionGratis(direccionTexto, "Cali, Colombia");
+        if (coordsGratis) {
+            huboCambios = true;
+            let zonaActual = estandarizarZonaCanonica(obtenerZonaParadaCanonica(parada));
+
+            if (zonaActual === "GENERAL") {
+                const featZona = obtenerZonaPorCoordenadas(coordsGratis.lat, coordsGratis.lng);
+                if (featZona?.properties?.key) {
+                    zonaActual = estandarizarZonaCanonica(featZona.properties.key);
+                }
+            }
+
+            resultado.push({
+                ...parada,
+                lat: coordsGratis.lat,
+                lng: coordsGratis.lng,
+                zonaKey: zonaActual,
+                zona: zonaActual,
+                geocodificadoGratis: true
+            });
+        } else {
+            resultado.push(parada);
+        }
+    }
+
+    if (huboCambios && typeof guardarRutaZonificada === "function") {
+        try {
+            await guardarRutaZonificada(resultado);
+        } catch (err) {
+            console.warn("⚠️ [MAPA_SYNC]: No se pudo persistir hidratación de coordenadas en IndexedDB:", err);
+        }
+    }
+
+    return { paradas: resultado, huboCambios };
+}
+
+async function ejecutarRecargaInterna() {
+    console.group("🔄 [MAPA_SYNC]: Ejecutando sincronización y refresco Local-First del mapa...");
+    try {
+        let paradasFrescas = (await obtenerParadasGuardadas()) || [];
+        if (!Array.isArray(paradasFrescas) || paradasFrescas.length === 0) {
+            paradasFrescas =
+                window.__CACHE_PARADAS_MACONDO__ ||
+                window.paradasMemoriaLocal ||
+                window.paradasRutaActiva ||
+                window.pedidosGlobales ||
+                [];
+        }
+
+        const { paradas: paradasHidratadas } = await hidratarCoordenadasFaltantesGratis([...paradasFrescas]);
+        paradasFrescas = paradasHidratadas;
+
         paradasFrescas.sort((a, b) => {
-            const seqA = parseInt(a.secuenciaZona || a.secuencia || a.orden || 0, 10);
-            const seqB = parseInt(b.secuenciaZona || b.secuencia || b.orden || 0, 10);
+            const zonaA = estandarizarZonaCanonica(obtenerZonaParadaCanonica(a));
+            const zonaB = estandarizarZonaCanonica(obtenerZonaParadaCanonica(b));
+            if (zonaA !== zonaB) {
+                return zonaA.localeCompare(zonaB);
+            }
+            const seqA = parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || a.orden || 0, 10);
+            const seqB = parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || b.orden || 0, 10);
             return seqA - seqB;
         });
 
-        // Sincronizar memorias RAM
         window.__CACHE_PARADAS_MACONDO__ = [...paradasFrescas];
         window.paradasMemoriaLocal = [...paradasFrescas];
         window.paradasRutaActiva = [...paradasFrescas];
         window.pedidosGlobales = [...paradasFrescas];
 
-        const mapa = window.mapaMensajero || window.mapaInstancia;
-        const zonaActiva = localStorage.getItem("zona_activa_operacion") || "ORIENTE";
-        const targetCanonico = estandarizarZonaCanonica(zonaActiva);
+        const mapa = await asegurarInstanciaMapaSync();
+        const zonaGuardada = localStorage.getItem("zona_activa_operacion");
+        const targetCanonico = zonaGuardada ? estandarizarZonaCanonica(zonaGuardada) : "TODAS";
 
         if (mapa && typeof google !== "undefined" && google.maps) {
             google.maps.event.trigger(mapa, "resize");
-            console.log("📐 [MAPA_SYNC]: Disparado 'resize' sobre Google Maps.");
 
-            await actualizarPuntosEnMapa(paradasFrescas, 0);
+            await actualizarPuntosEnMapa(paradasFrescas, 0, { yaHidratadas: true });
 
-            const paradasDeZona = paradasFrescas.filter(p => p && obtenerZonaParadaCanonica(p) === targetCanonico);
+            const paradasDeZona = targetCanonico !== "TODAS"
+                ? paradasFrescas.filter((p) => p && obtenerZonaParadaCanonica(p) === targetCanonico)
+                : paradasFrescas;
             const listaParaBounds = paradasDeZona.length > 0 ? paradasDeZona : paradasFrescas;
 
             const bounds = new google.maps.LatLngBounds();
@@ -66,11 +168,15 @@ export async function recargarMapaCompleto() {
             });
 
             if (puntosValidos > 0) {
-                mapa.fitBounds(bounds);
-                console.log(`🔍 [MAPA_SYNC]: Bounds re-ajustados para ${puntosValidos} coordenadas de la zona [${targetCanonico}].`);
+                if (puntosValidos === 1) {
+                    mapa.setCenter(bounds.getCenter());
+                    mapa.setZoom(16);
+                } else {
+                    mapa.fitBounds(bounds);
+                }
             }
         } else {
-            console.warn("⚠️ [MAPA_SYNC]: Instancia del mapa no disponible durante el refresco.");
+            window.pendientesParaRenderizar = { listaPedidos: paradasFrescas, indiceActivo: 0 };
         }
 
         if (typeof window.renderizarParadasZonificadasUI === "function") {
@@ -78,48 +184,57 @@ export async function recargarMapaCompleto() {
         }
 
         refrescarLienzoMapa();
-        console.groupEnd();
         return true;
-
     } catch (error) {
         console.error("❌ [MAPA_SYNC]: Error crítico ejecutando recargarMapaCompleto:", error);
-        console.groupEnd();
         throw error;
+    } finally {
+        console.groupEnd();
     }
 }
 
-/**
- * Actualiza waypoints, minirutas por clúster y marcadores sobre el mapa.
- * @param {Array<Object>} listaPedidos 
- * @param {number} [indiceActivo=0] 
- */
-export async function actualizarPuntosEnMapa(listaPedidos, indiceActivo = 0) {
-    const mapa = window.mapaMensajero || window.mapaInstancia;
+export async function recargarMapaCompleto() {
+    if (promesaRecargaActiva) {
+        return promesaRecargaActiva;
+    }
+
+    promesaRecargaActiva = ejecutarRecargaInterna().finally(() => {
+        promesaRecargaActiva = null;
+    });
+
+    return promesaRecargaActiva;
+}
+
+export async function actualizarPuntosEnMapa(listaPedidos, indiceActivo = 0, opciones = {}) {
+    const mapa = await asegurarInstanciaMapaSync();
     if (!mapa || typeof google === "undefined" || !google.maps) {
         window.pendientesParaRenderizar = { listaPedidos, indiceActivo };
         return;
     }
 
-    const zonaDetectada = localStorage.getItem("zona_activa_operacion") || (Array.isArray(listaPedidos) && listaPedidos.length > 0 
-        ? (listaPedidos[0]?.zonaKey || listaPedidos[0]?.zona || "GENERAL") 
-        : "TODAS");
+    const pedidosListos = opciones.yaHidratadas
+        ? (listaPedidos || [])
+        : (await hidratarCoordenadasFaltantesGratis(listaPedidos || [])).paradas;
 
-    const targetCanonico = estandarizarZonaCanonica(zonaDetectada);
+    const zonaGuardada = localStorage.getItem("zona_activa_operacion");
+    const targetCanonico = zonaGuardada ? estandarizarZonaCanonica(zonaGuardada) : "TODAS";
+    const filtroRuta = targetCanonico === "TODAS" ? null : targetCanonico;
 
     if (typeof desplegarZonaMensajeroEnMapa === "function") {
         desplegarZonaMensajeroEnMapa(mapa, targetCanonico);
     }
 
     if (typeof trazarPolilineaRuta === "function") {
-        trazarPolilineaRuta(listaPedidos, targetCanonico);
+        await trazarPolilineaRuta(pedidosListos, filtroRuta, mapa);
     }
 
     if (typeof renderizarMarcadoresInteractivos === "function") {
-        renderizarMarcadoresInteractivos(listaPedidos, indiceActivo);
+        await renderizarMarcadoresInteractivos(pedidosListos, indiceActivo);
     }
 }
 
-// BINDINGS GLOBALES EN WINDOW
-window.recargarMapaCompleto = recargarMapaCompleto;
-window.ejecutarRefrescoLocalMapa = recargarMapaCompleto;
-window.actualizarPuntosEnMapa = actualizarPuntosEnMapa;
+if (typeof window !== "undefined") {
+    window.recargarMapaCompleto = recargarMapaCompleto;
+    window.ejecutarRefrescoLocalMapa = recargarMapaCompleto;
+    window.actualizarPuntosEnMapa = actualizarPuntosEnMapa;
+}

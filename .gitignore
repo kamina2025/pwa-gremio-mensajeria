@@ -6,16 +6,38 @@
 # Archivos de datos locales dinámicos generados por la API PHP
 *.json
 
-# Excepciones: Conservar archivos JSON esenciales de configuración y la plantilla base
-!manifest.json
+# Excepciones: Conservar manifiestos PWA, plantillas base y capas estáticas del mapa
+!**/manifest.json
 !pool_pedidos-origenal.json
 !package.json
 !package-lock.json
+!composer.json
+!composer.lock
+!**/zonas*.json
+!**/*geojson*.json
+*.geojson
 
-# --- ARCHIVOS DE ENTORNO Y CONFIGURACIÓN ---
+# --- ARCHIVOS DE ENTORNO, CREDENCIALES Y LOGS ---
 .env
-.env.local
+.env.*
+!.env.example
+config.local.php
+secrets.php
+*.pem
+*.key
 *.log
+error_log
+php_error.log
+
+# --- CARGAS DINÁMICAS Y EVIDENCIAS DE CAMPO (PRIVACIDAD) ---
+uploads/*
+!uploads/.gitkeep
+evidencias/*
+!evidencias/.gitkeep
+
+# --- DEPENDENCIAS ---
+node_modules/
+vendor/
 
 # --- SISTEMA OPERATIVO Y SERVIDOR LOCAL (XAMPP / APACHE) ---
 .DS_Store
@@ -31,8 +53,11 @@ Desktop.ini
 *.userosscache
 *.sln.docstates
 
-# --- ARCHIVOS TEMPORALES Y DE CACHÉ ---
+# --- ARCHIVOS TEMPORALES, RESPALDOS Y SCRIPTS LOCALES ---
 *.tmp
 *.temp
 *.swp
-transito_pedidos.json
+*.bak
+*.bak.*
+*.orig
+*.ps1

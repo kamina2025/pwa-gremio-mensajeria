@@ -3,9 +3,9 @@
  * Ubicación: pwa-mensajero/modulos/mensajero-flujo.js
  */
 
-import { 
-    actualizarEstadoPedido, 
-    capturarCoordenadasGPS, 
+import {
+    actualizarEstadoPedido,
+    capturarCoordenadasGPS,
     convertirArchivoBase64,
     procesarCustodiaEnServidor,
     sincronizarYRenderizarPool
@@ -29,23 +29,39 @@ export function cerrarModalNovedad() {
 
 export function configurarEventosFormularioNovedad(getPedidoActivo, getLlamadas, callbackAvanzar) {
     const formNovedad = document.getElementById("form-novedad-coordinador");
-    if (formNovedad) {
-        formNovedad.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            const pedidoActual = getPedidoActivo();
-            
-            const fileTirilla = document.getElementById("foto-tirilla").files[0];
-            const fileFachada = document.getElementById("foto-fachada").files[0];
-            const motivo = document.getElementById("txt-motivo-novedad").value.trim();
+    if (!formNovedad || formNovedad.dataset.listenerVinculado === "true") return;
 
-            const base64Tirilla = await convertirArchivoBase64(fileTirilla);
-            const base64Fachada = await convertirArchivoBase64(fileFachada);
-            const coords = await capturarCoordenadasGPS();
+    formNovedad.dataset.listenerVinculado = "true";
+
+    formNovedad.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pedidoActual = getPedidoActivo();
+        if (!pedidoActual) return;
+
+        const toastId = `novedad-${pedidoActual.id}`;
+        window.mostrarAvisoProceso?.({
+            id: toastId,
+            titulo: "Registrando Novedad",
+            mensaje: "Comprimiendo evidencias y capturando GPS...",
+            estado: "procesando",
+            progreso: 35
+        });
+
+        try {
+            const fileTirilla = document.getElementById("foto-tirilla")?.files?.[0] || null;
+            const fileFachada = document.getElementById("foto-fachada")?.files?.[0] || null;
+            const motivo = document.getElementById("txt-motivo-novedad")?.value.trim() || "Sin motivo especificado";
+
+            const [base64Tirilla, base64Fachada, coords] = await Promise.all([
+                convertirArchivoBase64(fileTirilla),
+                convertirArchivoBase64(fileFachada),
+                capturarCoordenadasGPS()
+            ]);
 
             const reporteNovedadPayload = {
                 idPedido: pedidoActual.id,
                 coordinadorNotificado: true,
-                motivo: motivo,
+                motivo,
                 intentosLlamadas: getLlamadas(),
                 coordenadasGPS: coords,
                 fotoTirilla: base64Tirilla,
@@ -53,18 +69,31 @@ export function configurarEventosFormularioNovedad(getPedidoActivo, getLlamadas,
                 fechaReporte: new Date().toISOString()
             };
 
-            actualizarEstadoPedido(pedidoActual.id, "NOVEDAD", { novedad: reporteNovedadPayload });
+            // Await obligatorio para evitar leer estado desactualizado al avanzar
+            await actualizarEstadoPedido(pedidoActual.id, "NOVEDAD", { novedad: reporteNovedadPayload });
+
+            formNovedad.reset();
             cerrarModalNovedad();
-            callbackAvanzar();
-        });
-    }
+
+            window.actualizarProgresoProceso?.(toastId, 100, "Novedad guardada y encolada.", "exito");
+            window.cerrarAvisoProceso?.(toastId, 1500);
+
+            if (typeof callbackAvanzar === "function") {
+                await callbackAvanzar();
+            }
+        } catch (err) {
+            console.error("❌ [FLUJO_NOVEDAD]: Error al registrar novedad:", err);
+            window.actualizarProgresoProceso?.(toastId, 100, "Error al guardar la novedad.", "error");
+            window.cerrarAvisoProceso?.(toastId, 2500);
+        }
+    });
 }
 
 export async function ejecutarCustodia(idPedido) {
-    let poolCached = JSON.parse(localStorage.getItem("MACONDO_POOL")) || {};
+    const poolCached = JSON.parse(localStorage.getItem("MACONDO_POOL")) || {};
     if (poolCached[idPedido]) {
         await procesarCustodiaEnServidor(idPedido, poolCached[idPedido]);
-        sincronizarYRenderizarPool();
+        await sincronizarYRenderizarPool();
     }
 }
 

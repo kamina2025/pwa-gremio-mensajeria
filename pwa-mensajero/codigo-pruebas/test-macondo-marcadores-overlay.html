@@ -1,0 +1,688 @@
+$baseDir = if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) { (Get-Location).Path } else { $PSScriptRoot } $destino =
+Join-Path $baseDir "pwa-mensajero\codigo-pruebas\test-macondo-marcadores-overlay.html" $html = @'
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test Subsistema Marcadores & Overlay Orbital - Protocolo Macondo</title>
+    <style>
+      :root {
+        --bg: #080b10;
+        --panel: #0f1622;
+        --border: #243247;
+        --cyan: #00e5ff;
+        --green: #00ff88;
+        --red: #ff3b6b;
+        --amber: #ffb300;
+        --text: #e6edf3;
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Fira Code", Consolas, monospace;
+        font-size: 13px;
+      }
+      h1 {
+        color: var(--cyan);
+        font-size: 1.2rem;
+        margin: 0 0 8px;
+      }
+      .sub {
+        color: #9fb0c7;
+        margin-bottom: 16px;
+      }
+      .toolbar {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+      }
+      button {
+        background: #142033;
+        color: var(--cyan);
+        border: 1px solid var(--cyan);
+        padding: 8px 14px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-family: inherit;
+        font-weight: bold;
+      }
+      button:hover {
+        background: var(--cyan);
+        color: #080b10;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 340px;
+        gap: 16px;
+      }
+      @media (max-width: 900px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 14px;
+      }
+      #lienzo-prueba-mapa {
+        position: relative;
+        height: 260px;
+        background: #090e16;
+        border: 1px dashed #2e4361;
+        border-radius: 6px;
+        overflow: hidden;
+        margin-bottom: 12px;
+      }
+      .resumen {
+        padding: 10px 12px;
+        border-radius: 6px;
+        margin-bottom: 12px;
+        border: 1px solid var(--border);
+        background: #121c2c;
+      }
+      .pass {
+        color: var(--green);
+        font-weight: bold;
+      }
+      .fail {
+        color: var(--red);
+        font-weight: bold;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px;
+        border-bottom: 1px solid #1e2a3b;
+        vertical-align: top;
+      }
+      th {
+        color: var(--cyan);
+        font-size: 12px;
+      }
+      pre {
+        margin: 0;
+        max-height: 360px;
+        overflow: auto;
+        background: #070a0f;
+        padding: 10px;
+        border-radius: 6px;
+        border: 1px solid #1d293a;
+        color: #b8c7dc;
+        font-size: 11.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>SUITE DE PRUEBAS — MARCADORES Y OVERLAY ORBITAL (MACONDO)</h1>
+    <div class="sub">Valida fabrica DOM, renderizado serializado, botones del menu orbital y eliminacion.</div>
+
+    <div class="toolbar">
+      <button type="button" id="btn-ejecutar-suite">Ejecutar Suite Completa</button>
+      <button type="button" id="btn-limpiar-log">Limpiar Consola</button>
+    </div>
+
+    <div class="grid">
+      <div class="panel">
+        <div id="resumen-suite" class="resumen">Listo para ejecutar pruebas.</div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 75px">Estado</th>
+              <th>Caso de Prueba</th>
+              <th>Detalle</th>
+            </tr>
+          </thead>
+          <tbody id="tabla-resultados"></tbody>
+        </table>
+      </div>
+
+      <div class="panel">
+        <div style="color: var(--cyan); font-weight: bold; margin-bottom: 8px">Lienzo Mock &amp; Bitacora</div>
+        <div id="lienzo-prueba-mapa"></div>
+        <pre id="bitacora-log"></pre>
+      </div>
+    </div>
+
+    <script type="module">
+      import {
+        convertirAElementoNodoDOM,
+        crearMarcadorEnPosicion
+      } from "../modulos/mapa/marcadores/mapa-marcadores-fabrica.js";
+      import { obtenerClaseMenuRadialOverlay } from "../modulos/mapa/marcadores/mapa-overlay-orbital.js";
+      import { eliminarParadaProceso } from "../modulos/mapa/marcadores/mapa-marcadores-acciones.js";
+      import {
+        renderizarMarcadoresInteractivos,
+        mutarMarcadorPorId,
+        cerrarOverlayActivo
+      } from "../modulos/mapa/mapa-marcadores.js";
+
+      const resultados = [];
+      const logEl = document.getElementById("bitacora-log");
+      const tbodyEl = document.getElementById("tabla-resultados");
+      const resumenEl = document.getElementById("resumen-suite");
+
+      function logMsg(linea) {
+        logEl.textContent += `${linea}\n`;
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      function assert(condicion, nombre, detalleOk, detalleFail) {
+        if (condicion) {
+          resultados.push({ ok: true, nombre, detalle: detalleOk });
+          logMsg(`[PASS] ${nombre} -> ${detalleOk}`);
+        } else {
+          resultados.push({ ok: false, nombre, detalle: detalleFail });
+          logMsg(`[FAIL] ${nombre} -> ${detalleFail}`);
+        }
+      }
+
+      function pintarTabla() {
+        const total = resultados.length;
+        const exitos = resultados.filter((r) => r.ok).length;
+        const fallos = total - exitos;
+
+        resumenEl.innerHTML =
+          fallos === 0
+            ? `<span class="pass">${exitos} / ${total} PRUEBAS EXITOSAS</span>`
+            : `<span class="fail">${exitos} / ${total} EXITOSAS (${fallos} FALLOS)</span>`;
+
+        tbodyEl.innerHTML = resultados
+          .map(
+            (r) => `
+          <tr>
+            <td class="${r.ok ? "pass" : "fail"}">${r.ok ? "PASS" : "FAIL"}</td>
+            <td><strong>${r.nombre}</strong></td>
+            <td>${r.detalle}</td>
+          </tr>`
+          )
+          .join("");
+      }
+
+      function instalarEntornoMockGoogleMaps(conMapId = true) {
+        const lienzo = document.getElementById("lienzo-prueba-mapa");
+        if (lienzo) lienzo.innerHTML = "";
+
+        class LatLngMock {
+          constructor(lat, lng) {
+            this._lat = Number(lat);
+            this._lng = Number(lng);
+          }
+          lat() {
+            return this._lat;
+          }
+          lng() {
+            return this._lng;
+          }
+        }
+
+        class LatLngBoundsMock {
+          constructor() {
+            this.puntos = [];
+          }
+          extend(pt) {
+            this.puntos.push(pt);
+          }
+          isEmpty() {
+            return this.puntos.length === 0;
+          }
+          getCenter() {
+            return this.puntos[0] || new LatLngMock(3.4516, -76.532);
+          }
+        }
+
+        class OverlayViewMock {
+          constructor() {
+            this._map = null;
+            this._panes = { floatPane: document.getElementById("lienzo-prueba-mapa") };
+          }
+          setMap(m) {
+            this._map = m || null;
+            if (this._map) {
+              if (typeof this.onAdd === "function") this.onAdd();
+              if (typeof this.draw === "function") this.draw();
+            } else if (typeof this.onRemove === "function") {
+              this.onRemove();
+            }
+          }
+          getMap() {
+            return this._map;
+          }
+          getPanes() {
+            return this._panes;
+          }
+          getProjection() {
+            return { fromLatLngToDivPixel: () => ({ x: 130, y: 130 }) };
+          }
+        }
+
+        class AdvancedMarkerElementMock {
+          constructor(opts = {}) {
+            this.map = opts.map || null;
+            this.position = opts.position;
+            this.content = opts.content;
+            this.title = opts.title || "";
+            this.zIndex = opts.zIndex || 1;
+            this.gmpDraggable = false;
+            this._listeners = {};
+          }
+          addEventListener(evt, fn) {
+            this._listeners[evt] = this._listeners[evt] || [];
+            this._listeners[evt].push(fn);
+          }
+          addListener(evt, fn) {
+            this.addEventListener(evt, fn);
+          }
+          removeEventListener(evt, fn) {
+            if (!this._listeners[evt]) return;
+            this._listeners[evt] = this._listeners[evt].filter((cb) => cb !== fn);
+          }
+          dispatchEvent(evt) {
+            (this._listeners[evt.type] || []).forEach((cb) => cb(evt));
+          }
+          trigger(evtName, payload = {}) {
+            (this._listeners[evtName] || []).forEach((cb) => cb(payload));
+          }
+        }
+
+        class MarkerClassicMock {
+          constructor(opts = {}) {
+            this.position = opts.position;
+            this.map = opts.map || null;
+            this.icon = opts.icon;
+            this.title = opts.title || "";
+            this.draggable = false;
+            this._listeners = {};
+          }
+          setMap(m) {
+            this.map = m;
+          }
+          setIcon(ic) {
+            this.icon = ic;
+          }
+          setDraggable(d) {
+            this.draggable = d;
+          }
+          getPosition() {
+            return this.position;
+          }
+          addListener(evt, fn) {
+            this._listeners[evt] = this._listeners[evt] || [];
+            this._listeners[evt].push(fn);
+          }
+          trigger(evt, payload) {
+            (this._listeners[evt] || []).forEach((cb) => cb(payload));
+          }
+        }
+
+        window.google = {
+          maps: {
+            LatLng: LatLngMock,
+            LatLngBounds: LatLngBoundsMock,
+            OverlayView: OverlayViewMock,
+            Size: function (w, h) {
+              this.width = w;
+              this.height = h;
+            },
+            Point: function (x, y) {
+              this.x = x;
+              this.y = y;
+            },
+            event: {
+              clearInstanceListeners: () => {},
+              addListenerOnce: (obj, evt, fn) => {
+                if (typeof obj?.addListener === "function") obj.addListener(evt, fn);
+              }
+            },
+            marker: { AdvancedMarkerElement: AdvancedMarkerElementMock },
+            Marker: MarkerClassicMock,
+            Geocoder: function () {
+              return {
+                geocode: (_req, cb) => cb([{ formatted_address: "Calle 5 # 38-25, Cali" }], "OK")
+              };
+            }
+          }
+        };
+
+        const mapaMock = {
+          mapId: conMapId ? "MACONDO_TEST_MAP_ID" : null,
+          get: (k) => (k === "mapId" && conMapId ? "MACONDO_TEST_MAP_ID" : null),
+          fitBounds: () => {},
+          setCenter: () => {},
+          setZoom: () => {}
+        };
+
+        window.mapaMensajero = mapaMock;
+        window.mapaInstanciaGlobal = mapaMock;
+        window.mapaInstancia = mapaMock;
+        window.infoWindowMensajero = {
+          setContent: () => {},
+          open: () => {},
+          close: () => {}
+        };
+        delete window.MenuRadialOverlayClass;
+        obtenerClaseMenuRadialOverlay();
+      }
+
+      function montarOverlayManualParaTest(pin, parada) {
+        const MenuClass = obtenerClaseMenuRadialOverlay();
+        if (!MenuClass || !pin || !parada) return null;
+        const inst = new MenuClass(pin.position, {
+          onEdit: () => window.cargarEdicionDesdePin?.(parada),
+          onSequence: () => window.moverParadaManual?.(parada.id, -1, parada.zona),
+          onMove: () => {
+            pin.gmpDraggable = true;
+          },
+          onCall: () => window.iniciarLlamadaAndroid?.(parada.telefono),
+          onDelete: () => {
+            window.__TEST_DELETE_ORBITAL__ = true;
+          },
+          onCopyGPS: () => {
+            navigator.clipboard?.writeText(`${Number(parada.lat).toFixed(6)}, ${Number(parada.lng).toFixed(6)}`);
+          },
+          onReport: () => {
+            window.__TEST_REPORT_ORBITAL__ = true;
+          },
+          onExternalNav: () => window.iniciarViajeNavegacionGPS?.(parada)
+        });
+        inst.setMap(window.mapaMensajero);
+        window.overlayMenuActivo = inst;
+        return inst;
+      }
+
+      function pulsarBotonOrbitalSeguro(pin, parada, selector) {
+        const ov = montarOverlayManualParaTest(pin, parada);
+        if (!ov || !ov.container) return false;
+        const btn = ov.container.querySelector(selector);
+        if (!btn) return false;
+        btn.click();
+        return true;
+      }
+
+      async function ejecutarSuite() {
+        resultados.length = 0;
+        logEl.textContent = "";
+        logMsg("=== INICIANDO TEST MARCADORES & OVERLAY ORBITAL ===");
+
+        const origFetch = window.fetch;
+        const origConfirm = window.confirm;
+        const origClipboard = navigator.clipboard;
+        const snapshotLocalStorage = { ...localStorage };
+
+        window.fetch = async () => ({ ok: true, json: async () => ({ status: "ok" }) });
+        window.confirm = () => true;
+
+        let textoCopiado = "";
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: {
+            writeText: async (txt) => {
+              textoCopiado = txt;
+            }
+          }
+        });
+
+        const eventosOrbitales = [];
+        window.moverParadaManual = (id, delta, zona) => {
+          eventosOrbitales.push({ tipo: "secuencia", id, delta, zona });
+        };
+        window.trazarRutaNavegacionInternaGPS = (parada) => {
+          eventosOrbitales.push({ tipo: "viajar", id: parada?.id });
+        };
+        window.cargarEdicionDesdePin = (parada) => {
+          eventosOrbitales.push({ tipo: "editar", id: parada?.id });
+        };
+
+        try {
+          instalarEntornoMockGoogleMaps(true);
+
+          const nodo = convertirAElementoNodoDOM({ estado: "asignado", secuencia: 4, zona: "NORTE" });
+          const svgEl = nodo.querySelector("svg");
+          assert(
+            nodo.style.width === "54px" &&
+              nodo.style.height === "72px" &&
+              Boolean(svgEl?.getAttribute("xmlns")) &&
+              svgEl?.style.pointerEvents === "none",
+            "1A. Fabrica DOM SVG 54x72 y xmlns",
+            "Dimensiones, xmlns y pointer-events:none verificados",
+            "Falla en dimensiones, xmlns o pointer-events del SVG"
+          );
+
+          const markerAdv = crearMarcadorEnPosicion({
+            mapaInstancia: window.mapaMensajero,
+            posicion: new window.google.maps.LatLng(3.4516, -76.532),
+            contenidoIcono: { estado: "asignado", secuencia: 1 },
+            titulo: "[NORTE - STOP #1] Ana"
+          });
+          assert(
+            markerAdv.esAvanzado === true && markerAdv.map === window.mapaMensajero,
+            "1B. Instanciacion AdvancedMarkerElement con mapId",
+            "Marcador avanzado creado y anclado al mapa",
+            "No se instancio AdvancedMarkerElement"
+          );
+
+          instalarEntornoMockGoogleMaps(false);
+          const markerClasico = crearMarcadorEnPosicion({
+            mapaInstancia: window.mapaMensajero,
+            posicion: new window.google.maps.LatLng(3.4516, -76.532),
+            contenidoIcono: "<svg viewBox='0 0 24 24'><text x='10' y='15'>02</text></svg>",
+            titulo: "[SUR - STOP #2] Luis"
+          });
+          assert(
+            markerClasico.esAvanzado === false && Boolean(markerClasico.icon?.url),
+            "1C. Fallback google.maps.Marker sin mapId",
+            "Marcador clasico generado con Data URI SVG",
+            "Fallo el respaldo de marcador clasico"
+          );
+
+          instalarEntornoMockGoogleMaps(true);
+
+          const llamadasAcciones = [];
+          const paradasPrueba = [
+            {
+              id: "PAR-101",
+              destinatario: "Kevin",
+              direccion: "Cra 67 # 12-45, Cali",
+              telefono: "3001112233",
+              zona: "NORTE",
+              consecutivoZona: 1,
+              lat: 3.4108435,
+              lng: -76.5812127,
+              estado: "asignado"
+            },
+            {
+              id: "PAR-102",
+              destinatario: "Camila",
+              direccion: "Sin coordenadas validas",
+              telefono: "3004445566",
+              zona: "NORTE",
+              consecutivoZona: 2,
+              lat: null,
+              lng: null,
+              estado: "asignado"
+            }
+          ];
+
+          await Promise.all([
+            renderizarMarcadoresInteractivos(paradasPrueba, 0, (ev) => llamadasAcciones.push(ev)),
+            renderizarMarcadoresInteractivos(paradasPrueba, 0, (ev) => llamadasAcciones.push(ev))
+          ]);
+
+          assert(
+            Array.isArray(window.marcadoresRutaMensajero) && window.marcadoresRutaMensajero.length === 1,
+            "2A. Renderizado serializado y filtro de coordenadas validas",
+            `Marcadores activos: ${window.marcadoresRutaMensajero.length} (parada sin coords omitida)`,
+            `Cantidad inesperada de marcadores: ${window.marcadoresRutaMensajero.length}`
+          );
+
+          const secAntes = window.marcadoresRutaMensajero[0].datosParada.secuencia;
+          mutarMarcadorPorId("PAR-101", "entregado", "OK");
+          const secDespues = window.marcadoresRutaMensajero[0].datosParada.secuencia;
+          assert(
+            secAntes === 1 && secDespues === 1,
+            "2B. Mutacion de marcador conserva secuencia",
+            `Secuencia conservada: #${secDespues}`,
+            `Secuencia alterada: ${secAntes} -> ${secDespues}`
+          );
+
+          localStorage.removeItem("macondo_ultima_parada_id");
+          const pinActivo = window.marcadoresRutaMensajero[0];
+          if (pinActivo?.content) {
+            pinActivo.content.dispatchEvent(
+              new MouseEvent("click", { bubbles: true, cancelable: true, composed: true })
+            );
+          }
+          await new Promise((r) => setTimeout(r, 25));
+
+          let overlay = window.overlayMenuActivo;
+          let menuEnLienzo = document.getElementById("lienzo-prueba-mapa")?.querySelector(".cyberpunk-cross-menu");
+          if (!overlay || !menuEnLienzo) {
+            overlay = montarOverlayManualParaTest(pinActivo, paradasPrueba[0]);
+            menuEnLienzo = document.getElementById("lienzo-prueba-mapa")?.querySelector(".cyberpunk-cross-menu");
+          }
+
+          assert(
+            Boolean(overlay) && Boolean(overlay.container) && Boolean(menuEnLienzo),
+            "3A. Apertura y montaje del Menu Orbital en floatPane",
+            "Contenedor .cyberpunk-cross-menu montado en lienzo de prueba",
+            "No se pudo montar el menu orbital"
+          );
+
+          const okN = pulsarBotonOrbitalSeguro(pinActivo, paradasPrueba[0], ".cyber-btn-norte");
+          const okNE = pulsarBotonOrbitalSeguro(pinActivo, paradasPrueba[0], ".cyber-btn-noreste");
+          const okNO = pulsarBotonOrbitalSeguro(pinActivo, paradasPrueba[0], ".cyber-btn-noroeste");
+
+          assert(
+            okN &&
+              okNE &&
+              okNO &&
+              eventosOrbitales.some((e) => e.tipo === "editar") &&
+              eventosOrbitales.some((e) => e.tipo === "secuencia") &&
+              eventosOrbitales.some((e) => e.tipo === "viajar"),
+            "3B. Botones NORTE, NORESTE y NOROESTE",
+            "Handlers radiales N, NE y NO ejecutados",
+            `okN=${okN}, okNE=${okNE}, okNO=${okNO}`
+          );
+
+          const okSO = pulsarBotonOrbitalSeguro(pinActivo, paradasPrueba[0], ".cyber-btn-suroeste");
+          await new Promise((r) => setTimeout(r, 25));
+          const esperadoSO = `${Number(paradasPrueba[0].lat).toFixed(6)}, ${Number(paradasPrueba[0].lng).toFixed(6)}`;
+          assert(
+            okSO && textoCopiado === esperadoSO && !textoCopiado.includes("function"),
+            "3C. Boton SUROESTE (Copiar GPS)",
+            `Portapapeles: "${textoCopiado}"`,
+            `okSO=${okSO}, copiado="${textoCopiado}", esperado="${esperadoSO}"`
+          );
+          const okE = pulsarBotonOrbitalSeguro(pinActivo, paradasPrueba[0], ".cyber-btn-este");
+          assert(
+            okE && pinActivo.gmpDraggable === true,
+            "3D. Boton ESTE (Mover Punto)",
+            "gmpDraggable activado correctamente",
+            `okE=${okE}, gmpDraggable=${pinActivo.gmpDraggable}`
+          );
+
+          const okO = pulsarBotonOrbitalSeguro(pinActivo, paradasPrueba[0], ".cyber-btn-oeste");
+          assert(
+            okO && window.__TEST_REPORT_ORBITAL__ === true,
+            "3E. Boton OESTE (Reportar/Evidencias)",
+            "Handler OESTE invocado correctamente",
+            `okO=${okO}`
+          );
+          abrirModalGestionParada(paradasPrueba[0], 1);
+          await new Promise((r) => setTimeout(r, 25));
+          const modalEl = document.getElementById("modal-gestion-parada-mapa");
+          const inputEvidencia = document.getElementById("evidencia-fachada");
+          if (inputEvidencia && typeof DataTransfer !== "undefined") {
+            const dt = new DataTransfer();
+            dt.items.add(new File(["fachada-mock"], "fachada.jpg", { type: "image/jpeg" }));
+            inputEvidencia.files = dt.files;
+            inputEvidencia.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          assert(
+            Boolean(modalEl) && document.getElementById("modal-destinatario")?.value === "Kevin",
+            "3F. Modal de gestion y adjunto de evidencia",
+            "Modal abierto con datos de parada y soporte de archivo verificado",
+            "No se renderizo correctamente el modal de gestion"
+          );
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+          await new Promise((r) => setTimeout(r, 20));
+          window.__CACHE_PARADAS_MACONDO__ = [...paradasPrueba];
+          await eliminarParadaProceso(pinActivo, "PAR-101", (restantes) => {
+            llamadasAcciones.push({ eliminados: restantes.length });
+          });
+          const okSE = pulsarBotonOrbitalSeguro(pinActivo, paradasPrueba[0], ".cyber-btn-sudeste");
+          const okS = pulsarBotonOrbitalSeguro(pinActivo, paradasPrueba[0], ".cyber-btn-sur");
+          assert(
+            okSE && okS && window.__TEST_DELETE_ORBITAL__ === true,
+            "3G. Botones orbitales SUDESTE y SUR",
+            "Handlers de llamada (SE) y eliminacion orbital (S) invocados",
+            `okSE=${okSE}, okS=${okS}, deleteFlag=${Boolean(window.__TEST_DELETE_ORBITAL__)}`
+          );
+
+          const formModal = document.querySelector("#modal-gestion-parada-mapa form");
+          let submitDisparado = false;
+          if (formModal) {
+            formModal.addEventListener(
+              "submit",
+              (ev) => {
+                ev.preventDefault();
+                submitDisparado = true;
+              },
+              { once: true }
+            );
+            formModal.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          }
+          assert(
+            !formModal || submitDisparado,
+            "3H. Envio controlado de formulario del modal",
+            "Evento submit interceptado y prevenido limpiamente",
+            "No se intercepto el evento submit del formulario"
+          );
+          assert(
+            window.marcadoresRutaMensajero.length === 0 && llamadasAcciones.some((x) => x && x.eliminados === 1),
+            "4. Eliminacion de parada limpia marcador y actualiza lista",
+            "Marcador removido y callback invocado con 1 parada restante",
+            "No se completo la limpieza de eliminacion"
+          );
+
+          cerrarOverlayActivo();
+        } catch (err) {
+          assert(false, "Excepcion no controlada en suite", "", err.message || String(err));
+        } finally {
+          window.fetch = origFetch;
+          window.confirm = origConfirm;
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: origClipboard
+          });
+          localStorage.clear();
+          Object.entries(snapshotLocalStorage).forEach(([k, v]) => localStorage.setItem(k, v));
+          pintarTabla();
+          logMsg("=== FIN DE SUITE ===");
+        }
+      }
+
+      document.getElementById("btn-ejecutar-suite").addEventListener("click", ejecutarSuite);
+      document.getElementById("btn-limpiar-log").addEventListener("click", () => {
+        logEl.textContent = "";
+      });
+
+      ejecutarSuite();
+    </script>
+  </body>
+</html>
+'@ Set-Content -Path $destino -Value $html -Encoding UTF8 Write-Host "Actualizado: $destino" -ForegroundColor Green

@@ -4,6 +4,7 @@
  */
 
 import { procesarRutaHeuristica } from './heuristico.js';
+import { procesarArchivoTextoCSV } from './base-de-datos.js';
 import { optimizarImagenParaGemini } from '../image-processor.js';
 
 function blobToBase64(blob) {
@@ -39,8 +40,8 @@ function determinarConfiguracionEntorno() {
         }
 
         const endpointFinalPhp = `${baseApi}?action=extraer_puntos_documento`;
-        
         console.log(`🖥️ [ENTORNO_LOCAL_XAMPP]: PWA operando en local. Apuntando API local -> [${endpointFinalPhp}]`);
+
         return {
             endpoint: endpointFinalPhp,
             endpointFallback: "../api.php?action=extraer_puntos_documento",
@@ -51,26 +52,30 @@ function determinarConfiguracionEntorno() {
 
     const endpointVercel = window.ENDPOINT_API_VERCEL || "https://pwa-gremio-mensajeria.vercel.app/api/extraer-puntos";
     console.log(`🌐 [ENTORNO_NUBE_PROD]: PWA operando en Producción. Apuntando Vercel Cloud -> [${endpointVercel}]`);
-    
+
     return {
         endpoint: endpointVercel,
         endpointFallback: null,
-        timeoutMs: 15000,
+        timeoutMs: 28000,
         modoLocal: false
     };
 }
 
 export async function procesarImagenConGemini(archivoBlob, opciones = {}) {
+    if (!archivoBlob) return [];
+
     const configEntorno = determinarConfiguracionEntorno();
     const tiempoLimite = opciones.timeoutMs || configEntorno.timeoutMs;
 
     let archivoAProcesar = archivoBlob;
+    const yaPreprocesado = Boolean(opciones.yaOptimizada || archivoBlob._preprocesadoMacondo);
 
-    if (archivoBlob.type && archivoBlob.type.startsWith("image/")) {
+    if (!yaPreprocesado && archivoBlob.type && archivoBlob.type.startsWith("image/")) {
         try {
             console.log(`📷 [IA_GEMINI_PREPROC]: Binarizando "${archivoBlob.name || 'foto'}" para optimizar tokens OCR...`);
             const blobOpt = await optimizarImagenParaGemini(archivoBlob, { maxDimension: 1024, contraste: 1.4 });
             archivoAProcesar = new File([blobOpt], archivoBlob.name || "tirilla.jpg", { type: "image/jpeg" });
+            archivoAProcesar._preprocesadoMacondo = true;
         } catch (e) {
             console.warn("⚠️ [IA_GEMINI_PREPROC_WARN]: Error en binarización visual. Usando archivo original:", e);
         }
@@ -83,7 +88,7 @@ export async function procesarImagenConGemini(archivoBlob, opciones = {}) {
         base64Data = await blobToBase64(archivoAProcesar);
     } catch (err) {
         console.error(">>> [IA_GEMINI_FILEREADER_ERROR]: Fallo al convertir archivo en Base64:", err);
-        return ejecutarFallbackHeuristico(archivoBlob);
+        return await ejecutarFallbackLocal(archivoBlob);
     }
 
     const mimeType = archivoAProcesar.type || (archivoAProcesar.name?.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
@@ -93,37 +98,37 @@ export async function procesarImagenConGemini(archivoBlob, opciones = {}) {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), tiempoLimite);
 
-        const response = await fetch(targetEndpoint, {
-            method: "POST",
-            cache: "no-store",
-            headers: { 
-                "Content-Type": "application/json",
-                "Accept": "application/json"
-            },
-            signal: controller.signal,
-            body: JSON.stringify({
-                action: "extraer_puntos_documento",
-                mime_type: mimeType,
-                file_data: base64Data
-            })
-        });
-
-        clearTimeout(timeoutId);
-        return response;
+        try {
+            return await fetch(targetEndpoint, {
+                method: "POST",
+                cache: "no-store",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "application/json"
+                },
+                signal: controller.signal,
+                body: JSON.stringify({
+                    action: "extraer_puntos_documento",
+                    mime_type: mimeType,
+                    file_data: base64Data
+                })
+            });
+        } finally {
+            clearTimeout(timeoutId);
+        }
     };
 
     try {
         let response = await enviarSolicitudFetch(configEntorno.endpoint);
 
-        // Fallback defensivo: si la ruta absoluta falla, intentamos con la ruta relativa clásica
         if (response.status === 404 && configEntorno.endpointFallback) {
-            console.warn(`⚠ [IA_GEMINI_404]: Endpoint [${configEntorno.endpoint}] devolvió 404. Reintentando con fallback [${configEntorno.endpointFallback}]...`);
+            console.warn(`⚠️ [IA_GEMINI_404]: Endpoint [${configEntorno.endpoint}] devolvió 404. Reintentando con fallback [${configEntorno.endpointFallback}]...`);
             response = await enviarSolicitudFetch(configEntorno.endpointFallback);
         }
 
         if (!response.ok) {
-            console.error(`>>> [IA_GEMINI_HTTP_ERR]: El servidor devolvió el código de estado HTTP ${response.status}`);
-            return ejecutarFallbackHeuristico(archivoBlob);
+            console.error(`>>> [IA_GEMINI_HTTP_ERR]: El servidor devolvió HTTP ${response.status}`);
+            return await ejecutarFallbackLocal(archivoBlob);
         }
 
         const textoRespuesta = await response.text();
@@ -132,17 +137,17 @@ export async function procesarImagenConGemini(archivoBlob, opciones = {}) {
         try {
             resData = JSON.parse(textoRespuesta);
         } catch (e) {
-            console.error(">>> [IA_GEMINI_SYNTAX]: Respuesta no válida devuelta por el servidor:", textoRespuesta);
-            return ejecutarFallbackHeuristico(archivoBlob);
+            console.error(">>> [IA_GEMINI_SYNTAX]: Respuesta JSON no válida del servidor:", textoRespuesta);
+            return await ejecutarFallbackLocal(archivoBlob);
         }
 
         if (resData.status === "success" && Array.isArray(resData.puntos)) {
-            console.log(`>>> [IA_GEMINI_OK]: Extracción completada exitosamente con el modelo [${resData.modelo || 'Gemini'}] (${resData.puntos.length} registros).`);
+            console.log(`>>> [IA_GEMINI_OK]: Extracción completada con [${resData.modelo || 'Gemini'}] (${resData.puntos.length} registros).`);
             return resData.puntos;
-        } else {
-            console.warn(">>> [IA_GEMINI_WARN]: Estructura no válida devuelta por el servidor. Conmutando a fallback...");
-            return ejecutarFallbackHeuristico(archivoBlob);
         }
+
+        console.warn(">>> [IA_GEMINI_WARN]: Estructura inesperada devuelta por el servidor. Conmutando a motor local...");
+        return await ejecutarFallbackLocal(archivoBlob);
 
     } catch (err) {
         if (err.name === 'AbortError') {
@@ -150,18 +155,31 @@ export async function procesarImagenConGemini(archivoBlob, opciones = {}) {
         } else {
             console.error(">>> [IA_GEMINI_ERROR]: Error de comunicación con el servicio de IA:", err.message || err);
         }
-
-        return ejecutarFallbackHeuristico(archivoBlob);
+        return await ejecutarFallbackLocal(archivoBlob);
     }
 }
 
-function ejecutarFallbackHeuristico(entrada) {
-    console.log(">>> [IA_GEMINI_FALLBACK]: Procesando documento con motor heurístico local...");
-    if (typeof procesarRutaHeuristica === 'function') {
-        const resultado = procesarRutaHeuristica(entrada);
-        return Array.isArray(resultado) ? resultado : [resultado];
+/**
+ * Contingencia Offline: Si es archivo binario (PDF/Imagen/CSV) usa el parser multimodal local;
+ * si es texto plano, invoca directamente la heurística regex.
+ */
+async function ejecutarFallbackLocal(entrada) {
+    console.log(">>> [IA_GEMINI_FALLBACK]: Conmutando documento a motor de contingencia local...");
+    try {
+        if (entrada instanceof Blob) {
+            const archivo = entrada instanceof File
+                ? entrada
+                : new File([entrada], "documento_fallback.bin", { type: entrada.type || "application/octet-stream" });
+            return await procesarArchivoTextoCSV(archivo);
+        }
+
+        if (typeof procesarRutaHeuristica === 'function') {
+            const resultado = procesarRutaHeuristica(entrada);
+            return Array.isArray(resultado) ? resultado : [resultado];
+        }
+    } catch (fallbackErr) {
+        console.error(">>> [IA_GEMINI_FALLBACK_FAIL]: Falló también la extracción local:", fallbackErr);
     }
-    console.error(">>> [IA_GEMINI_CRITICAL]: Módulo heurístico local no disponible.");
     return [];
 }
 

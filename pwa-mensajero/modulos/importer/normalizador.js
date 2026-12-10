@@ -8,9 +8,9 @@ import { estandarizarZonaCanonica } from "../mapa/zonificacion/estandar-zonas.js
 
 /**
  * Sanitiza y valida el nombre del destinatario eliminando ruido estructural de planillas o PDFs.
- * 
- * @param {string} nombreRaw 
- * @param {number} idx 
+ *
+ * @param {string} nombreRaw
+ * @param {number} idx
  * @returns {string} Nombre limpio normalizado
  */
 function sanitizarNombreDestinatario(nombreRaw, idx = 0) {
@@ -21,9 +21,12 @@ function sanitizarNombreDestinatario(nombreRaw, idx = 0) {
     const candidato = nombreRaw.trim();
 
     // Filtro defensivo contra fragmentos de encabezado, pie de página o trazabilidad
-    const esRuido = /^(DEVUELTO|ENTREGADO|PENDIENTE|CANCELADO|EN RUTA|ASIGNADO)$/i.test(candidato) ||
-                    /\d{1,2}\/\d{1,2}\/\d{2,4}/.test(candidato) ||
-                    /Runner|localhost|PLACA|PLANILLA|MENSAJERO|ID PLANILLA|REPORTE DE OPERACIONES|Certificado Digital|Local-First|Stop\s*#/i.test(candidato);
+    const esRuido =
+        /^(DEVUELTO|ENTREGADO|PENDIENTE|CANCELADO|EN RUTA|ASIGNADO)$/i.test(candidato) ||
+        /\d{1,2}\/\d{1,2}\/\d{2,4}/.test(candidato) ||
+        /Runner|localhost|PLACA|PLANILLA|MENSAJERO|ID PLANILLA|REPORTE DE OPERACIONES|Certificado Digital|Local-First|Stop\s*#/i.test(
+            candidato
+        );
 
     if (esRuido) {
         return `Cliente ${idx + 1}`;
@@ -34,15 +37,15 @@ function sanitizarNombreDestinatario(nombreRaw, idx = 0) {
 
 /**
  * Extrae coordenadas numéricas válidas de cualquier alias posible en el objeto crudo.
- * 
- * @param {Object} p 
+ *
+ * @param {Object} p
  * @returns {{lat: number|null, lng: number|null}}
  */
 function extraerCoordenadasNumericas(p) {
     if (!p) return { lat: null, lng: null };
 
-    const latVal = p.lat !== undefined ? p.lat : (p.latitud !== undefined ? p.latitud : p.coordenadas?.lat);
-    const lngVal = p.lng !== undefined ? p.lng : (p.longitud !== undefined ? p.longitud : p.coordenadas?.lng);
+    const latVal = p.lat !== undefined ? p.lat : p.latitud !== undefined ? p.latitud : p.coordenadas?.lat;
+    const lngVal = p.lng !== undefined ? p.lng : p.longitud !== undefined ? p.longitud : p.coordenadas?.lng;
 
     const lat = parseFloat(latVal);
     const lng = parseFloat(lngVal);
@@ -55,7 +58,7 @@ function extraerCoordenadasNumericas(p) {
 
 /**
  * Estructura, valida y normaliza los campos requeridos para la tirilla y hoja de ruta.
- * 
+ *
  * @param {Object} p - Objeto de parada crudo
  * @param {number} [idx=0] - Índice de secuencia en la colección
  * @returns {Object} Parada completamente normalizada
@@ -65,10 +68,11 @@ export function normalizarParadaTirilla(p, idx = 0) {
 
     console.log(`>>> [NORMALIZADOR_EVAL]: Evaluando objeto crudo en índice [${idx}]...`, p);
 
-    const secuenciaCalculada = parseInt(p.consecutivoZona || p.secuenciaZona || p.orden || p.secuencia || (idx + 1), 10);
-    const sscLimpio = String(p.ssc || p.scc || p.ssc_no || p.id || `PNT-${secuenciaCalculada}`).replace(/^[#PNT-]+/i, "").trim() || `PNT-${secuenciaCalculada}`;
+    const secuenciaCalculada = parseInt(p.consecutivoZona || p.secuenciaZona || p.orden || p.secuencia || idx + 1, 10);
+    const sscRaw = String(p.ssc || p.scc || p.ssc_no || p.id || `PNT-${secuenciaCalculada}`).trim();
+    const sscLimpio = sscRaw.replace(/^(?:#|PNT-)+/i, "").trim() || `PNT-${secuenciaCalculada}`;
     const idUnico = sscLimpio;
-
+    
     const nombreCliente = sanitizarNombreDestinatario(p.destinatario || p.cliente || p.nombre || p.afiliado, idx);
     const direccionTexto = String(p.direccion || p.dir || p.direccion_entrega || "Dirección no especificada").trim();
     const telefonoTexto = String(p.telefono || p.tel || p.celular || "3000000000").trim();
@@ -131,21 +135,21 @@ export function normalizarParadaTirilla(p, idx = 0) {
         updated_at: p.updated_at || new Date().toISOString()
     };
 
-    console.log(`>>> [NORMALIZADOR_TIRILLA]: Parada adaptada -> SSC: ${paradaNormalizada.ssc} | Cliente: ${paradaNormalizada.destinatario}`);
+    console.log(
+        `>>> [NORMALIZADOR_TIRILLA]: Parada adaptada -> SSC: ${paradaNormalizada.ssc} | Cliente: ${paradaNormalizada.destinatario}`
+    );
     return paradaNormalizada;
 }
 
 /**
  * Normaliza una colección completa de paradas locales.
- * 
- * @param {Array<Object>} coleccion 
+ *
+ * @param {Array<Object>} coleccion
  * @returns {Array<Object>}
  */
 export function normalizarColeccionTirillas(coleccion) {
     if (!Array.isArray(coleccion)) return [];
-    return coleccion
-        .filter(p => p && typeof p === "object")
-        .map((p, idx) => normalizarParadaTirilla(p, idx));
+    return coleccion.filter((p) => p && typeof p === "object").map((p, idx) => normalizarParadaTirilla(p, idx));
 }
 
 // Bindings globales para interoperabilidad desacoplada

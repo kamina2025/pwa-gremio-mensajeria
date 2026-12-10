@@ -1,16 +1,19 @@
 /**
  * PROTOCOLO MACONDO - SUBSISTEMA DE BÚSQUEDA MULTIMODAL Y ENFOQUE POR ZONA
  * Ubicación: pwa-mensajero/modulos/mapa/eventos/mapa-buscador.js
- * Arquitectura: Multimodal / Local-First Query / Haversine
+ * Arquitectura: Multimodal / Local-First Query / Nominatim Free-First / Haversine
  */
 
 import { crearIconoParadaRadarSVG } from "../mapa-iconos.js";
-import { calcularDistanciaHaversine } from "../zonificacion/mensajero-zonificacion.js";
+import { calcularDistanciaHaversine } from "../zonificacion/geo-utils.js";
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "../zonificacion/estandar-zonas.js";
-import { enfocarParadaEnMapa, enfocarYResaltarGrupoSCC } from "../core/mapa-lienzo.js";
+import { enfocarParadaEnMapa } from "../core/mapa-lienzo.js";
 import { obtenerParadasGuardadas } from "../../mensajero-persistencia.js";
+import { geocodificarDireccionGratis } from "../geocoding-service.js";
+import { obtenerCoordenadasValidasParada, esCoordenadaValida } from "../utils/mapa-coordenadas.js";
 
-const KEY_ULTIMA_PARADA = 'macondo_ultima_parada_id';
+const KEY_ULTIMA_PARADA = "macondo_ultima_parada_id";
+const KEY_CACHE_GEOCODE = "macondo_geocode_cache_v1";
 let debounceTimerBuscador = null;
 let marcadorBusquedaTemp = null;
 
@@ -25,9 +28,18 @@ function normalizarTextoBusqueda(texto) {
         .replace(/\s+/g, " ");
 }
 
+function escaparHtml(str) {
+    return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 function obtenerIdUnicoParada(p) {
     if (!p) return "";
-    return String(p.id || p.scc || p.ssc || p.idParada || p.id_parada || p.secuencia || p.orden || "").trim();
+    return String(p.id || p.scc || p.ssc || p.idParada || p.id_parada || "").trim();
 }
 
 function clasificarIntencionBusqueda(query) {
@@ -37,31 +49,54 @@ function clasificarIntencionBusqueda(query) {
 
     if (matchStop) {
         return {
-            tipo: 'STOP',
+            tipo: "STOP",
             valorLimpio: qNorm,
             numeroStop: parseInt(matchStop[1], 10)
         };
     }
 
     return {
-        tipo: 'MULTIMODAL',
+        tipo: "MULTIMODAL",
         valorLimpio: qNorm,
-        numeroStop: isNaN(qNorm) ? null : parseInt(qNorm, 10)
+        numeroStop: isNaN(qNorm) || qNorm === "" ? null : parseInt(qNorm, 10)
     };
+}
+
+function limpiarMarcadorTemporal() {
+    if (!marcadorBusquedaTemp) return;
+    if ("map" in marcadorBusquedaTemp) {
+        marcadorBusquedaTemp.map = null;
+    } else if (typeof marcadorBusquedaTemp.setMap === "function") {
+        marcadorBusquedaTemp.setMap(null);
+    }
+    marcadorBusquedaTemp = null;
+}
+
+function guardarFallbackEnCacheLocal(direccionOriginal, coords) {
+    if (!direccionOriginal || !coords || !esCoordenadaValida(coords.lat, coords.lng)) return;
+    try {
+        const dirLimpia = direccionOriginal.trim().replace(/#/g, " ").replace(/\s+/g, " ").toLowerCase();
+        const key = dirLimpia.includes("cali") ? `${dirLimpia}, colombia` : `${dirLimpia}, cali, colombia`;
+        const cache = JSON.parse(localStorage.getItem(KEY_CACHE_GEOCODE)) || {};
+        cache[key] = { lat: coords.lat, lng: coords.lng };
+        localStorage.setItem(KEY_CACHE_GEOCODE, JSON.stringify(cache));
+    } catch (e) {
+        // Ignorar errores de cuota de storage
+    }
 }
 
 export const mapaBuscador = {
     inicializar() {
-        console.log("🔍 [MAPA_BUSCADOR]: Inicializando Buscador Multimodal SCC con soporte de Zonas.");
+        console.log("🔍 [MAPA_BUSCADOR]: Inicializando Buscador Multimodal SCC con prioridad Nominatim ($0.00 COP).");
 
         const inputBuscador = document.getElementById("buscador-paradas-mapa") || document.getElementById("input-filtrar-paradas");
         const listaSugerencias = document.getElementById("sugerencias-paradas-mapa") || document.getElementById("sugerencias-busqueda-mapa") || document.querySelector(".cyber-sugerencias-lista");
         const btnLimpiar = document.getElementById("btn-limpiar-busqueda") || document.querySelector(".cyber-btn-clear");
         const btnCerrarCard = document.getElementById("btn-cerrar-tarjeta");
-        const btnEnfocarUltimaParada = document.getElementById('btn-enfocar-ultimo-grupo') || document.getElementById('btn-enfocar-ultima-parada');
+        const btnEnfocarUltimaParada = document.getElementById("btn-enfocar-ultimo-grupo") || document.getElementById("btn-enfocar-ultima-parada");
 
         if (btnEnfocarUltimaParada) {
-            const manejarEnfoqueUltimaParada = async (e) => {
+            btnEnfocarUltimaParada.onclick = async (e) => {
                 if (e) e.preventDefault();
                 console.log("🎯 [MAPA_BUSCADOR]: Solicitud de enfoque rápido sobre la última parada...");
 
@@ -72,7 +107,7 @@ export const mapaBuscador = {
                 let paradaObjetivo = null;
 
                 if (idUltimaGuardada) {
-                    paradaObjetivo = paradas.find(p => obtenerIdUnicoParada(p) === String(idUltimaGuardada).trim());
+                    paradaObjetivo = paradas.find((p) => obtenerIdUnicoParada(p) === String(idUltimaGuardada).trim());
                 }
 
                 if (!paradaObjetivo) {
@@ -83,14 +118,11 @@ export const mapaBuscador = {
                     this.seleccionarParadaBuscada(paradaObjetivo);
                 }
             };
-
-            btnEnfocarUltimaParada.addEventListener("click", manejarEnfoqueUltimaParada);
-            btnEnfocarUltimaParada.addEventListener("touchend", manejarEnfoqueUltimaParada);
         }
 
         if (!inputBuscador) return;
 
-        inputBuscador.addEventListener("input", (e) => {
+        inputBuscador.oninput = (e) => {
             const query = e.target.value;
             if (btnLimpiar) btnLimpiar.style.display = query.trim().length > 0 ? "block" : "none";
 
@@ -107,9 +139,9 @@ export const mapaBuscador = {
             debounceTimerBuscador = setTimeout(() => {
                 this.ejecutarFiltradoParadas(query);
             }, 150);
-        });
+        };
 
-        inputBuscador.addEventListener("keypress", (e) => {
+        inputBuscador.onkeypress = (e) => {
             if (e.key === "Enter") {
                 e.preventDefault();
                 clearTimeout(debounceTimerBuscador);
@@ -118,28 +150,26 @@ export const mapaBuscador = {
                     this.ejecutarFiltradoParadas(query);
                 }
             }
-        });
+        };
 
         if (btnLimpiar) {
-            btnLimpiar.addEventListener("click", () => {
+            btnLimpiar.onclick = () => {
                 inputBuscador.value = "";
                 btnLimpiar.style.display = "none";
                 if (listaSugerencias) {
                     listaSugerencias.style.display = "none";
                     listaSugerencias.innerHTML = "";
                 }
-                if (marcadorBusquedaTemp && typeof marcadorBusquedaTemp.setMap === "function") {
-                    marcadorBusquedaTemp.setMap(null);
-                }
+                limpiarMarcadorTemporal();
                 inputBuscador.focus();
-            });
+            };
         }
 
         if (btnCerrarCard) {
-            btnCerrarCard.addEventListener("click", () => {
+            btnCerrarCard.onclick = () => {
                 const card = document.getElementById("tarjeta-detalle-parada") || document.getElementById("tarjeta-detalle-parada-mapa");
                 if (card) card.style.display = "none";
-            });
+            };
         }
     },
 
@@ -149,13 +179,18 @@ export const mapaBuscador = {
             paradas = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || window.pedidosGlobales || [];
         }
 
-        paradas.sort((a, b) => {
+        const copia = [...paradas];
+        copia.sort((a, b) => {
+            const zonaA = estandarizarZonaCanonica(obtenerZonaParadaCanonica(a));
+            const zonaB = estandarizarZonaCanonica(obtenerZonaParadaCanonica(b));
+            if (zonaA !== zonaB) return zonaA.localeCompare(zonaB);
+
             const seqA = parseInt(a.consecutivoZona || a.secuenciaZona || a.orden || 0, 10);
             const seqB = parseInt(b.consecutivoZona || b.secuenciaZona || b.orden || 0, 10);
             return seqA - seqB;
         });
 
-        return paradas;
+        return copia;
     },
 
     async ejecutarFiltradoParadas(query) {
@@ -164,28 +199,35 @@ export const mapaBuscador = {
         const qNorm = intencion.valorLimpio;
         let resultados = [];
 
-        if (intencion.tipo === 'STOP') {
-            resultados = paradas.filter((p, idx) => {
-                const sec = parseInt(p.consecutivoZona || p.secuenciaZona || p.orden || (idx + 1), 10);
-                return sec === intencion.numeroStop;
-            }).map(p => ({ ...p, _categoriaBusqueda: 'STOP' }));
+        if (intencion.tipo === "STOP") {
+            resultados = paradas
+                .filter((p, idx) => {
+                    const sec = parseInt(p.consecutivoZona || p.secuenciaZona || p.orden || (idx + 1), 10);
+                    return sec === intencion.numeroStop;
+                })
+                .map((p) => ({ ...p, _categoriaBusqueda: "STOP" }));
         } else {
-            resultados = paradas.filter((p, idx) => {
-                const sccVal = normalizarTextoBusqueda(p.scc || p.ssc || p.id_scc || p.codigo_scc || "");
-                const clienteVal = normalizarTextoBusqueda(p.destinatario || p.cliente || p.nombre_cliente || p.nombre || "");
-                const dirVal = normalizarTextoBusqueda(p.direccion || p.dir || "");
-                const secVal = String(p.consecutivoZona || p.secuenciaZona || p.orden || (idx + 1));
+            resultados = paradas
+                .filter((p, idx) => {
+                    const sccVal = normalizarTextoBusqueda(p.scc || p.ssc || p.id_scc || p.codigo_scc || "");
+                    const clienteVal = normalizarTextoBusqueda(p.destinatario || p.cliente || p.nombre_cliente || p.nombre || "");
+                    const dirVal = normalizarTextoBusqueda(p.direccion || p.dir || "");
+                    const secVal = String(p.consecutivoZona || p.secuenciaZona || p.orden || (idx + 1));
 
-                const coincideSCC = sccVal.length > 0 && sccVal.includes(qNorm);
-                const coincideStop = secVal === qNorm;
-                const coincideTexto = clienteVal.includes(qNorm) || dirVal.includes(qNorm);
+                    const coincideSCC = sccVal.length > 0 && sccVal.includes(qNorm);
+                    const coincideStop = secVal === qNorm;
+                    const coincideTexto = clienteVal.includes(qNorm) || dirVal.includes(qNorm);
 
-                if (coincideSCC) p._categoriaBusqueda = 'SCC';
-                else if (coincideStop) p._categoriaBusqueda = 'STOP';
-                else if (coincideTexto) p._categoriaBusqueda = 'GENERAL';
-
-                return coincideSCC || coincideStop || coincideTexto;
-            });
+                    return coincideSCC || coincideStop || coincideTexto;
+                })
+                .map((p, idx) => {
+                    const sccVal = normalizarTextoBusqueda(p.scc || p.ssc || p.id_scc || p.codigo_scc || "");
+                    const secVal = String(p.consecutivoZona || p.secuenciaZona || p.orden || (idx + 1));
+                    let categoria = "GENERAL";
+                    if (sccVal.length > 0 && sccVal.includes(qNorm)) categoria = "SCC";
+                    else if (secVal === qNorm) categoria = "STOP";
+                    return { ...p, _categoriaBusqueda: categoria };
+                });
         }
 
         this.renderizarSugerencias(resultados, query);
@@ -198,43 +240,46 @@ export const mapaBuscador = {
         let html = "";
 
         if (coincidencias.length > 0) {
-            html += coincidencias.map((p, idx) => {
-                const zonaLabel = estandarizarZonaCanonica(obtenerZonaParadaCanonica(p));
-                const sec = p.consecutivoZona || p.secuenciaZona || p.orden || (idx + 1);
-                const uid = obtenerIdUnicoParada(p);
-                const scc = p.scc || p.ssc || uid || "N/A";
-                const cliente = p.destinatario || p.cliente || "Cliente N/A";
-                const direccionTexto = p.direccion || p.dir || "Sin dirección";
+            html += coincidencias
+                .map((p, idx) => {
+                    const zonaLabel = estandarizarZonaCanonica(obtenerZonaParadaCanonica(p));
+                    const sec = p.consecutivoZona || p.secuenciaZona || p.orden || (idx + 1);
+                    const uid = obtenerIdUnicoParada(p);
+                    const scc = escaparHtml(p.scc || p.ssc || uid || "N/A");
+                    const cliente = escaparHtml(p.destinatario || p.cliente || "Cliente N/A");
+                    const direccionTexto = escaparHtml(p.direccion || p.dir || "Sin dirección");
 
-                let badgeHTML = `
-                    <span class="badge-zona-cyberpunk">${zonaLabel}</span>
-                    <span class="badge-stop-cyberpunk">STOP #${sec}</span>
-                `;
+                    let badgeHTML = `
+                        <span class="badge-zona-cyberpunk">${escaparHtml(zonaLabel)}</span>
+                        <span class="badge-stop-cyberpunk">STOP #${escaparHtml(sec)}</span>
+                    `;
 
-                if (p._categoriaBusqueda === 'SCC') {
-                    badgeHTML += `<span class="cyber-sug-badge badge-scc" style="background:#00e5ff; color:#000;">SCC</span>`;
-                }
+                    if (p._categoriaBusqueda === "SCC") {
+                        badgeHTML += `<span class="cyber-sug-badge badge-scc" style="background:#00e5ff; color:#000;">SCC</span>`;
+                    }
 
-                return `
-                    <li class="cyber-sugerencia-item" data-type="parada" data-id="${uid}" data-zona="${zonaLabel}" data-consecutivo="${sec}">
-                        <div class="header-card-busqueda">
-                            ${badgeHTML}
-                        </div>
-                        <div class="cyber-sug-info">
-                            <strong>SCC: ${scc} — ${cliente}</strong>
-                            <small>📍 ${direccionTexto}</small>
-                        </div>
-                    </li>
-                `;
-            }).join("");
+                    return `
+                        <li class="cyber-sugerencia-item" data-type="parada" data-index="${idx}" data-id="${escaparHtml(uid)}" data-zona="${escaparHtml(zonaLabel)}" data-consecutivo="${escaparHtml(sec)}">
+                            <div class="header-card-busqueda">
+                                ${badgeHTML}
+                            </div>
+                            <div class="cyber-sug-info">
+                                <strong>SCC: ${scc} — ${cliente}</strong>
+                                <small>📍 ${direccionTexto}</small>
+                            </div>
+                        </li>
+                    `;
+                })
+                .join("");
         }
 
+        const querySegura = escaparHtml(queryOriginal);
         html += `
-            <li class="cyber-sugerencia-item" data-type="geocode" data-query="${queryOriginal}">
-                <span class="cyber-sug-badge badge-geo" style="background:#39ff14; color:#000;">📍 GEO</span>
+            <li class="cyber-sugerencia-item" data-type="geocode" data-query="${querySegura}">
+                <span class="cyber-sug-badge badge-geo" style="background:#39ff14; color:#000;">📍 GEO OSM</span>
                 <div class="cyber-sug-info">
-                    <strong>Geocodificar: "${queryOriginal}"</strong>
-                    <small>Señalar punto exacto en el mapa</small>
+                    <strong>Buscar en mapa: "${querySegura}"</strong>
+                    <small>Geocodificación gratuita (Nominatim / Caché Local)</small>
                 </div>
             </li>
         `;
@@ -243,28 +288,26 @@ export const mapaBuscador = {
         listaSugerencias.style.display = "block";
 
         listaSugerencias.querySelectorAll(".cyber-sugerencia-item").forEach((item) => {
-            const seleccionar = (e) => {
+            item.onclick = (e) => {
                 if (e) e.preventDefault();
                 const type = item.getAttribute("data-type");
                 if (type === "parada") {
+                    const idx = parseInt(item.getAttribute("data-index") || "-1", 10);
                     const id = item.getAttribute("data-id");
                     const zona = item.getAttribute("data-zona");
-                    const consecutivo = item.getAttribute("data-consecutivo");
-                    const seleccionada = coincidencias.find(p => obtenerIdUnicoParada(p) === id && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zona);
-                    
+
+                    const seleccionada = (idx >= 0 && coincidencias[idx])
+                        ? coincidencias[idx]
+                        : coincidencias.find((p) => obtenerIdUnicoParada(p) === id && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zona);
+
                     if (seleccionada) {
                         this.seleccionarParadaBuscada(seleccionada);
-                    } else if (coincidencias.length > 0) {
-                        this.seleccionarParadaBuscada(coincidencias[0]);
                     }
                 } else if (type === "geocode") {
                     this.ejecutarGeocodificacionDireccion(queryOriginal);
                 }
                 listaSugerencias.style.display = "none";
             };
-
-            item.addEventListener("click", seleccionar);
-            item.addEventListener("touchend", seleccionar);
         });
     },
 
@@ -301,41 +344,83 @@ export const mapaBuscador = {
         }
     },
 
-    ejecutarGeocodificacionDireccion(direccion) {
-        if (!direccion) return;
-        const mapa = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia;
+    async ejecutarGeocodificacionDireccion(direccion) {
+        if (!direccion || typeof direccion !== "string") return;
 
-        if (typeof google === "undefined" || !google.maps || !mapa) {
-            console.warn("⚠️ [BUSQUEDA_MAPA_WARN]: Google Maps SDK no disponible.");
+        // 1. PRIORIDAD ABSOLUTA: Caché local + OpenStreetMap Nominatim ($0.00 COP)
+        let coords = await geocodificarDireccionGratis(direccion, "Cali, Colombia");
+        let dirFormateada = direccion.trim();
+
+        // 2. RESPALDO SECUNDARIO: Google Maps Geocoder solo si OSM no encontró coincidencia
+        if (!coords && typeof google !== "undefined" && google.maps && google.maps.Geocoder) {
+            console.log("🔄 [BUSCADOR_GEO]: Sin acierto en Nominatim, recurriendo a fallback Google Geocoder...");
+            const queryGoogle = dirFormateada.toLowerCase().includes("cali")
+                ? dirFormateada
+                : `${dirFormateada}, Cali, Colombia`;
+
+            const geocoder = new google.maps.Geocoder();
+            const resGoogle = await new Promise((resolve) => {
+                geocoder.geocode({ address: queryGoogle }, (results, status) => {
+                    if (status === "OK" && results && results[0]) {
+                        const loc = results[0].geometry.location;
+                        resolve({
+                            lat: loc.lat(),
+                            lng: loc.lng(),
+                            formatted: results[0].formatted_address
+                        });
+                    } else {
+                        resolve(null);
+                    }
+                });
+            });
+
+            if (resGoogle && esCoordenadaValida(resGoogle.lat, resGoogle.lng)) {
+                coords = { lat: resGoogle.lat, lng: resGoogle.lng };
+                dirFormateada = resGoogle.formatted || dirFormateada;
+                guardarFallbackEnCacheLocal(direccion, coords);
+            }
+        }
+
+        if (!coords || !esCoordenadaValida(coords.lat, coords.lng)) {
+            console.error("❌ [GEOCODE_ERROR]: No se pudo localizar la dirección:", direccion);
+            if (typeof window.notificarMensajeroUI === "function") {
+                window.notificarMensajeroUI("⚠️ No se encontraron coordenadas para esa dirección.", "advertencia");
+            }
             return;
         }
 
-        const geocoder = new google.maps.Geocoder();
-        const query = direccion.toLowerCase().includes("cali") ? direccion : `${direccion}, Cali, Colombia`;
+        const mapa = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia || window.mapaVisorInstancia;
+        if (!mapa || typeof google === "undefined" || !google.maps) {
+            console.warn("⚠️ [BUSQUEDA_MAPA_WARN]: Coordenadas resueltas, pero lienzo de mapa aún no listo:", coords);
+            return;
+        }
 
-        geocoder.geocode({ address: query }, (results, status) => {
-            if (status === "OK" && results && results[0]) {
-                const ubicacionActual = results[0].geometry.location;
-                const dirFormateada = results[0].formatted_address;
+        const ubicacionActual = new google.maps.LatLng(coords.lat, coords.lng);
+        mapa.setCenter(ubicacionActual);
+        mapa.setZoom(16);
 
-                mapa.setCenter(ubicacionActual);
-                mapa.setZoom(16);
+        limpiarMarcadorTemporal();
 
-                if (marcadorBusquedaTemp && typeof marcadorBusquedaTemp.setMap === "function") {
-                    marcadorBusquedaTemp.setMap(null);
-                }
-
-                marcadorBusquedaTemp = new google.maps.Marker({
-                    position: ubicacionActual,
-                    map: mapa,
-                    draggable: true,
-                    icon: crearIconoParadaRadarSVG("#ff007f", "#ffffff"),
-                    title: `📍 ${dirFormateada}`
-                });
-            } else {
-                console.error("❌ [GEOCODE_ERROR]: Geocodificación fallida:", status);
-            }
-        });
+        const tieneMapId = typeof mapa.get === "function" ? mapa.get("mapId") : mapa.mapId;
+        if (google.maps.marker?.AdvancedMarkerElement && tieneMapId) {
+            const pin = document.createElement("div");
+            pin.style.cssText = "width:22px;height:22px;border-radius:50%;background:#ff007f;border:2px solid #fff;box-shadow:0 0 10px #ff007f;";
+            marcadorBusquedaTemp = new google.maps.marker.AdvancedMarkerElement({
+                position: coords,
+                map: mapa,
+                gmpDraggable: true,
+                content: pin,
+                title: `📍 ${dirFormateada}`
+            });
+        } else {
+            marcadorBusquedaTemp = new google.maps.Marker({
+                position: ubicacionActual,
+                map: mapa,
+                draggable: true,
+                icon: crearIconoParadaRadarSVG("#ff007f", "#ffffff"),
+                title: `📍 ${dirFormateada}`
+            });
+        }
     },
 
     mostrarTarjetaDetalle(parada) {
@@ -356,11 +441,11 @@ export const mapaBuscador = {
 
         if (elemSec) elemSec.textContent = `#STOP ${sec}`;
         if (elemGrupo) elemGrupo.textContent = zonaLabel;
-        if (elemSCC) elemSCC.textContent = `SCC: ${parada.scc || parada.ssc || 'N/A'}`;
+        if (elemSCC) elemSCC.textContent = `SCC: ${parada.scc || parada.ssc || "N/A"}`;
         if (elemEst) elemEst.textContent = (parada.estado || "ASIGNADO").toUpperCase();
         if (elemDest) elemDest.textContent = nombreCliente;
-        if (elemDir) elemDir.textContent = `📍 ${parada.direccion || parada.dir || 'N/A'}`;
-        if (elemTel) elemTel.textContent = `📞 ${parada.telefono || parada.tel || 'N/A'}`;
+        if (elemDir) elemDir.textContent = `📍 ${parada.direccion || parada.dir || "N/A"}`;
+        if (elemTel) elemTel.textContent = `📞 ${parada.telefono || parada.tel || "N/A"}`;
 
         card.style.display = "block";
     },
@@ -370,10 +455,9 @@ export const mapaBuscador = {
         if (!contenedor) return;
 
         const paradas = await this.obtenerColeccionParadas();
-        const latO = parseFloat(paradaOrigen.lat || paradaOrigen.latitud || paradaOrigen.latitud_num);
-        const lngO = parseFloat(paradaOrigen.lng || paradaOrigen.longitud || paradaOrigen.longitud_num);
+        const coordsOrigen = obtenerCoordenadasValidasParada(paradaOrigen);
 
-        if (isNaN(latO) || isNaN(lngO)) {
+        if (!coordsOrigen) {
             contenedor.innerHTML = `<span class="cyber-cercana-empty">Coordenadas no válidas</span>`;
             return;
         }
@@ -382,14 +466,16 @@ export const mapaBuscador = {
         const zonaOrigen = estandarizarZonaCanonica(obtenerZonaParadaCanonica(paradaOrigen));
 
         const conDistancias = paradas
-            .filter(p => obtenerIdUnicoParada(p) !== idOrigen && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zonaOrigen)
-            .map(p => {
-                const latD = parseFloat(p.lat || p.latitud || p.latitud_num);
-                const lngD = parseFloat(p.lng || p.longitud || p.longitud_num);
-                const distM = calcularDistanciaHaversine(latO, lngO, latD, lngD);
-                return { ...p, distanciaMetros: distM };
+            .filter((p) => obtenerIdUnicoParada(p) !== idOrigen && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zonaOrigen)
+            .map((p) => {
+                const coordsDestino = obtenerCoordenadasValidasParada(p);
+                if (!coordsDestino) {
+                    return { ...p, distanciaMetros: Infinity };
+                }
+                const distKm = calcularDistanciaHaversine(coordsOrigen.lat, coordsOrigen.lng, coordsDestino.lat, coordsDestino.lng);
+                return { ...p, distanciaMetros: distKm * 1000 };
             })
-            .filter(p => p.distanciaMetros !== Infinity && !isNaN(p.distanciaMetros))
+            .filter((p) => Number.isFinite(p.distanciaMetros))
             .sort((a, b) => a.distanciaMetros - b.distanciaMetros)
             .slice(0, 3);
 
@@ -398,36 +484,34 @@ export const mapaBuscador = {
             return;
         }
 
-        contenedor.innerHTML = conDistancias.map(p => {
-            const distTexto = p.distanciaMetros >= 1000 
-                ? `${(p.distanciaMetros / 1000).toFixed(2)} km` 
-                : `${Math.round(p.distanciaMetros)} m`;
-            const sec = p.consecutivoZona || p.secuenciaZona || p.orden || "?";
-            const uid = obtenerIdUnicoParada(p);
-            const nombreCliente = p.destinatario || p.cliente || p.nombre_cliente || p.nombre || "Cliente";
+        contenedor.innerHTML = conDistancias
+            .map((p) => {
+                const distTexto = p.distanciaMetros >= 1000
+                    ? `${(p.distanciaMetros / 1000).toFixed(2)} km`
+                    : `${Math.round(p.distanciaMetros)} m`;
+                const sec = p.consecutivoZona || p.secuenciaZona || p.orden || "?";
+                const uid = obtenerIdUnicoParada(p);
+                const nombreCliente = escaparHtml(p.destinatario || p.cliente || p.nombre_cliente || p.nombre || "Cliente");
 
-            return `
-                <button type="button" class="btn-parada-cercana" data-id="${uid}" data-zona="${zonaOrigen}" data-consecutivo="${sec}">
-                    <span>#Stop ${sec} (${distTexto})</span>
-                    <small>${nombreCliente}</small>
-                </button>
-            `;
-        }).join("");
+                return `
+                    <button type="button" class="btn-parada-cercana" data-id="${escaparHtml(uid)}" data-zona="${escaparHtml(zonaOrigen)}" data-consecutivo="${escaparHtml(sec)}">
+                        <span>#Stop ${escaparHtml(sec)} (${distTexto})</span>
+                        <small>${nombreCliente}</small>
+                    </button>
+                `;
+            })
+            .join("");
 
-        contenedor.querySelectorAll(".btn-parada-cercana").forEach(btn => {
-            const seleccionar = (e) => {
+        contenedor.querySelectorAll(".btn-parada-cercana").forEach((btn) => {
+            btn.onclick = (e) => {
                 if (e) e.preventDefault();
                 const id = btn.getAttribute("data-id");
                 const zona = btn.getAttribute("data-zona");
-                const consecutivo = btn.getAttribute("data-consecutivo");
-                const destino = paradas.find(p => obtenerIdUnicoParada(p) === id && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zona);
+                const destino = paradas.find((p) => obtenerIdUnicoParada(p) === id && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zona);
                 if (destino) {
                     this.seleccionarParadaBuscada(destino);
                 }
             };
-
-            btn.addEventListener("click", seleccionar);
-            btn.addEventListener("touchend", seleccionar);
         });
     }
 };

@@ -1,51 +1,99 @@
 /**
  * PROTOCOLO MACONDO - ORQUESTADOR PRINCIPAL DE MARCADORES
  * Ubicación: pwa-mensajero/modulos/mapa/mapa-marcadores.js
- * Arquitectura: Modularizada / AdvancedMarkerElement (Direct SVG InnerHTML Wrapper) / Orbital UI
+ * Arquitectura: Modularizada / AdvancedMarkerElement / Orbital UI
  */
 
 import { crearIconoParadaCyberpunkSVG } from "./mapa-iconos.js";
 import { obtenerClaseMenuRadialOverlay } from "./marcadores/mapa-overlay-orbital.js";
 import { abrirModalGestionParada as abrirModalGestionParadaImpl } from "./marcadores/mapa-modal-parada.js";
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "./zonificacion/estandar-zonas.js";
-
-import { crearMarcadorEnPosicion, convertirAElementoNodoDOM, construirDataURISVG } from "./marcadores/mapa-marcadores-fabrica.js";
-import { activarArrastreMarcador, eliminarParadaProceso, compararIdsParada } from "./marcadores/mapa-marcadores-acciones.js";
+import { obtenerCoordenadasValidasParada } from "./utils/mapa-coordenadas.js";
+import { crearMarcadorEnPosicion, convertirAElementoNodoDOM } from "./marcadores/mapa-marcadores-fabrica.js";
+import {
+    activarArrastreMarcador,
+    eliminarParadaProceso,
+    compararIdsParada
+} from "./marcadores/mapa-marcadores-acciones.js";
 
 export const MACONDO_MAP_ID = "a43606b6027853016f1d7f2f";
-const KEY_ULTIMA_PARADA = 'macondo_ultima_parada_id';
+const KEY_ULTIMA_PARADA = "macondo_ultima_parada_id";
+const ZOOM_MAXIMO_ENFOQUE = 16;
 
 window.marcadoresRutaMensajero = window.marcadoresRutaMensajero || [];
+window.__MAPA_MARCADORES_LISTA__ = window.marcadoresRutaMensajero;
 window.overlayMenuActivo = null;
+
 let timerHoverInfoWindow = null;
+let promesaRenderMarcadores = null;
+let renderAbortController = null;
+let geocoderInstanciaCache = null;
+
+function notificarMarcadorUI(msg, tipo = "info") {
+    if (typeof window.mostrarAvisoProceso === "function") {
+        window.mostrarAvisoProceso(msg, tipo);
+    } else {
+        console.log(`📢 [MARCADORES_${tipo.toUpperCase()}]: ${msg}`);
+    }
+}
 
 export function cerrarOverlayActivo() {
-    if (window.overlayMenuActivo && typeof window.overlayMenuActivo.cerrar === "function") window.overlayMenuActivo.cerrar();
-}
-
-function sanitizarDireccionContexto(direccion) {
-    if (!direccion) return "Cali, Colombia";
-    const dirLower = direccion.toLowerCase();
-    if (dirLower.includes("cali") || dirLower.includes("jamundi") || dirLower.includes("yumbo")) return direccion;
-    return `${direccion}, Cali, Colombia`;
-}
-
-function obtenerCoordenadasNavegacion(parada) {
-    if (!parada) return null;
-    let rawLat = parada.lat || parada.latitud;
-    let rawLng = parada.lng || parada.longitud;
-    if ((rawLat === undefined || rawLng === undefined) && parada.coordenadas) {
-        rawLat = parada.coordenadas.lat || parada.coordenadas.latitud;
-        rawLng = parada.coordenadas.lng || parada.coordenadas.longitud;
+    if (window.overlayMenuActivo && typeof window.overlayMenuActivo.cerrar === "function") {
+        window.overlayMenuActivo.cerrar();
     }
-    const lat = parseFloat(rawLat), lng = parseFloat(rawLng);
-    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return null;
+}
+
+function limpiarMarcadoresPrevios() {
+    clearTimeout(timerHoverInfoWindow);
+    timerHoverInfoWindow = null;
+
+    if (renderAbortController) {
+        renderAbortController.abort();
+        renderAbortController = null;
+    }
+
+    if (Array.isArray(window.marcadoresRutaMensajero)) {
+        window.marcadoresRutaMensajero.forEach((m) => {
+            if (!m) return;
+            if (typeof google !== "undefined" && google.maps?.event) {
+                google.maps.event.clearInstanceListeners(m);
+            }
+            if (m.esAvanzado) {
+                m.map = null;
+            } else if (typeof m.setMap === "function") {
+                m.setMap(null);
+            }
+        });
+    }
+
+    window.marcadoresRutaMensajero = [];
+    window.__MAPA_MARCADORES_LISTA__ = window.marcadoresRutaMensajero;
+}
+
+function extraerLatLngNumerico(posObj) {
+    if (!posObj) return null;
+    const rawLat = typeof posObj.lat === "function" ? posObj.lat() : posObj.lat;
+    const rawLng = typeof posObj.lng === "function" ? posObj.lng() : posObj.lng;
+    const lat = Number(rawLat);
+    const lng = Number(rawLng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 || lng === 0) return null;
     return { lat, lng };
 }
 
+function obtenerGeocoderLazy() {
+    if (geocoderInstanciaCache) return geocoderInstanciaCache;
+    if (typeof google !== "undefined" && typeof google.maps?.Geocoder === "function") {
+        geocoderInstanciaCache = new google.maps.Geocoder();
+    }
+    return geocoderInstanciaCache;
+}
+
 window.iniciarLlamadaAndroid = function (numeroTelefono) {
-    if (!numeroTelefono || numeroTelefono === "N/A") return alert("⚠️ Sin número de teléfono válido.");
-    window.location.href = `tel:${numeroTelefono.replace(/[^\d+]/g, "")}`;
+    if (!numeroTelefono || numeroTelefono === "N/A") {
+        notificarMarcadorUI("⚠️ Sin número de teléfono válido.", "warning");
+        return;
+    }
+    window.location.href = `tel:${String(numeroTelefono).replace(/[^\d+]/g, "")}`;
 };
 
 export function iniciarViajeNavegacionGPS(parada) {
@@ -53,8 +101,13 @@ export function iniciarViajeNavegacionGPS(parada) {
     if (typeof window.trazarRutaNavegacionInternaGPS === "function") {
         window.trazarRutaNavegacionInternaGPS(parada);
     } else {
-        const coords = typeof window.obtenerCoordenadasValidasParada === "function" ? window.obtenerCoordenadasValidasParada(parada) : obtenerCoordenadasNavegacion(parada);
-        if (coords) window.open(`https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lng}&travelmode=driving`, "_blank");
+        const coords = obtenerCoordenadasValidasParada(parada);
+        if (coords) {
+            window.open(
+                `https://www.google.com/maps/dir/?api=1&destination=${coords.lat},${coords.lng}&travelmode=driving`,
+                "_blank"
+            );
+        }
     }
 }
 
@@ -63,17 +116,21 @@ export function manejarAccionOrbitalViajar(paradaSeleccionada) {
 }
 
 export function mutarMarcadorPorId(idParada, nuevoEstado, causal = "") {
-    if (!window.marcadoresRutaMensajero) return;
-    const marker = window.marcadoresRutaMensajero.find((m) => compararIdsParada(m.datosParada?.idParada, idParada) || compararIdsParada(m.datosParada?.sscParada, idParada));
-    
+    if (!Array.isArray(window.marcadoresRutaMensajero)) return;
+    const marker = window.marcadoresRutaMensajero.find(
+        (m) =>
+            compararIdsParada(m?.datosParada?.idParada, idParada) ||
+            compararIdsParada(m?.datosParada?.sscParada, idParada)
+    );
+
     if (marker) {
-        const sec = marker.datosParada?.consecutivoZona || 1;
+        const sec = marker.datosParada?.consecutivoZona || marker.datosParada?.secuencia || 1;
         const nuevoIcono = crearIconoParadaCyberpunkSVG({ estado: nuevoEstado, secuencia: sec, causal });
-        
+
         if (marker.esAvanzado) {
             marker.content = convertirAElementoNodoDOM(nuevoIcono);
         } else if (typeof marker.setIcon === "function") {
-            marker.setIcon({ url: construirDataURISVG(nuevoIcono), scaledSize: new google.maps.Size(42, 52), anchor: new google.maps.Point(21, 52) });
+            marker.setIcon(nuevoIcono);
         }
         console.log(`⚡ [MUTACION_PIN]: Marcador #${idParada} mutado a estado: ${nuevoEstado}`);
     }
@@ -84,129 +141,182 @@ export function abrirModalGestionParada(pedido, indice) {
 }
 
 export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActivo, callbackActualizacion) {
-    if (Array.isArray(window.marcadoresRutaMensajero)) {
-        window.marcadoresRutaMensajero.forEach((m) => {
-            if (m) {
-                if (typeof google !== "undefined" && google.maps?.event) google.maps.event.clearInstanceListeners(m);
-                if (m.esAvanzado) m.map = null; else if (typeof m.setMap === "function") m.setMap(null);
+    const ejecutar = async () => {
+        limpiarMarcadoresPrevios();
+
+        if (!Array.isArray(listaPedidos) || listaPedidos.length === 0) return;
+
+        const mapa = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia;
+        if (!mapa || typeof google === "undefined" || !google.maps) {
+            console.warn("⚠️ Instancia de Google Maps no lista.");
+            return;
+        }
+
+        if (typeof google.maps.importLibrary === "function") {
+            await google.maps.importLibrary("marker").catch(() => {});
+        }
+
+        renderAbortController = new AbortController();
+        const { signal } = renderAbortController;
+
+        const bounds = new google.maps.LatLngBounds();
+        const marcadoresTemporales = [];
+
+        const ejecutarPostActualizacion = (datosActualizados) => {
+            if (typeof callbackActualizacion === "function") {
+                callbackActualizacion(datosActualizados);
             }
-        });
-    }
-    window.marcadoresRutaMensajero = [];
+            const listaActual = Array.isArray(datosActualizados)
+                ? datosActualizados
+                : window.__CACHE_PARADAS_MACONDO__ || listaPedidos;
 
-    if (!listaPedidos || listaPedidos.length === 0) return;
-    const mapa = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia;
-    if (!mapa || !google?.maps) return console.warn("⚠️ Instancia de Google Maps no lista.");
+            if (typeof window.trazarPolilineaRuta === "function") {
+                window.trazarPolilineaRuta(listaActual, null, mapa);
+            }
+        };
 
-    if (typeof google.maps.importLibrary === "function") await google.maps.importLibrary("marker").catch(()=>{});
+        for (let idx = 0; idx < listaPedidos.length; idx++) {
+            const pedido = listaPedidos[idx];
+            if (!pedido) continue;
 
-    const bounds = new google.maps.LatLngBounds();
-    const geocoder = new google.maps.Geocoder();
+            const coords = obtenerCoordenadasValidasParada(pedido);
+            if (!coords) continue;
 
-    const promesas = listaPedidos.map((pedido, idx) => {
-        return new Promise((resolve) => {
-            let estado = pedido.estado ? pedido.estado.toLowerCase() : "asignado";
-            if (idx === indiceActivo && estado !== "entregado" && estado !== "no-entregado") estado = "en-camino";
+            const latLngPos = new google.maps.LatLng(coords.lat, coords.lng);
+            let estado = pedido.estado ? String(pedido.estado).toLowerCase() : "asignado";
+            if (idx === indiceActivo && estado !== "entregado" && estado !== "no-entregado") {
+                estado = "en-camino";
+            }
 
             const zona = estandarizarZonaCanonica(obtenerZonaParadaCanonica(pedido));
-            const sec = pedido.consecutivoZona || pedido.secuenciaZona || (idx + 1);
+            const sec = pedido.consecutivoZona || pedido.secuenciaZona || idx + 1;
             const idParada = String(pedido.id || pedido.ssc || `#PNT-${idx + 1}`).trim();
             const nombre = pedido.destinatario || pedido.cliente || "Cliente";
 
-            const desplegar = (latLngPos) => {
-                bounds.extend(latLngPos);
-                const marker = crearMarcadorEnPosicion({
-                    mapaInstancia: mapa,
-                    posicion: latLngPos,
-                    contenidoIcono: crearIconoParadaCyberpunkSVG({ estado, secuencia: sec, causal: pedido.causal || "" }),
-                    titulo: `[${zona} - STOP #${sec}] ${nombre}`
-                });
+            bounds.extend(latLngPos);
 
-                marker.datosParada = { idParada, sscParada: pedido.ssc || idParada, secuencia: sec, consecutivoZona: sec, zona };
+            const marker = crearMarcadorEnPosicion({
+                mapaInstancia: mapa,
+                posicion: latLngPos,
+                contenidoIcono: crearIconoParadaCyberpunkSVG({ estado, secuencia: sec, causal: pedido.causal || "" }),
+                titulo: `[${zona} - STOP #${sec}] ${nombre}`
+            });
 
-                const templateInfo = `
-                    <div style="background: #0d1117; color: #fff; padding: 10px; border: 1px solid #00e5ff; font-family: 'Fira Code', monospace; font-size: 0.78rem; border-radius: 6px; pointer-events: none;">
-                        <div style="color: #00e5ff; font-weight: bold; border-bottom: 1px solid #2d3748; padding-bottom: 2px;">[<span style="color:#ff3366">${zona}</span> - STOP #${sec}] ${nombre}</div>
-                        <div><span style="color: #8af7b3;">📍 DIR:</span> ${pedido.direccion || pedido.dir || "N/A"}</div>
-                        <div><span style="color: #8af7b3;">📞 TEL:</span> ${pedido.telefono || pedido.tel || "N/A"}</div>
-                        <div><span style="color: #ffb300;">⚡ ESTADO:</span> <strong style="text-transform: uppercase;">${estado}</strong></div>
-                    </div>`;
-
-                const clickHandler = (e) => {
-                    if (e?.domEvent) e.domEvent.stopPropagation();
-                    if (e?.stopPropagation) e.stopPropagation();
-                    if (window.infoWindowMensajero) window.infoWindowMensajero.close();
-                    
-                    localStorage.setItem(KEY_ULTIMA_PARADA, idParada);
-                    cerrarOverlayActivo();
-
-                    const MenuClass = obtenerClaseMenuRadialOverlay();
-                    if (MenuClass) {
-                        const pos = marker.position || (marker.getPosition ? marker.getPosition() : latLngPos);
-                        window.overlayMenuActivo = new MenuClass(pos, {
-                            onEdit: () => window.cargarEdicionDesdePin(pedido),
-                            onSequence: () => window.moverParadaManual?.(idParada, -1, zona),
-                            onMove: () => activarArrastreMarcador(marker, pedido, geocoder, callbackActualizacion),
-                            onCall: () => window.iniciarLlamadaAndroid(pedido.telefono || pedido.tel),
-                            onDelete: () => eliminarParadaProceso(marker, idParada, callbackActualizacion),
-                            onCopyGPS: () => navigator.clipboard.writeText(`${pos.lat}, ${pos.lng}`).then(() => alert("📋 Copiado")),
-                            onReport: () => abrirModalGestionParada(pedido, sec),
-                            onExternalNav: () => iniciarViajeNavegacionGPS(pedido)
-                        });
-                        window.overlayMenuActivo.setMap(mapa);
-                    }
-                };
-
-                const showInfo = () => {
-                    clearTimeout(timerHoverInfoWindow);
-                    timerHoverInfoWindow = setTimeout(() => {
-                        if (window.infoWindowMensajero) {
-                            window.infoWindowMensajero.setContent(templateInfo);
-                            if (marker.esAvanzado) window.infoWindowMensajero.open({ map: mapa, anchor: marker });
-                            else window.infoWindowMensajero.open(mapa, marker);
-                        }
-                    }, 120);
-                };
-
-                const hideInfo = () => {
-                    clearTimeout(timerHoverInfoWindow);
-                    timerHoverInfoWindow = setTimeout(() => window.infoWindowMensajero?.close(), 150);
-                };
-
-                if (marker.esAvanzado && marker.content) {
-                    marker.content.addEventListener("click", clickHandler);
-                    marker.content.addEventListener("pointerdown", e => e.stopPropagation());
-                    marker.content.addEventListener("mouseenter", showInfo);
-                    marker.content.addEventListener("mouseleave", hideInfo);
-                } else if (marker.addListener) {
-                    marker.addListener("click", clickHandler);
-                    marker.addListener("mouseover", showInfo);
-                    marker.addListener("mouseout", hideInfo);
-                }
-
-                window.marcadoresRutaMensajero.push(marker);
-                resolve(marker);
+            marker.datosParada = {
+                idParada,
+                sscParada: pedido.ssc || idParada,
+                secuencia: sec,
+                consecutivoZona: sec,
+                zona
             };
 
-            const coords = obtenerCoordenadasNavegacion(pedido);
-            if (coords) return desplegar(new google.maps.LatLng(coords.lat, coords.lng));
+            const templateInfo = `
+                <div style="background: #0d1117; color: #fff; padding: 10px; border: 1px solid #00e5ff; font-family: 'Fira Code', monospace; font-size: 0.78rem; border-radius: 6px; pointer-events: none;">
+                    <div style="color: #00e5ff; font-weight: bold; border-bottom: 1px solid #2d3748; padding-bottom: 2px;">[<span style="color:#ff3366">${zona}</span> - STOP #${sec}] ${nombre}</div>
+                    <div><span style="color: #8af7b3;">📍 DIR:</span> ${pedido.direccion || pedido.dir || "N/A"}</div>
+                    <div><span style="color: #8af7b3;">📞 TEL:</span> ${pedido.telefono || pedido.tel || "N/A"}</div>
+                    <div><span style="color: #ffb300;">⚡ ESTADO:</span> <strong style="text-transform: uppercase;">${estado}</strong></div>
+                </div>`;
 
-            geocoder.geocode({ address: sanitizarDireccionContexto(pedido.direccion || pedido.dir) }, (res, status) => {
-                if (status === "OK" && res[0]) {
-                    pedido.lat = pedido.latitud = res[0].geometry.location.lat();
-                    pedido.lng = pedido.longitud = res[0].geometry.location.lng();
-                    desplegar(res[0].geometry.location);
-                } else resolve(null);
+            const clickHandler = (e) => {
+                if (marker.gmpDraggable) return;
+                if (e?.domEvent) e.domEvent.stopPropagation();
+                if (e?.stopPropagation) e.stopPropagation();
+                if (window.infoWindowMensajero) window.infoWindowMensajero.close();
+
+                localStorage.setItem(KEY_ULTIMA_PARADA, idParada);
+                cerrarOverlayActivo();
+
+                const MenuClass = obtenerClaseMenuRadialOverlay();
+                if (MenuClass) {
+                    const posRaw = marker.position || (marker.getPosition ? marker.getPosition() : latLngPos);
+                    const coordsCopy = extraerLatLngNumerico(posRaw) || extraerLatLngNumerico(latLngPos);
+
+                    window.overlayMenuActivo = new MenuClass(posRaw, {
+                        onEdit: () => window.cargarEdicionDesdePin(pedido),
+                        onSequence: () => window.moverParadaManual?.(idParada, -1, zona),
+                        onMove: () =>
+                            activarArrastreMarcador(marker, pedido, obtenerGeocoderLazy(), ejecutarPostActualizacion),
+                        onCall: () => window.iniciarLlamadaAndroid(pedido.telefono || pedido.tel),
+                        onDelete: () => eliminarParadaProceso(marker, idParada, ejecutarPostActualizacion),
+                        onCopyGPS: () => {
+                            if (coordsCopy && navigator.clipboard) {
+                                const textoCoords = `${coordsCopy.lat.toFixed(6)}, ${coordsCopy.lng.toFixed(6)}`;
+                                navigator.clipboard
+                                    .writeText(textoCoords)
+                                    .then(() =>
+                                        notificarMarcadorUI(`📋 Coordenadas copiadas: ${textoCoords}`, "success")
+                                    )
+                                    .catch(() => {});
+                            }
+                        },
+                        onReport: () => abrirModalGestionParada(pedido, sec),
+                        onExternalNav: () => iniciarViajeNavegacionGPS(pedido)
+                    });
+                    window.overlayMenuActivo.setMap(mapa);
+                }
+            };
+
+            const showInfo = () => {
+                if (marker.gmpDraggable) return;
+                clearTimeout(timerHoverInfoWindow);
+                timerHoverInfoWindow = setTimeout(() => {
+                    if (window.infoWindowMensajero) {
+                        window.infoWindowMensajero.setContent(templateInfo);
+                        if (marker.esAvanzado) window.infoWindowMensajero.open({ map: mapa, anchor: marker });
+                        else window.infoWindowMensajero.open(mapa, marker);
+                    }
+                }, 120);
+            };
+
+            const hideInfo = () => {
+                clearTimeout(timerHoverInfoWindow);
+                timerHoverInfoWindow = setTimeout(() => window.infoWindowMensajero?.close(), 150);
+            };
+
+            if (marker.esAvanzado && marker.content) {
+                marker.content.addEventListener("click", clickHandler, { signal });
+                marker.content.addEventListener(
+                    "pointerdown",
+                    (e) => {
+                        if (!marker.gmpDraggable) e.stopPropagation();
+                    },
+                    { signal }
+                );
+                marker.content.addEventListener("mouseenter", showInfo, { signal });
+                marker.content.addEventListener("mouseleave", hideInfo, { signal });
+            } else if (marker.addListener) {
+                marker.addListener("click", clickHandler);
+                marker.addListener("mouseover", showInfo);
+                marker.addListener("mouseout", hideInfo);
+            }
+
+            marcadoresTemporales.push(marker);
+        }
+
+        window.marcadoresRutaMensajero = marcadoresTemporales;
+        window.__MAPA_MARCADORES_LISTA__ = marcadoresTemporales;
+
+        if (window.marcadoresRutaMensajero.length > 0 && !bounds.isEmpty()) {
+            mapa.fitBounds(bounds);
+            google.maps.event.addListenerOnce(mapa, "idle", () => {
+                if (mapa.getZoom() > ZOOM_MAXIMO_ENFOQUE) {
+                    mapa.setZoom(ZOOM_MAXIMO_ENFOQUE);
+                }
             });
-        });
-    });
+        }
+    };
 
-    await Promise.all(promesas);
-    if (window.marcadoresRutaMensajero.length > 0 && !bounds.isEmpty()) mapa.fitBounds(bounds);
+    promesaRenderMarcadores = (promesaRenderMarcadores || Promise.resolve()).catch(() => {}).then(ejecutar);
+
+    return promesaRenderMarcadores;
 }
 
 window.cargarEdicionDesdePin = function (paradaOrId) {
-    const targetId = typeof paradaOrId === "object" ? String(paradaOrId.id || paradaOrId.ssc || "").trim() : String(paradaOrId).trim();
+    const targetId =
+        typeof paradaOrId === "object"
+            ? String(paradaOrId.id || paradaOrId.ssc || "").trim()
+            : String(paradaOrId).trim();
     if (window.alternarVistaPestaña) window.alternarVistaPestaña("pestana-ruta-activa");
     else if (window.navegarA) window.navegarA("vistas/ruta/ruta-activa.html");
     setTimeout(() => {

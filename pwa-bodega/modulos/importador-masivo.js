@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - SUBSISTEMA BODEGA: IMPORTADOR MASIVO MULTI-FORMATO
  * Ubicación: pwa-bodega/modulos/importador-masivo.js
- * Arquitectura: Local-First con Parsing Sanitizado, Fallback IA Cloud Opt-In y Resguardo Telemático
+ * Arquitectura: Heurística Local Priorizada ($0 COP), Respaldo IA Cloud Opt-In y Resguardo Telemático
  */
 
 export class ImportadorMasivoBodega {
@@ -9,6 +9,7 @@ export class ImportadorMasivoBodega {
         console.log(">>> [IMPORTADOR_INIT]: Instanciando subsistema de ingestión masiva Local-First...");
         // Regexp sin bandera /g global para evitar colisiones de estado lastIndex en bucles de iteración
         this.regexTelefonoBase = /(?:\+?57)?\s*3\d{9}\b/;
+        this.regexIndicadorDireccion = /\b(?:cll|calle|cra|carrera|kr|av|avenida|diag|diagonal|tv|transversal|autop|mz|manzana|urb|urbanizacion|barrio|apto|casa|int)\b/i;
     }
 
     /**
@@ -27,6 +28,33 @@ export class ImportadorMasivoBodega {
         }
     }
 
+    /**
+     * Evalúa texto con heurística local rápida y determina si sugiere o requiere respaldo IA.
+     */
+    _evaluarHeuristicaPrioritaria(textoBruto) {
+        if (!textoBruto || typeof textoBruto !== "string") {
+            return { puntos: [], confianza: "baja", requiereRespaldoIA: true };
+        }
+
+        const puntos = this.parsearTextoPlano(textoBruto);
+        if (!puntos || puntos.length === 0) {
+            return { puntos: [], confianza: "baja", requiereRespaldoIA: true };
+        }
+
+        const conDireccionValida = puntos.filter(
+            (p) => p.direccion && p.direccion !== "Dirección no especificada" && p.direccion.length >= 5
+        );
+
+        const proporcionValida = conDireccionValida.length / puntos.length;
+        const confianza = proporcionValida >= 0.7 ? "alta" : "baja";
+
+        return {
+            puntos,
+            confianza,
+            requiereRespaldoIA: confianza !== "alta"
+        };
+    }
+
     async ejecutarImportacion() {
         console.log(">>> [IMPORTADOR_EXEC]: Disparando proceso de importación masiva...");
         const inputArchivo = document.getElementById("archivo-base-datos");
@@ -41,39 +69,51 @@ export class ImportadorMasivoBodega {
         console.log(`>>> [IMPORTADOR_FILE]: Archivo detectado -> Nombre: "${archivo.name}", Tipo: "${archivo.type}", Tamaño: ${archivo.size || 0} bytes`);
 
         if (lblEstado) {
-            lblEstado.innerText = ">>> EVALUANDO ESTRUCTURA DEL ARCHIVO...";
+            lblEstado.innerText = ">>> EVALUANDO HEURÍSTICA LOCAL...";
             lblEstado.style.color = "var(--neon-amber)";
         }
 
         try {
             let puntosExtraidos = [];
+            let evaluacionHeuristica = { puntos: [], confianza: "baja", requiereRespaldoIA: true };
             const esPDF = archivo.type === "application/pdf" || archivo.name.toLowerCase().endsWith(".pdf");
             const esImagen = archivo.type.startsWith("image/");
 
-            // PASO 1: EVALUAR HEURÍSTICA LOCAL EN TEXTO PLANO/CSV/TXT
+            // PASO 1: PRIORIZAR HEURÍSTICA LOCAL EN TEXTO PLANO / CSV / TXT
             if (!esPDF && !esImagen) {
-                console.log(">>> [HEURISTICA_LOCAL_INIT]: Archivo de texto/CSV detectado. Ejecutando análisis regex local...");
+                console.log(">>> [HEURISTICA_LOCAL_INIT]: Ejecutando extractor heurístico local prioritario...");
                 const textoLocal = await archivo.text().catch(() => "");
-                if (textoLocal && textoLocal.trim().length > 5) {
-                    puntosExtraidos = this.parsearTextoPlano(textoLocal);
+                if (textoLocal && textoLocal.trim().length > 3) {
+                    evaluacionHeuristica = this._evaluarHeuristicaPrioritaria(textoLocal);
+                    puntosExtraidos = evaluacionHeuristica.puntos;
                 }
             } else {
-                console.log(">>> [IMPORTADOR_BRANCH]: Archivo binario (PDF/Imagen) detectado. Omitiendo parser local crudo.");
+                console.log(">>> [IMPORTADOR_BRANCH]: Archivo binario (PDF/Imagen/Tirilla) detectado.");
             }
 
-            // PASO 2: SOLICITAR IA CLOUD SI ES PDF/IMAGEN O SI LA HEURÍSTICA LOCAL SALIÓ VACÍA
-            if (!puntosExtraidos || puntosExtraidos.length === 0) {
-                console.warn(">>> [HEURISTICA_INSUFICIENTE]: Requiere procesamiento multimodal en la Nube.");
+            // PASO 2: SI LA HEURÍSTICA LOCAL NO LOGRÓ EXTRAER DATOS (O ES IMAGEN/PDF DE TIRILLA), OFRECER IA COMO RESPALDO
+            const heuristicaSuficiente = !esPDF && !esImagen && puntosExtraidos.length > 0 && !evaluacionHeuristica.requiereRespaldoIA;
 
-                const mensajeConfirmacion = esPDF || esImagen
-                    ? `>>> [ASISTENTE BODEGA]: Se detectó un documento (${archivo.name}).\n\n¿Desea enviarlo a la IA Cloud (Gemini) para extraer los destinatarios y direcciones con precisión?`
-                    : `>>> [ASISTENTE BODEGA]: No se encontraron datos legibles localmente.\n\n¿Desea intentar la extracción avanzada mediante IA Cloud?`;
+            if (!heuristicaSuficiente) {
+                if (puntosExtraidos.length > 0 && !esPDF && !esImagen) {
+                    console.log(`>>> [HEURISTICA_PARCIAL]: Se detectaron ${puntosExtraidos.length} registros con confianza baja. Ofreciendo respaldo IA...`);
+                } else {
+                    console.warn(">>> [HEURISTICA_INSUFICIENTE]: Heurística local sin datos suficientes; respaldo IA disponible bajo confirmación.");
+                }
+
+                const mensajeConfirmacion = esImagen
+                    ? `>>> [ASISTENTE BODEGA]: Se detectó una imagen/fotografía de tirilla (${archivo.name}).\n\nLa lectura directa en navegador requiere IA Cloud (Gemini) para interpretar la imagen.\n¿Desea activar el respaldo con IA Cloud ahora?`
+                    : esPDF
+                        ? `>>> [ASISTENTE BODEGA]: Se detectó un documento PDF (${archivo.name}).\n\n¿Desea enviarlo a la IA Cloud (Gemini) como respaldo para extraer los puntos?`
+                        : puntosExtraidos.length > 0
+                            ? `>>> [ASISTENTE BODEGA]: La heurística local encontró ${puntosExtraidos.length} línea(s) con baja confianza.\n\n¿Desea usar la IA Cloud (Gemini) para mejorar la extracción? (Cancelar = usar resultado heurístico local)`
+                            : `>>> [ASISTENTE BODEGA]: La heurística local no pudo extraer puntos legibles de "${archivo.name}".\n\n¿Desea intentar la extracción mediante IA Cloud (Gemini)?`;
 
                 const confirmarUsoIA = confirm(mensajeConfirmacion);
 
                 if (confirmarUsoIA) {
                     if (lblEstado) {
-                        lblEstado.innerText = ">>> PROCESANDO CON IA CLOUD (GEMINI)...";
+                        lblEstado.innerText = ">>> PROCESANDO RESPALDO CON IA CLOUD (GEMINI)...";
                         lblEstado.style.color = "var(--neon-purple)";
                     }
 
@@ -92,6 +132,8 @@ export class ImportadorMasivoBodega {
                             window.visorAnimaciones.ocultarModal();
                         }
                     }
+                } else if (puntosExtraidos.length > 0 && !esPDF && !esImagen) {
+                    console.log(`>>> [HEURISTICA_MANTENIDA]: Usuario optó por conservar los ${puntosExtraidos.length} registros de la heurística local.`);
                 } else {
                     console.log(">>> [PROCESO_ABORTADO]: Ingestión cancelada por el usuario.");
                     if (lblEstado) {
@@ -101,7 +143,7 @@ export class ImportadorMasivoBodega {
                     return;
                 }
             } else {
-                console.log(`>>> [HEURISTICA_LOCAL_SUCCESS]: ${puntosExtraidos.length} registros extraídos exitosamente sin usar la Nube.`);
+                console.log(`>>> [HEURISTICA_LOCAL_SUCCESS]: ${puntosExtraidos.length} registros extraídos por heurística local ($0 COP).`);
             }
 
             if (!puntosExtraidos || puntosExtraidos.length === 0) {
@@ -127,7 +169,7 @@ export class ImportadorMasivoBodega {
     }
 
     parsearTextoPlano(textoBruto) {
-        console.log(">>> [PARSER_LOCAL]: Ejecutando análisis de expresiones regulares sobre texto plano...");
+        console.log(">>> [PARSER_LOCAL]: Ejecutando heurística local determinista sobre texto plano...");
 
         // Filtro de seguridad: Rechazar si contiene firmas binarias de PDF
         if (textoBruto.includes("%PDF-") || textoBruto.includes("/Root") || textoBruto.includes("endobj")) {
@@ -142,7 +184,7 @@ export class ImportadorMasivoBodega {
 
         lineas.forEach((linea) => {
             let trimmed = linea.trim();
-            if (!trimmed || trimmed.startsWith("%") || /^(nombre|direccion|telefono|alias)/i.test(trimmed)) return;
+            if (!trimmed || trimmed.startsWith("%") || /^(nombre|direccion|dirección|telefono|teléfono|alias|destinatario)/i.test(trimmed)) return;
 
             // 1. Aislamiento y extracción del teléfono (usando regex local sin estado global)
             let telefonoEncontrado = "";
@@ -151,7 +193,7 @@ export class ImportadorMasivoBodega {
 
             if (matchTel && matchTel.length > 0) {
                 telefonoEncontrado = matchTel[0].replace(/\s+/g, "").trim();
-                trimmed = trimmed.replace(matchTel[0], "").trim();
+                trimmed = trimmed.replace(matchTel[0], " ").replace(/\s+/g, " ").trim();
             }
 
             // Sanitizar cualquier remanente numérico suelto al final de la línea
@@ -160,7 +202,7 @@ export class ImportadorMasivoBodega {
                 if (!telefonoEncontrado) {
                     telefonoEncontrado = matchNumericoFinal[0].trim();
                 }
-                trimmed = trimmed.replace(/\s*\b\d{7,11}\b\s*$/, "").trim();
+                trimmed = trimmed.replace(/\s*\b\d{7,11}\b\s*$/, " ").replace(/\s+/g, " ").trim();
             }
 
             if (!telefonoEncontrado) {
@@ -172,19 +214,25 @@ export class ImportadorMasivoBodega {
             let destinatario = "Destinatario Acopio";
             let direccion = "Dirección no especificada";
 
-            // 2. Tokenizar cadena residual (Nombre + Dirección)
-            const partes = trimmed.split(/[,;\t]+|\s{2,}/).map(p => p.trim()).filter(Boolean);
+            // 2. Tokenizar por delimitadores explícitos o por indicador vial heurístico
+            const partes = trimmed.split(/[,;|\t]+|\s{2,}/).map((p) => p.trim()).filter(Boolean);
 
             if (partes.length >= 2) {
                 destinatario = partes[0];
                 direccion = partes.slice(1).join(" ");
             } else {
-                const palabras = trimmed.split(/\s+/);
-                if (palabras.length >= 2) {
-                    destinatario = palabras[0];
-                    direccion = palabras.slice(1).join(" ");
+                const idxDir = trimmed.search(this.regexIndicadorDireccion);
+                if (idxDir > 0) {
+                    destinatario = trimmed.slice(0, idxDir).replace(/[-–:]+$/, "").trim() || "Destinatario Acopio";
+                    direccion = trimmed.slice(idxDir).trim();
                 } else {
-                    direccion = trimmed;
+                    const palabras = trimmed.split(/\s+/);
+                    if (palabras.length >= 2) {
+                        destinatario = palabras[0];
+                        direccion = palabras.slice(1).join(" ");
+                    } else {
+                        direccion = trimmed;
+                    }
                 }
             }
 
@@ -209,7 +257,7 @@ export class ImportadorMasivoBodega {
                 try {
                     const base64Data = reader.result.split(",")[1];
                     const mimeType = archivoBlob.type || "application/pdf";
-                    const endpoint = (window.ENDPOINT_API_PHP || '../api.php') + '?action=extraer_puntos_documento';
+                    const endpoint = (window.ENDPOINT_API_PHP || "../api.php") + "?action=extraer_puntos_documento";
 
                     console.log(`>>> [CLOUD_IA_FETCH]: Enviando POST a ${endpoint} [MIME: ${mimeType}]`);
 
@@ -232,7 +280,7 @@ export class ImportadorMasivoBodega {
                     }
 
                     if (response.ok && resData.status === "success" && Array.isArray(resData.puntos)) {
-                        console.log(`>>> [CLOUD_IA_OK]: IA Cloud extrajo ${resData.puntos.length} puntos con el modelo [${resData.modelo || 'Gemini'}]`);
+                        console.log(`>>> [CLOUD_IA_OK]: IA Cloud extrajo ${resData.puntos.length} puntos con el modelo [${resData.modelo || "Gemini"}]`);
                         resolve(resData.puntos);
                     } else {
                         reject(new Error(resData.message || resData.error || "Fallo al procesar el documento en la nube."));

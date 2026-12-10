@@ -6,13 +6,13 @@
 
 import { recargarMapaCompleto } from "../core/mapa-sincronizacion.js";
 import { dibujarTrazadosSecuenciales } from "../mapa-rutas.js";
-import { indexedStore, guardarUltimoEstadoNavegacion } from "../../db/indexed-store.js";
+import { guardarUltimoEstadoNavegacion } from "../../db/indexed-store.js";
 import { obtenerCoordenadasValidasParada } from "../utils/mapa-coordenadas.js";
 
 const KEY_PERSISTENCIA_LOCK = "map_interaction_locked";
 const KEY_PERSISTENCIA_TEMA = "macondo_mapa_theme_mode";
+const KEY_ULTIMA_PARADA = "macondo_ultima_parada_id";
 
-// Estilo Noche (Dark Cyberpunk) - Fallback para mapas dinámicos sin Map ID Cloud
 const ESTILO_MAPA_NOCHE = [
     { elementType: "geometry", stylers: [{ color: "#0d1117" }] },
     { elementType: "labels.text.stroke", stylers: [{ color: "#0d1117" }] },
@@ -28,12 +28,8 @@ const ESTILO_MAPA_NOCHE = [
     { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#58a6ff" }] }
 ];
 
-const ESTILO_MAPA_DIA = []; 
+const ESTILO_MAPA_DIA = [];
 
-/**
- * Obtiene de forma resiliente la instancia activa del mapa en RAM.
- * @returns {google.maps.Map|null}
- */
 function obtenerInstanciaMapaActiva() {
     return (
         window.mapaMensajero ||
@@ -61,6 +57,12 @@ export function seleccionarParadaDestino(parada, mapaInstancia = null) {
 
     console.log(`📍 [MAPA_CONTROLES]: Parada seleccionada como destino: ${idParada}`);
 
+    if (idParada) {
+        try {
+            localStorage.setItem(KEY_ULTIMA_PARADA, String(idParada));
+        } catch (_) {}
+    }
+
     if (mapa && coords) {
         mapa.panTo({ lat: coords.lat, lng: coords.lng });
 
@@ -76,43 +78,60 @@ export function seleccionarParadaDestino(parada, mapaInstancia = null) {
             try {
                 localStorage.setItem("macondo_ultimo_estado_mapa", JSON.stringify(payloadEstado));
             } catch (err) {
-                console.warn("⚠️️ [MAPA_CONTROLES]: Error en fallback localStorage:", err);
+                console.warn("⚠ [MAPA_CONTROLES]: Error en fallback localStorage:", err);
             }
         }
 
         const posGps = window.posicionActualMensajero || null;
         const grupos = window.gruposParadasRutaActiva || [];
 
-        if (typeof dibujarTrazadosSecuenciales === "function") {
+        if (typeof dibujarTrazadosSecuenciales === "function" && Array.isArray(grupos) && grupos.length > 0) {
             dibujarTrazadosSecuenciales(mapa, posGps, grupos, parada);
         }
     }
 }
 
 /**
- * Enfoca la cámara sobre la última parada del grupo activo.
+ * Enfoca la cámara sobre la última parada del grupo activo o en caché local.
  */
 export function enfocarUltimaParadaDelGrupo() {
     const mapa = obtenerInstanciaMapaActiva();
-    const grupos = window.gruposParadasRutaActiva || [];
+    if (!mapa) return;
 
-    if (!mapa || !Array.isArray(grupos) || grupos.length === 0) {
-        console.warn("⚠️ [MAPA_CONTROLES]: No hay grupos de paradas activos para enfocar.");
+    const grupos = window.gruposParadasRutaActiva || [];
+    let ultimaParada = null;
+
+    if (Array.isArray(grupos) && grupos.length > 0) {
+        const grupoActivo = grupos.find((g) => Array.isArray(g) && g.some((p) => !p.completada && !p.entregado)) || grupos[0];
+        if (Array.isArray(grupoActivo) && grupoActivo.length > 0) {
+            ultimaParada = grupoActivo[grupoActivo.length - 1];
+        }
+    }
+
+    if (!ultimaParada) {
+        const paradasCache = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || [];
+        if (Array.isArray(paradasCache) && paradasCache.length > 0) {
+            const idUltima = localStorage.getItem(KEY_ULTIMA_PARADA);
+            if (idUltima) {
+                ultimaParada = paradasCache.find((p) => String(p.id || p.ssc || "") === String(idUltima)) || null;
+            }
+            if (!ultimaParada) {
+                ultimaParada = paradasCache[paradasCache.length - 1];
+            }
+        }
+    }
+
+    if (!ultimaParada) {
+        console.warn("⚠️ [MAPA_CONTROLES]: No hay paradas activas para enfocar.");
         return;
     }
 
-    const grupoActivo = grupos.find(g => Array.isArray(g) && g.some(p => !p.completada && !p.entregado)) || grupos[0];
-
-    if (!grupoActivo || grupoActivo.length === 0) return;
-
-    const ultimaParada = grupoActivo[grupoActivo.length - 1];
     const coords = obtenerCoordenadasValidasParada(ultimaParada);
-
-    if (coords && mapa) {
+    if (coords) {
         mapa.panTo({ lat: coords.lat, lng: coords.lng });
         mapa.setZoom(16);
 
-        console.log(`🎯 [MAPA_CONTROLES]: Enfocada última parada del grupo: ${ultimaParada.id || ultimaParada.ssc}`);
+        console.log(`🎯 [MAPA_CONTROLES]: Enfocada parada objetivo: ${ultimaParada.id || ultimaParada.ssc}`);
 
         const payloadEstado = {
             paradaId: ultimaParada.id || ultimaParada.ssc,
@@ -139,27 +158,24 @@ export const mapaControles = {
     },
 
     registrarEventListeners() {
-        const agregarEventoSeguro = (idSelector, evento, handler) => {
+        const asignarClickIdempotente = (idSelector, handler) => {
             const el = document.getElementById(idSelector) || document.querySelector(`.${idSelector}`);
             if (el) {
-                el.removeEventListener(evento, handler);
-                el.addEventListener(evento, handler);
+                el.onclick = handler;
             }
         };
 
-        const handleZoomIn = (e) => {
+        asignarClickIdempotente("btn-zoom-in", (e) => {
             e.preventDefault();
             this.ejecutarZoom(1);
-        };
-        agregarEventoSeguro("btn-zoom-in", "click", handleZoomIn);
+        });
 
-        const handleZoomOut = (e) => {
+        asignarClickIdempotente("btn-zoom-out", (e) => {
             e.preventDefault();
             this.ejecutarZoom(-1);
-        };
-        agregarEventoSeguro("btn-zoom-out", "click", handleZoomOut);
+        });
 
-        const handleGps = (e) => {
+        asignarClickIdempotente("btn-recenter-gps", (e) => {
             e.preventDefault();
             const pos = window.posicionActualMensajero;
             const mapa = this.mapaInstancia || obtenerInstanciaMapaActiva();
@@ -168,14 +184,12 @@ export const mapaControles = {
                 mapa.setZoom(17);
                 console.log("🛰️ [MAPA_CONTROLES]: Recentrando cámara en posición GPS actual:", pos);
             }
-        };
-        agregarEventoSeguro("btn-recenter-gps", "click", handleGps);
+        });
 
-        const handleEnfocar = (e) => {
+        asignarClickIdempotente("btn-enfocar-ultima-parada", (e) => {
             e.preventDefault();
             enfocarUltimaParadaDelGrupo();
-        };
-        agregarEventoSeguro("btn-enfocar-ultima-parada", "click", handleEnfocar);
+        });
 
         const btnRefresh = document.getElementById("btn-refresh-map") || document.getElementById("btn-refrescar-mapa");
         if (btnRefresh) {
@@ -206,35 +220,30 @@ export const mapaControles = {
             };
         }
 
-        const handleToggleLock = (e) => {
+        asignarClickIdempotente("btn-toggle-lock", (e) => {
             e.preventDefault();
             this.alternarBloqueoMapa();
-        };
-        agregarEventoSeguro("btn-toggle-lock", "click", handleToggleLock);
+        });
 
-        const handleToggleTema = (e) => {
+        asignarClickIdempotente("btn-toggle-tema-mapa", (e) => {
             e.preventDefault();
             this.alternarTemaMapa();
-        };
-        agregarEventoSeguro("btn-toggle-tema-mapa", "click", handleToggleTema);
+        });
     },
 
-    /**
-     * Alterna o impone el tema visual en el mapa.
-     * Forzado en NOCHE para garantizar estética Cyberpunk.
-     * @param {string|null} [temaForzado=null]
-     */
     alternarTemaMapa(temaForzado = null) {
         const mapa = this.mapaInstancia || obtenerInstanciaMapaActiva();
         const iconTema = document.getElementById("icon-tema-state");
-        
+
         let nuevoTema = temaForzado;
         if (!nuevoTema) {
-            const esNocheActual = iconTema ? iconTema.textContent.trim() === "🌙" : true;
+            const esNocheActual = iconTema
+                ? iconTema.textContent.trim() === "🌙"
+                : !document.body.classList.contains("mapa-tema-dia");
             nuevoTema = esNocheActual ? "DIA" : "NOCHE";
         }
 
-        nuevoTema = String(nuevoTema).toUpperCase();
+        nuevoTema = String(nuevoTema).toUpperCase() === "DIA" ? "DIA" : "NOCHE";
         console.log(`🎨 [MAPA_CONTROLES]: Conmutando tema de mapa a -> ${nuevoTema}`);
 
         if (iconTema) {
@@ -247,21 +256,21 @@ export const mapaControles = {
             document.body.classList.remove("mapa-tema-dia");
         }
 
-        const contenedorMapa = mapa && typeof mapa.getDiv === "function" 
-            ? mapa.getDiv() 
+        const contenedorMapa = mapa && typeof mapa.getDiv === "function"
+            ? mapa.getDiv()
             : document.getElementById("mapa-fullscreen-container");
 
         const tieneMapId = mapa && (typeof mapa.get === "function" ? mapa.get("mapId") : mapa.mapId);
 
         if (tieneMapId && contenedorMapa) {
-            const capaTiles = contenedorMapa.querySelector(".gm-style > div:first-child");
+            const capaTiles = contenedorMapa.querySelector(".gm-style > div:first-child > div:first-child");
             const objetivoFiltro = capaTiles || contenedorMapa;
 
             if (nuevoTema === "DIA") {
                 objetivoFiltro.style.filter = "none";
                 contenedorMapa.style.backgroundColor = "#ffffff";
             } else {
-                objetivoFiltro.style.filter = "invert(100%) hue-rotate(180deg) contrast(1.2) brightness(0.95)";
+                objetivoFiltro.style.filter = "invert(100%) hue-rotate(180deg) contrast(1.15) brightness(0.92)";
                 contenedorMapa.style.backgroundColor = "#0c080f";
             }
         } else if (mapa && typeof mapa.setOptions === "function") {
@@ -279,9 +288,9 @@ export const mapaControles = {
 
     restaurarTemaMapa() {
         try {
-            // Purgar explícitamente cualquier persistencia 'dia' heredada para imponer el modo Cyberpunk NOCHE
-            localStorage.setItem(KEY_PERSISTENCIA_TEMA, "noche");
-            this.alternarTemaMapa("NOCHE");
+            const guardado = localStorage.getItem(KEY_PERSISTENCIA_TEMA);
+            const temaInicial = guardado === "dia" ? "DIA" : "NOCHE";
+            this.alternarTemaMapa(temaInicial);
         } catch (err) {
             console.warn("⚠️ [MAPA_CONTROLES]: Error al recuperar preferencia de tema:", err);
             this.alternarTemaMapa("NOCHE");
@@ -290,13 +299,11 @@ export const mapaControles = {
 
     ejecutarZoom(delta) {
         const mapa = this.mapaInstancia || obtenerInstanciaMapaActiva();
-        if (!mapa) return;
+        if (!mapa || typeof mapa.getZoom !== "function") return;
 
-        if (typeof mapa.getZoom === "function") {
-            const currentZoom = mapa.getZoom();
-            mapa.setZoom(currentZoom + delta);
-            console.log(`🔍 [MAPA_CONTROLES]: Zoom modificado (${delta > 0 ? '+1' : '-1'}). Nivel actual: ${currentZoom + delta}`);
-        }
+        const currentZoom = mapa.getZoom();
+        const nextZoom = Math.max(3, Math.min(21, currentZoom + delta));
+        mapa.setZoom(nextZoom);
     },
 
     alternarBloqueoMapa(estadoForzado = null) {
@@ -304,13 +311,8 @@ export const mapaControles = {
         const btnToggleLock = document.getElementById("btn-toggle-lock");
         const iconLockState = document.getElementById("icon-lock-state");
 
-        let estaBloqueado = btnToggleLock ? btnToggleLock.getAttribute("data-locked") === "true" : false;
-
-        if (estadoForzado !== null) {
-            estaBloqueado = !estadoForzado;
-        }
-
-        const nuevoEstado = !estaBloqueado;
+        const estaBloqueado = btnToggleLock ? btnToggleLock.getAttribute("data-locked") === "true" : false;
+        const nuevoEstado = estadoForzado !== null ? Boolean(estadoForzado) : !estaBloqueado;
 
         if (btnToggleLock) {
             btnToggleLock.setAttribute("data-locked", nuevoEstado ? "true" : "false");
@@ -342,9 +344,7 @@ export const mapaControles = {
             const estadoGuardado = localStorage.getItem(KEY_PERSISTENCIA_LOCK);
             if (estadoGuardado !== null) {
                 const estaBloqueado = JSON.parse(estadoGuardado);
-                if (estaBloqueado) {
-                    this.alternarBloqueoMapa(true);
-                }
+                this.alternarBloqueoMapa(Boolean(estaBloqueado));
             }
         } catch (err) {
             console.warn("⚠️ [MAPA_CONTROLES]: Error al recuperar estado de bloqueo:", err);

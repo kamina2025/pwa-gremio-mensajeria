@@ -1,25 +1,31 @@
 /**
  * PROTOCOLO MACONDO - SERVICE WORKER LOCAL-FIRST
  * Ubicación: pwa-mensajero/sw.js
- * Arquitectura: Cache API / Net-First con Fallback Offline Desacoplado
+ * Arquitectura: Precache Core + Caché Dinámica de Módulos ES6 + Fallback Deep-Link
  */
 
-const CACHE_NAME = "pwa-mensajero-v2.3.1";
+const CACHE_NAME = "pwa-mensajero-v2.4.0";
 
-const ASSETS_TO_CACHE = [
+const CORE_ASSETS = [
     "./",
     "./index2.html",
     "./manifest.json",
+    "./icon-512.png",
     "./app.js",
     "./script2.js",
     "./style/style2.css",
     "./style/layout.css",
     "./style/sidebar.css",
     "./style/formularios.css",
+    "./style/botones-contenedor.css",
     "./style/barra-inferior.css",
-    "./componentes/siderbar.html",
+    "./componentes/sidebar.html",
     "./componentes/barra-inferior/inicio-barra-infe.html",
     "./componentes/barra-inferior/mapa-barra-infe.html",
+    "./vistas/modalidad/selector-modalidad.html",
+    "./vistas/pedidos/pedido-actual.html",
+    "./vistas/pedidos/pedidos-en-pool.html",
+    "./vistas/pedidos/pedidos-finalizados.html",
     "./vistas/ruta/ruta-activa.html",
     "./vistas/ruta/crear.html",
     "./vistas/ruta/mapa-activa.html",
@@ -30,77 +36,111 @@ const ASSETS_TO_CACHE = [
     "./vistas/notificaciones/reportes.html"
 ];
 
-// Instalar Service Worker e inyectar caché estática core
 self.addEventListener("install", (event) => {
-    console.log(`⚙️ [SW]: Instalando Service Worker e inyectando caché ${CACHE_NAME}...`);
+    console.log(`⚙️ [SW]: Instalando Service Worker ${CACHE_NAME}...`);
     self.skipWaiting();
 
     event.waitUntil(
         caches.open(CACHE_NAME).then(async (cache) => {
-            const peticiones = ASSETS_TO_CACHE.map(async (url) => {
-                try {
-                    const response = await fetch(url);
-                    if (response.ok) {
-                        await cache.put(url, response);
-                    }
-                } catch (err) {
-                    console.warn(`⚠️ [SW_CACHE]: Error al precachear recurso ${url}:`, err);
+            const resultados = await Promise.allSettled(
+                CORE_ASSETS.map(async (url) => {
+                    const response = await fetch(url, { cache: "reload" });
+                    if (!response.ok) throw new Error(`HTTP ${response.status} en ${url}`);
+                    await cache.put(url, response);
+                })
+            );
+
+            resultados.forEach((res, i) => {
+                if (res.status === "rejected") {
+                    console.warn(`⚠️ [SW_PRECACHE_WARN]: No se cacheó ${CORE_ASSETS[i]}:`, res.reason);
                 }
             });
-            return Promise.all(peticiones);
         })
     );
 });
 
-// Activar Service Worker y purgar cachés obsoletas de versiones anteriores
 self.addEventListener("activate", (event) => {
-    console.log(`🧹 [SW]: Activando Service Worker ${CACHE_NAME} y purgando cachés obsoletas...`);
+    console.log(`🧹 [SW]: Activando ${CACHE_NAME} y limpiando versiones previas...`);
     event.waitUntil(
-        caches.keys().then((keys) => {
-            return Promise.all(
-                keys.map((key) => {
-                    if (key !== CACHE_NAME) {
-                        console.log(`🗑️ [SW]: Eliminando caché obsoleta -> ${key}`);
-                        return caches.delete(key);
-                    }
-                })
-            );
-        }).then(() => self.clients.claim())
+        caches
+            .keys()
+            .then((keys) =>
+                Promise.all(
+                    keys.map((key) => {
+                        if (key !== CACHE_NAME) {
+                            console.log(`🗑️ [SW]: Eliminando caché obsoleta -> ${key}`);
+                            return caches.delete(key);
+                        }
+                    })
+                )
+            )
+            .then(() => self.clients.claim())
     );
 });
 
-// Estrategia de interceptación Network First con respaldo local en Caché
-// Ruta: pwa-mensajero/sw.js
-self.addEventListener('fetch', (event) => {
+self.addEventListener("fetch", (event) => {
+    if (event.request.method !== "GET") return;
+
     const url = new URL(event.request.url);
 
-    // Estrategia Bypass para llamadas explícitas a Google APIs
-    if (url.hostname.includes('googleapis.com') || url.hostname.includes('gstatic.com')) {
-        console.log(`🌐 [SW_BYPASS]: Petición API enviada directamente a la red real -> [${event.request.method} ${url.pathname}]`);
+    // 1. Bypass para Google Maps APIs y Backend PHP dinámico
+    if (
+        url.hostname.includes("googleapis.com") ||
+        url.hostname.includes("gstatic.com") ||
+        url.pathname.endsWith(".php") ||
+        url.pathname.endsWith("_pedidos.json")
+    ) {
         event.respondWith(
-            fetch(event.request).catch((err) => {
-                console.warn(`⚠️ [SW_BYPASS_OFFLINE]: Sin conexión para API externa: ${url.pathname}`);
-                // Retornar respuesta nula/vacía defensiva para evitar TypeError
-                return new Response(JSON.stringify({ error: 'offline', status: 'ERR_INTERNET_DISCONNECTED' }), {
-                    status: 503,
-                    headers: { 'Content-Type': 'application/json' }
-                });
+            fetch(event.request).catch(() => {
+                return new Response(
+                    JSON.stringify({ error: "offline", status: "ERR_INTERNET_DISCONNECTED" }),
+                    { status: 503, headers: { "Content-Type": "application/json" } }
+                );
             })
         );
         return;
     }
 
-    // Manejo general de recursos estáticos e imágenes (Favicon, Fonts, etc.)
+    // 2. Navegación HTML (soporta deep-links como index2.html?payload=...)
+    if (event.request.mode === "navigate") {
+        event.respondWith(
+            fetch(event.request)
+                .then((networkRes) => {
+                    if (networkRes && networkRes.ok) {
+                        const clone = networkRes.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put("./index2.html", clone));
+                    }
+                    return networkRes;
+                })
+                .catch(async () => {
+                    const cachedShell = await caches.match("./index2.html");
+                    return cachedShell || new Response("Offline", { status: 503 });
+                })
+        );
+        return;
+    }
+
+    // 3. Stale-While-Revalidate con caché dinámica para módulos ES6, CSS, HTML y CDNs
     event.respondWith(
         caches.match(event.request).then((cachedResponse) => {
-            if (cachedResponse) {
-                return cachedResponse;
-            }
-            return fetch(event.request).catch((err) => {
-                console.warn(`⚠️ [SW_FETCH_OFFLINE]: Error al recuperar recurso de la red: ${event.request.url}`);
-                // Evita 'Failed to convert value to Response' devolviendo un estado HTTP 503 o recurso vacío
-                return new Response('', { status: 503, statusText: 'Service Unavailable (Offline)' });
-            });
+            const fetchPromise = fetch(event.request)
+                .then((networkResponse) => {
+                    if (networkResponse && networkResponse.ok) {
+                        const responseToCache = networkResponse.clone();
+                        caches.open(CACHE_NAME).then((cache) => {
+                            cache.put(event.request, responseToCache);
+                        });
+                    }
+                    return networkResponse;
+                })
+                .catch(() => null);
+
+            return (
+                cachedResponse ||
+                fetchPromise.then(
+                    (res) => res || new Response("", { status: 503, statusText: "Offline Resource Unavailable" })
+                )
+            );
         })
     );
 });

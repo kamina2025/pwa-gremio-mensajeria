@@ -48,8 +48,12 @@ export async function cargarRutaDesdeTextoOEnlace(textoEntrada, callbackRefresco
 
         const paradasAcumuladas = await fusionarYGuardarParadas(listaParadas);
 
-        notificarResultadoImportacion("RUTA ACTUALIZADA EXITOSAMENTE", `Total de paradas en Hoja de Ruta: ${paradasAcumuladas.length}`);
+        // 1. Refrescar UI y cerrar toasts de progreso primero
         dispararRefrescoUI(paradasAcumuladas, callbackRefresco);
+        // 2. Notificar solo si no hubo callback externo que ya maneje su propio toast
+        if (typeof callbackRefresco !== "function") {
+            notificarResultadoImportacion("RUTA ACTUALIZADA EXITOSAMENTE", `Total de paradas en Hoja de Ruta: ${paradasAcumuladas.length}`);
+        }
         return true;
     } catch (error) {
         notificarResultadoImportacion("ERROR DE IMPORTACIÓN", error.message, true);

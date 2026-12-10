@@ -7,23 +7,23 @@
 import { mapaControles } from "./eventos/mapa-controles.js";
 import { mapaBuscador } from "./eventos/mapa-buscador.js";
 import { mapaEscanner } from "./eventos/mapa-escanner.js";
-
-let modoCrearParadaActivo = false;
+import {
+    activarModoSeleccionMapaUI,
+    registrarEventosClicMapa,
+    toggleBuscadorMapaUI
+} from "./mapa-activa.js";
 
 export const mapaEventos = {
     mapaInstancia: null,
 
-    /**
-     * Inicializa todos los sub-módulos de eventos y controladores del mapa.
-     * @param {google.maps.Map} mapa 
-     */
     inicializarControles(mapa) {
         this.mapaInstancia = mapa || window.mapaMensajero || window.mapaInstancia;
         console.log('⚡ [MAPA_EVENTOS]: Inicializando orquestador de controles, buscador y escáner.');
 
         mapaControles.inicializar(this.mapaInstancia);
         mapaBuscador.inicializar();
-        
+        registrarEventosClicMapa();
+
         mapaEscanner.inicializar((codigoEscaneado) => {
             const inputBuscador = document.getElementById("buscador-paradas-mapa");
             if (inputBuscador) inputBuscador.value = codigoEscaneado;
@@ -64,30 +64,16 @@ export const mapaEventos = {
     }
 };
 
-export function activarModoSeleccionMapaUI() {
-    modoCrearParadaActivo = !modoCrearParadaActivo;
-    console.log(`📌 [MAPA_EVENTOS]: Modo selección manual de posición ${modoCrearParadaActivo ? 'ACTIVADO' : 'DESACTIVADO'}.`);
-    return modoCrearParadaActivo;
-}
-
-export function registrarEventosClicMapa(callbackNuevaParada) {
-    if (typeof callbackNuevaParada === "function") {
-        console.log("⚡ [MAPA_EVENTOS]: Callback de clic en mapa registrado.");
-    }
-}
-
-export function toggleBuscadorMapaUI() {
-    const inputBuscador = document.getElementById("buscador-paradas-mapa");
-    if (inputBuscador) {
-        inputBuscador.focus();
-    }
-}
-
 export function ejecutarBusquedaDireccion(dir) {
     mapaBuscador.ejecutarGeocodificacionDireccion(dir);
 }
 
-// BINDINGS GLOBALES EN WINDOW
+export {
+    activarModoSeleccionMapaUI,
+    registrarEventosClicMapa,
+    toggleBuscadorMapaUI
+};
+
 window.mapaEventos = mapaEventos;
 window.activarModoSeleccionMapaUI = activarModoSeleccionMapaUI;
 window.registrarEventosClicMapa = registrarEventosClicMapa;

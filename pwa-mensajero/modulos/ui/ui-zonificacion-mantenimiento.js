@@ -5,79 +5,80 @@
  */
 
 import { clasificarParadasPorZona } from "../mapa/zonificacion/mensajero-zonificacion.js";
-import { guardarRutaZonificada, obtenerParadasGuardadas } from "../mensajero-persistencia.js";
+import { guardarRutaZonificada } from "../mensajero-persistencia.js";
 import { estandarizarZonaCanonica } from "../mapa/zonificacion/estandar-zonas.js";
 
-/**
- * Obtiene las coordenadas numéricas válidas de una parada.
- * @param {Object} p 
- * @returns {{lat: number, lng: number}|null}
- */
+const TAMANO_CLUSTER = 4;
+
 function obtenerCoordenadasValidas(p) {
     if (!p) return null;
-    const latVal = p.lat !== undefined ? p.lat : (p.latitud !== undefined ? p.latitud : p.coordenadas?.lat);
-    const lngVal = p.lng !== undefined ? p.lng : (p.longitud !== undefined ? p.longitud : p.coordenadas?.lng);
+    const latVal = p.lat !== undefined ? p.lat : p.latitud !== undefined ? p.latitud : p.coordenadas?.lat;
+    const lngVal = p.lng !== undefined ? p.lng : p.longitud !== undefined ? p.longitud : p.coordenadas?.lng;
     const lat = parseFloat(latVal);
     const lng = parseFloat(lngVal);
-    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return null;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 || lng === 0) return null;
     return { lat, lng };
 }
 
-/**
- * Sincroniza atómicamente la lista de paradas en las 4 estructuras de memoria de sesión global.
- * @param {Array<Object>} paradas 
- */
+function clonarListaSegura(paradas) {
+    if (!Array.isArray(paradas)) return [];
+    return paradas.map((p) => (p && typeof p === "object" ? { ...p } : p));
+}
+
 function sincronizarMemoriaGlobalRAM(paradas) {
     if (typeof window === "undefined" || !Array.isArray(paradas)) return;
-    const copia = [...paradas];
-    window.__CACHE_PARADAS_MACONDO__ = structuredClone(copia);
-    window.paradasMemoriaLocal = structuredClone(copia);
-    window.paradasRutaActiva = structuredClone(copia);
-    window.pedidosGlobales = structuredClone(copia);
+    window.__CACHE_PARADAS_MACONDO__ = clonarListaSegura(paradas);
+    window.paradasMemoriaLocal = clonarListaSegura(paradas);
+    window.paradasRutaActiva = clonarListaSegura(paradas);
+    window.pedidosGlobales = clonarListaSegura(paradas);
 }
 
 /**
  * Clasifica paradas por polígonos GeoJSON de Cali, estandariza claves de zona y unifica persistencia Local-First.
- * 
- * @param {Array<Object>} paradasMemoriaLocal 
- * @param {Function} [renderCallback] 
- * @returns {Promise<Array<Object>>}
  */
 export async function ejecutarZonificacionAutomaticaUI(paradasMemoriaLocal, renderCallback) {
     console.group("🎨 [ZONIFICAR_UI]: Iniciando clasificación espacial...");
-    
+
     const txtTotal = document.getElementById("txt-total-paradas");
     if (txtTotal) txtTotal.innerText = "ZONIFICANDO...";
 
     try {
-        let lista = Array.isArray(paradasMemoriaLocal) && paradasMemoriaLocal.length > 0
-            ? paradasMemoriaLocal
-            : (window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.pedidosGlobales || []);
+        const fuente =
+            Array.isArray(paradasMemoriaLocal) && paradasMemoriaLocal.length > 0
+                ? paradasMemoriaLocal
+                : window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.pedidosGlobales || [];
 
-        if (!Array.isArray(lista) || lista.length === 0) {
+        const lista = clonarListaSegura(fuente);
+
+        if (lista.length === 0) {
             console.warn("⚠️ [ZONIFICAR_UI]: No hay paradas disponibles en memoria activa.");
             if (txtTotal) txtTotal.innerText = "0 PARADAS";
             return [];
         }
 
-        const gMapsListo = typeof google !== "undefined" && google && google.maps && google.maps.Geocoder;
+        const gMapsListo = typeof google !== "undefined" && google?.maps?.Geocoder;
         const geocoder = gMapsListo && navigator.onLine ? new google.maps.Geocoder() : null;
 
-        // 1. Geocodificación defensiva para paradas incompletas
         for (let i = 0; i < lista.length; i++) {
             const p = lista[i];
             const coordsExistentes = obtenerCoordenadasValidas(p);
 
-            // Si carece de coordenadas numéricas, se intenta resolver por geocodificador
             if (!coordsExistentes && p.direccion) {
                 let coordsResueltas = null;
 
-                // Nivel 1: Intento vía Google Maps Geocoder (si hay conexión)
-                if (geocoder) {
-                    const dirCompleta = p.direccion.toLowerCase().includes("cali") 
-                        ? p.direccion 
+                if (typeof window.geocodificarDireccionGratis === "function") {
+                    try {
+                        coordsResueltas = await window.geocodificarDireccionGratis(p.direccion, "Cali, Colombia");
+                    } catch (errOsm) {
+                        console.warn(`⚠️ [ZONIFICAR_UI]: Error en fallback OSM para parada #${i + 1}:`, errOsm);
+                    }
+                }
+
+                if (!coordsResueltas && geocoder) {
+                    const dirCompleta = p.direccion.toLowerCase().includes("cali")
+                        ? p.direccion
                         : `${p.direccion}, Cali, Valle del Cauca, Colombia`;
-                    
+
                     try {
                         coordsResueltas = await new Promise((resolve) => {
                             geocoder.geocode({ address: dirCompleta }, (results, status) => {
@@ -96,55 +97,39 @@ export async function ejecutarZonificacionAutomaticaUI(paradasMemoriaLocal, rend
                     }
                 }
 
-                // Nivel 2: Fallback Nominatim / OpenStreetMap / Servicio Gratuito en ventana
-                if (!coordsResueltas && typeof window.geocodificarDireccionGratis === "function") {
-                    console.log(`🔍 [ZONIFICAR_UI]: Ejecutando fallback de geocodificación gratuita para: ${p.direccion}`);
-                    try {
-                        coordsResueltas = await window.geocodificarDireccionGratis(p.direccion, "Cali, Colombia");
-                    } catch (errOsm) {
-                        console.warn(`⚠️ [ZONIFICAR_UI]: Error en fallback OSM para parada #${i + 1}:`, errOsm);
-                    }
-                }
-
-                // Asignación de resultados o fallback final estático (Centroide de respaldo Cali)
                 if (coordsResueltas) {
-                    p.lat = coordsResueltas.lat;
-                    p.lng = coordsResueltas.lng;
-                    p.latitud = coordsResueltas.lat;
-                    p.longitud = coordsResueltas.lng;
-                    console.log(`📍 Geocodificada parada #${i + 1}: [${p.lat}, ${p.lng}]`);
+                    p.lat = p.latitud = coordsResueltas.lat;
+                    p.lng = p.longitud = coordsResueltas.lng;
                 } else {
                     console.warn(`⚠️ [ZONIFICAR_UI]: No se pudo geocodificar parada #${i + 1}. Asignando punto predeterminado.`);
-                    p.lat = p.lat || 3.4516;
-                    p.lng = p.lng || -76.5320;
+                    p.lat = p.latitud = p.lat || 3.4516;
+                    p.lng = p.longitud = p.lng || -76.5320;
                 }
             }
         }
 
-        // 2. Clasificación espacial por polígonos GeoJSON
         const paradasProcesadas = clasificarParadasPorZona(lista);
-        const TAMANO_CLUSTER = 4;
+        const contadoresPorZona = new Map();
 
-        // 3. Estandarización canónica de zona y reconstrucción de secuencia/clúster
-        paradasProcesadas.forEach((p, idx) => {
+        paradasProcesadas.forEach((p) => {
             const zonaRaw = p.zonaKey || p.nombreZona || p.zona || p.zonaNombre;
             const claveCanonica = estandarizarZonaCanonica(zonaRaw);
-
-            const numSecuencia = p.secuenciaZona || p.secuencia || p.orden || (idx + 1);
+            const consecutivo = (contadoresPorZona.get(claveCanonica) || 0) + 1;
+            contadoresPorZona.set(claveCanonica, consecutivo);
 
             p.zona = claveCanonica;
             p.zonaKey = claveCanonica.toLowerCase();
             p.nombreZona = `ZONA ${claveCanonica}`;
             p.zonaNombre = `ZONA ${claveCanonica}`;
             p.colorZona = p.colorZona || p.color || "#FFE600";
-            p.secuencia = numSecuencia;
-            p.secuenciaZona = numSecuencia;
-            p.orden = numSecuencia;
-            p.grupoId = `GRUPO-${Math.ceil(numSecuencia / TAMANO_CLUSTER).toString().padStart(2, "0")}`;
+            p.secuencia = consecutivo;
+            p.secuenciaZona = consecutivo;
+            p.consecutivoZona = consecutivo;
+            p.orden = consecutivo;
+            p.grupoId = `GRUPO-${Math.ceil(consecutivo / TAMANO_CLUSTER).toString().padStart(2, "0")}`;
             p.updated_at = new Date().toISOString();
         });
 
-        // 4. Persistencia unificada en IndexedDB, LocalStorage y Quad-RAM
         await guardarRutaZonificada(paradasProcesadas);
         try {
             localStorage.setItem("ruta_zonificada", JSON.stringify(paradasProcesadas));
@@ -154,19 +139,16 @@ export async function ejecutarZonificacionAutomaticaUI(paradasMemoriaLocal, rend
 
         sincronizarMemoriaGlobalRAM(paradasProcesadas);
 
-        console.log("💾 [ZONIFICAR_UI]: Paradas estandarizadas y guardadas globalmente.");
-
         if (txtTotal) {
             txtTotal.innerText = `${paradasProcesadas.length} PARADAS`;
         }
 
-        // 5. Refresco de visualización en lienzo de mapa y callback UI
         if (typeof window.actualizarPuntosEnMapa === "function") {
             window.actualizarPuntosEnMapa(paradasProcesadas, 0);
         }
 
         if (typeof window.refrescarConsolaOperacionesUI === "function") {
-            window.refrescarConsolaOperacionesUI(paradasProcesadas);
+            await window.refrescarConsolaOperacionesUI(paradasProcesadas);
         }
 
         if (typeof renderCallback === "function") {
@@ -185,20 +167,17 @@ export async function ejecutarZonificacionAutomaticaUI(paradasMemoriaLocal, rend
 
 /**
  * Mueve manualmente la secuencia de una parada y sincroniza almacenamiento Local-First.
- * 
- * @param {Array<Object>} paradasMemoriaLocal 
- * @param {string|number} idParada 
- * @param {number} delta 
- * @param {Function} [renderCallback] 
  */
 export async function moverParadaSecuenciaUI(paradasMemoriaLocal, idParada, delta, renderCallback) {
     console.group(`⚡ [REORDENAMIENTO_UI]: Moviendo parada #${idParada} (delta: ${delta})`);
-    
-    try {
-        let listaParadas = Array.isArray(paradasMemoriaLocal) && paradasMemoriaLocal.length > 0
-            ? paradasMemoriaLocal
-            : (window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.pedidosGlobales || []);
 
+    try {
+        const fuente =
+            Array.isArray(paradasMemoriaLocal) && paradasMemoriaLocal.length > 0
+                ? paradasMemoriaLocal
+                : window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.pedidosGlobales || [];
+
+        const listaParadas = clonarListaSegura(fuente);
         const cleanTargetId = String(idParada || "").replace(/^[#PNT-]+/i, "").trim();
 
         const index = listaParadas.findIndex((p) => {
@@ -218,15 +197,16 @@ export async function moverParadaSecuenciaUI(paradasMemoriaLocal, idParada, delt
             return;
         }
 
-        // Intercambio físico de posiciones
         const temp = listaParadas[index];
         listaParadas[index] = listaParadas[newIndex];
         listaParadas[newIndex] = temp;
 
-        // Recalcular secuencias y clústeres por grupo
-        const TAMANO_CLUSTER = 4;
+        const contadoresZona = new Map();
         for (let i = 0; i < listaParadas.length; i++) {
-            const seq = i + 1;
+            const zonaCanonica = estandarizarZonaCanonica(listaParadas[i].zona || listaParadas[i].zonaKey);
+            const seq = (contadoresZona.get(zonaCanonica) || 0) + 1;
+            contadoresZona.set(zonaCanonica, seq);
+
             listaParadas[i].consecutivoZona = seq;
             listaParadas[i].secuenciaZona = seq;
             listaParadas[i].secuencia = seq;
@@ -235,7 +215,6 @@ export async function moverParadaSecuenciaUI(paradasMemoriaLocal, idParada, delt
             listaParadas[i].updated_at = new Date().toISOString();
         }
 
-        // Persistencia unificada
         await guardarRutaZonificada(listaParadas);
         try {
             localStorage.setItem("ruta_zonificada", JSON.stringify(listaParadas));
@@ -250,7 +229,7 @@ export async function moverParadaSecuenciaUI(paradasMemoriaLocal, idParada, delt
         }
 
         if (typeof window.refrescarConsolaOperacionesUI === "function") {
-            window.refrescarConsolaOperacionesUI(listaParadas);
+            await window.refrescarConsolaOperacionesUI(listaParadas);
         }
 
         if (typeof renderCallback === "function") {
@@ -263,7 +242,6 @@ export async function moverParadaSecuenciaUI(paradasMemoriaLocal, idParada, delt
     }
 }
 
-// Bindings globales para compatibilidad y desacoplamiento
 if (typeof window !== "undefined") {
     window.ejecutarZonificacionAutomaticaUI = ejecutarZonificacionAutomaticaUI;
     window.moverParadaSecuenciaUI = moverParadaSecuenciaUI;

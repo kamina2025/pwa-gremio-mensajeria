@@ -1,20 +1,13 @@
 /**
  * PROTOCOLO MACONDO - ESPECIALIDAD: PARSER DE TEXTOS Y PAYLOADS
  * Ubicación: pwa-mensajero/modulos/importer/parser-payload.js
- * Función: Decodifica entradas de WhatsApp, expresiones planas y fragmentos JSON/URL.
  */
 
 import { procesarTextoHeuristico } from "../procesamiento-datos/heuristico.js";
 
-/**
- * Parsea un texto plano estructurado (WhatsApp / Chat).
- */
 export function parsearTextoPlanoWhatsApp(texto) {
     console.log(">>> [IMPORTER_PARSE_TEXTO]: Invocando análisis sobre texto plano...");
-    if (!texto || typeof texto !== "string") {
-        console.warn(">>> [PARSER_LOCAL_WARN]: Texto nulo o inválido recibido.");
-        return [];
-    }
+    if (!texto || typeof texto !== "string") return [];
 
     if (texto.includes("%PDF-") || texto.includes("/Root") || texto.includes("endobj")) {
         console.warn(">>> [PARSER_LOCAL_ABORT]: Código binario PDF detectado en lectura plana.");
@@ -24,56 +17,88 @@ export function parsearTextoPlanoWhatsApp(texto) {
     const textoLimpio = texto.replace(/[\x00-\x09\x0B\x0C\x0E-\x1F]/g, "");
     const lineas = textoLimpio.split(/\r?\n/);
 
-    let currentSsc = "";
-    let currentNombre = "";
-    let currentDireccion = "";
-    let currentTelefono = "";
-    let currentOrigen = "";
-    let currentCuota = "";
+    const paradas = [];
+    let actual = null;
+
+    const iniciarSiNoExiste = () => {
+        if (!actual) {
+            actual = {
+                ssc: "",
+                destinatario: "",
+                direccion: "",
+                telefono: "",
+                puntoOrigen: "",
+                cuotaModeradora: ""
+            };
+        }
+    };
+
+    const guardarActualSiValido = () => {
+        if (actual && (actual.direccion || actual.destinatario || actual.telefono)) {
+            paradas.push({
+                ssc: actual.ssc || `PNT-${1000 + paradas.length}`,
+                destinatario: actual.destinatario || "Cliente General",
+                direccion: actual.direccion || "Dirección no especificada",
+                telefono: actual.telefono || "3000000000",
+                puntoOrigen: actual.puntoOrigen || "Cafam Cali Tequendama",
+                cuotaModeradora: actual.cuotaModeradora || "$0"
+            });
+        }
+        actual = null;
+    };
 
     const regexTelBase = /(?:(?:\+|00)57)?\s*3\d{2}[\s-]?\d{3}[\s-]?\d{4}\b/;
 
     lineas.forEach((linea) => {
-        let l = linea.trim();
+        const l = linea.trim();
         if (!l || l.startsWith("🚚") || l.startsWith("%") || l.startsWith("#")) return;
 
-        const matchSsc = l.match(/SSC(?:\s*No\.?)?:?\s*(\d+)/i);
-        if (matchSsc) currentSsc = matchSsc[1];
+        const matchSsc = l.match(/SSC(?:\s*No\.?)?:?\s*([A-Z0-9-]+)/i);
+        if (matchSsc) {
+            // Si ya había un registro acumulado con datos, cerrarlo antes de abrir el nuevo SSC
+            if (actual && (actual.ssc || actual.direccion || actual.destinatario)) {
+                guardarActualSiValido();
+            }
+            iniciarSiNoExiste();
+            actual.ssc = matchSsc[1].trim();
+        }
 
-        const matchNombre = l.match(/(?:Afiliado|Nombre Cliente|Usuario):?\s*([A-Za-z\s]+)/i);
-        if (matchNombre) currentNombre = matchNombre[1].trim();
+        const matchNombre = l.match(/(?:Afiliado|Nombre\s*Cliente|Usuario|Destinatario):?\s*([A-Za-zÁÉÍÓÚÑÜáéíóúñü\s.'-]+)/i);
+        if (matchNombre) {
+            iniciarSiNoExiste();
+            actual.destinatario = matchNombre[1].trim();
+        }
 
-        const matchDireccion = l.match(/(?:Direccion Entrega|Direccion):?\s*([^TEL]+)/i);
-        if (matchDireccion) currentDireccion = matchDireccion[1].trim();
+        const matchDireccion = l.match(/(?:Direcci[oó]n(?:\s*Entrega)?|Dir\.?):?\s*(.+?)(?=\s*(?:Tel[eé]fono|Tel\.?|Celular|Cuota|Punto|SSC|$))/i);
+        if (matchDireccion) {
+            iniciarSiNoExiste();
+            actual.direccion = matchDireccion[1].replace(/[,;-]+$/, "").trim();
+        }
 
         const matchTel = l.match(regexTelBase);
-        if (matchTel && matchTel[0]) currentTelefono = matchTel[0].replace(/[\s-]/g, "").trim();
+        if (matchTel && matchTel[0]) {
+            iniciarSiNoExiste();
+            actual.telefono = matchTel[0].replace(/[\s-]/g, "").trim();
+        }
 
-        const matchOrigen = l.match(/(?:Punto Origen|Punto Disp\.?):?\s*([^,]+)/i);
-        if (matchOrigen) currentOrigen = matchOrigen[1].trim();
+        const matchOrigen = l.match(/(?:Punto\s*Origen|Punto\s*Disp\.?):?\s*([^,\n]+)/i);
+        if (matchOrigen) {
+            iniciarSiNoExiste();
+            actual.puntoOrigen = matchOrigen[1].trim();
+        }
 
-        const matchCuota = l.match(/(?:Cuota Moderadora|CUOTA_M\.?|Copago):?\s*(\$?\s*[\d\.]+)/i);
-        if (matchCuota) currentCuota = matchCuota[1];
+        const matchCuota = l.match(/(?:Cuota\s*Moderadora|CUOTA_M\.?|Copago):?\s*(\$?\s*[\d.,]+)/i);
+        if (matchCuota) {
+            iniciarSiNoExiste();
+            actual.cuotaModeradora = matchCuota[1].trim();
+        }
     });
 
-    const paradas = [];
-    if (currentDireccion || currentNombre || currentTelefono) {
-        paradas.push({
-            ssc: currentSsc || "103458",
-            destinatario: currentNombre || "Cliente General",
-            direccion: currentDireccion || "Dirección no especificada",
-            telefono: currentTelefono || "3000000000",
-            puntoOrigen: currentOrigen || "Cafam Cali Tequendama",
-            cuotaModeradora: currentCuota || "$0"
-        });
-    }
+    guardarActualSiValido();
 
     return paradas.length > 0 ? paradas : procesarTextoHeuristico(textoLimpio);
 }
 
-/**
- * Procesa entradas heterogéneas (JSON, URL con payload o Texto).
- */
 export function parsearPayloadODocumento(entrada) {
     if (!entrada || !entrada.trim()) return [];
     const entradaLimpia = entrada.trim();

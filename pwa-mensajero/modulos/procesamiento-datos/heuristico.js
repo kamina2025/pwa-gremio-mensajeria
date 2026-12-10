@@ -6,7 +6,7 @@
 
 export function procesarTextoHeuristico(texto) {
     console.log(">>> [HEURISTICO_LOCAL_START]: Iniciando extracción defensiva local de patrones...");
-    
+
     if (!texto || typeof texto !== "string") {
         console.warn("⚠️ [HEURISTICO_LOCAL]: Texto de entrada nulo o no válido.");
         return [];
@@ -26,10 +26,9 @@ export function procesarTextoHeuristico(texto) {
     // Filtros de ruido para excluir cabeceras o meta-información
     const regexFiltroRuido = /PLANILLA DE MENSAJERÍA|REPORTE DE TRAZABILIDAD|MENSAJERO:|SCC\/STOP|DATOS DE ENTREGA|ESTADO & TRAZABILIDAD|Sincronización Local-First|Certificado Digital|FECHA PLANILLA:|TOTAL PARADAS:|Exportado:|#PLN-/i;
 
-    // Split y limpieza inicial de la tubería OCR '|' al inicio de cada línea
     const lineas = textoSanitizado
         .split(/\r?\n/)
-        .map(l => l.replace(/^\|\s*/, "").trim())
+        .map(l => l.replace(/^\|\s*/, "").replace(/\s*\|$/, "").trim())
         .filter(l => l.length > 0 && !regexFiltroRuido.test(l));
 
     const paradas = [];
@@ -38,24 +37,31 @@ export function procesarTextoHeuristico(texto) {
     // RegEx de alta tolerancia
     const regexSscFlexible = /\b(\d{5,8})\b/;
     const regexStopTag = /^Stop\s*#(\d+)/i;
-    const regexTelBase = /(?:Tel(?:éfono)?:\s*)?((?:\+|00)?57)?\s*(3\d{2}[\s-]?\d{3}[\s-]?\d{4})\b/i;
-    const regexCuota = /(?:Cuota(?:\s*Moderadora)?|CUOTA_M|Copago|Valor):\s*\$?\s*([\w\.\d]+)/i;
+    const regexTelBase = /(?:Tel(?:[eé]fono)?|Cel(?:ular)?):?\s*((?:\+|00)?57)?\s*(3\d{2}[\s-]?\d{3}[\s-]?\d{4})\b/i;
+    const regexTelSuelto = /(?:(?:\+|00)?57)?\s*(3\d{2}[\s-]?\d{3}[\s-]?\d{4})\b/;
+    const regexCuota = /(?:Cuota(?:\s*Moderadora)?|CUOTA_M\.?|Copago|Valor):?\s*(\$?\s*[\d.,]+)/i;
     const regexGps = /GPS:\s*(-?\d+\.\d+)[\s,]+(-?\d+\.\d+)|GPS:\s*(-?\d+\.\d+)(-76\.\d+)/i;
-    const regexDireccionKeyword = /\b(?:carrera|cra|cr|crr|calle|cll|cl|transversal|tv|diagonal|dg|avenida|av|auto|autopista)\b/i;
+    const regexDireccionKeyword = /\b(?:carrera|cra|cr|crr|calle|cll|cl|transversal|tv|diagonal|dg|avenida|av|auto|autopista|manzana|mz|barrio)\b/i;
 
     const guardarParadaSiValida = (parada) => {
-        if (!parada || !parada.ssc) return;
-        
-        const sscClave = String(parada.ssc).trim();
-        const clienteValido = (parada.destinatario && parada.destinatario.length > 2) 
-            ? parada.destinatario.trim() 
+        if (!parada) return;
+        const tieneDatos = parada.ssc || parada.direccion || (parada.destinatario && parada.destinatario.length > 2);
+        if (!tieneDatos) return;
+
+        const ordenSecuencia = parada.stopNum || paradas.length + 1;
+        const sscClave = parada.ssc ? String(parada.ssc).trim() : `PNT-${ordenSecuencia}`;
+        const clienteValido = (parada.destinatario && parada.destinatario.length > 2)
+            ? parada.destinatario.trim()
             : "Cliente General";
-        
+
         paradas.push({
             id: sscClave,
             ssc: sscClave,
             scc: sscClave,
-            stopNum: parada.stopNum || paradas.length + 1,
+            stopNum: ordenSecuencia,
+            orden: ordenSecuencia,
+            secuencia: ordenSecuencia,
+            consecutivoZona: ordenSecuencia,
             destinatario: clienteValido,
             cliente: clienteValido,
             direccion: parada.direccion ? parada.direccion.trim() : "Dirección no especificada",
@@ -66,7 +72,7 @@ export function procesarTextoHeuristico(texto) {
             lng: parada.lng !== undefined ? parada.lng : null,
             latitud: parada.lat !== undefined ? parada.lat : null,
             longitud: parada.lng !== undefined ? parada.lng : null,
-            puntoOrigen: "Punto Disp. Cafam Cali Tequendama",
+            puntoOrigen: parada.puntoOrigen || "Cafam Cali Tequendama",
             cuotaModeradora: parada.cuotaModeradora || "$0",
             estado: "ASIGNADO",
             status: "asignado"
@@ -76,6 +82,56 @@ export function procesarTextoHeuristico(texto) {
     for (let i = 0; i < lineas.length; i++) {
         const l = lineas[i];
 
+        // CASO A: Fila tabular de una sola línea (delimitada por |, ; o \t con al menos 3 columnas)
+        const columnas = l.split(/[|\t;]+/).map(c => c.trim()).filter(Boolean);
+        if (columnas.length >= 3 && (regexDireccionKeyword.test(l) || regexTelSuelto.test(l))) {
+            // Ignorar fila de encabezados CSV/Tabla
+            if (/^(ssc|id|nombre|cliente|destinatario|direccion)/i.test(columnas[0]) && !/\d/.test(columnas[0])) {
+                continue;
+            }
+
+            if (currentParada) {
+                guardarParadaSiValida(currentParada);
+                currentParada = null;
+            }
+
+            const filaParada = {
+                ssc: "",
+                destinatario: "",
+                direccion: "",
+                telefono: "",
+                lat: null,
+                lng: null,
+                cuotaModeradora: "$0"
+            };
+
+            columnas.forEach((col) => {
+                const matchTel = col.match(regexTelSuelto);
+                const matchCuota = col.match(regexCuota);
+                const matchGps = col.match(regexGps);
+
+                if (matchGps) {
+                    filaParada.lat = parseFloat(matchGps[1] || matchGps[3]);
+                    filaParada.lng = parseFloat(matchGps[2] || matchGps[4]);
+                } else if (!filaParada.ssc && /^(?:#|PNT-)?\d{4,9}$/i.test(col)) {
+                    filaParada.ssc = col.replace(/^#/, "");
+                } else if (matchTel && !filaParada.telefono) {
+                    filaParada.telefono = matchTel[1].replace(/[\s-]/g, "");
+                } else if (matchCuota) {
+                    const val = matchCuota[1].trim();
+                    filaParada.cuotaModeradora = val.startsWith("$") ? val : `$${val}`;
+                } else if (regexDireccionKeyword.test(col) && !filaParada.direccion) {
+                    filaParada.direccion = col;
+                } else if (!filaParada.destinatario && !/^(ASIGNADO|ENTREGADO|PENDIENTE)$/i.test(col) && !/^\d+$/.test(col)) {
+                    filaParada.destinatario = col;
+                }
+            });
+
+            guardarParadaSiValida(filaParada);
+            continue;
+        }
+
+        // CASO B: Estructura multilínea (Tirilla / Planilla PDF)
         const matchStop = l.match(regexStopTag);
         if (matchStop) {
             if (currentParada) {
@@ -85,8 +141,11 @@ export function procesarTextoHeuristico(texto) {
         }
 
         const matchSsc = l.match(regexSscFlexible);
-        const esLineaNuevoBloque = matchSsc && !l.includes("Tel:") && !l.includes("$") && 
-                                  !l.toLowerCase().includes("gps") && !regexDireccionKeyword.test(l);
+        const esLineaNuevoBloque = matchSsc &&
+            !regexTelBase.test(l) &&
+            !l.includes("$") &&
+            !l.toLowerCase().includes("gps") &&
+            !regexDireccionKeyword.test(l);
 
         if (esLineaNuevoBloque) {
             const numElegido = matchSsc[1];
@@ -105,10 +164,9 @@ export function procesarTextoHeuristico(texto) {
                     cuotaModeradora: "$0"
                 };
 
-                // Si viene nombre anidado con pipeline en la misma línea
                 if (l.includes("|")) {
                     const partes = l.split("|").map(p => p.trim());
-                    if (partes[1] && !partes[1].includes("ASIGNADO") && !partes[1].includes("ENTREGADO")) {
+                    if (partes[1] && !/^(ASIGNADO|ENTREGADO|PENDIENTE)$/i.test(partes[1])) {
                         currentParada.destinatario = partes[1];
                     }
                 }
@@ -127,31 +185,35 @@ export function procesarTextoHeuristico(texto) {
             continue;
         }
 
-        // Captura Teléfono y Cuota
-        if (l.toLowerCase().includes("tel:") || l.toLowerCase().includes("cuota:")) {
-            const matchTel = l.match(regexTelBase);
-            if (matchTel && matchTel[2]) {
-                currentParada.telefono = matchTel[2].replace(/[\s-]/g, "");
+        // Captura Teléfono y Cuota (con o sin etiqueta explícita)
+        const matchTelEtiquetado = l.match(regexTelBase);
+        const matchCuotaLinea = l.match(regexCuota);
+        if (matchTelEtiquetado || matchCuotaLinea) {
+            if (matchTelEtiquetado && matchTelEtiquetado[2]) {
+                currentParada.telefono = matchTelEtiquetado[2].replace(/[\s-]/g, "");
             }
-
-            const matchCuota = l.match(regexCuota);
-            if (matchCuota && matchCuota[1]) {
-                let cuotaVal = matchCuota[1].trim();
+            if (matchCuotaLinea && matchCuotaLinea[1]) {
+                const cuotaVal = matchCuotaLinea[1].trim();
                 currentParada.cuotaModeradora = cuotaVal.startsWith("$") ? cuotaVal : `$${cuotaVal}`;
             }
             continue;
         }
 
+        // Línea compuesta únicamente por un número celular colombiano
+        const matchTelSolo = l.match(/^(?:(?:\+|00)?57)?\s*(3\d{2}[\s-]?\d{3}[\s-]?\d{4})$/);
+        if (matchTelSolo && !currentParada.telefono) {
+            currentParada.telefono = matchTelSolo[1].replace(/[\s-]/g, "");
+            continue;
+        }
+
         // Captura Dirección
-        const matchDir = l.match(regexDireccionKeyword);
-        if (matchDir) {
+        if (regexDireccionKeyword.test(l)) {
             currentParada.direccion = currentParada.direccion ? `${currentParada.direccion} ${l}` : l;
             continue;
         }
 
-        // 6. Captura de Nombre de Destinatario (Resiliente a nombres de empresa con números)
-        if (!currentParada.destinatario && l.length > 2 && !l.includes("ASIGNADO") && !l.includes("ENTREGADO")) {
-            // Evaluamos que la línea NO sea un bloque únicamente de números (ej: un teléfono mal parseado)
+        // Captura de Nombre de Destinatario
+        if (!currentParada.destinatario && l.length > 2 && !/^(ASIGNADO|ENTREGADO|PENDIENTE)$/i.test(l)) {
             const sinEspacios = l.replace(/[\s-]/g, "");
             if (!/^\d+$/.test(sinEspacios)) {
                 currentParada.destinatario = l.trim();
@@ -161,7 +223,6 @@ export function procesarTextoHeuristico(texto) {
 
     if (currentParada) guardarParadaSiValida(currentParada);
 
-    // Truncamiento defensivo
     let paradasFinales = paradas;
     if (totalParadasEsperadas && paradas.length > totalParadasEsperadas) {
         console.warn(`⚠️ [HEURISTICO_LOCAL]: Ajustando colección de ${paradas.length} a las ${totalParadasEsperadas} declaradas en planilla.`);
@@ -176,7 +237,7 @@ export function procesarRutaHeuristica(entrada) {
     if (!entrada) return procesarTextoHeuristico("");
     if (typeof entrada === "string") {
         if (/^[A-Za-z0-9+/=]+$/.test(entrada.trim()) && entrada.length > 100) {
-            try { return procesarTextoHeuristico(atob(entrada.trim())); } 
+            try { return procesarTextoHeuristico(atob(entrada.trim())); }
             catch (e) { console.warn("⚠️ [HEURISTICO]: Falló decodificación Base64. Procesando como texto directo."); }
         }
         return procesarTextoHeuristico(entrada);
@@ -188,7 +249,6 @@ export function procesarRutaHeuristica(entrada) {
     return [];
 }
 
-// Bindings globales de interoperabilidad
 if (typeof window !== "undefined") {
     window.procesarTextoHeuristico = procesarTextoHeuristico;
     window.procesarRutaHeuristica = procesarRutaHeuristica;

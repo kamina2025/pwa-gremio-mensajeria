@@ -1,89 +1,41 @@
-<!-- pwa-mensajero/componentes/siderbar.html -->
-<aside class="sidebar">
-    <nav class="sidebar-nav">
-        <!-- SECCIÓN 1: PEDIDOS -->
-        <div class="menu-item-has-submenu">
-            <button class="nav-btn btn-submenu-toggle">
-                <span>_PEDIDOS</span>
-                <i class="arrow-icon">▼</i>
-            </button>
-            <div class="submenu">
-                <button class="nav-btn sub-nav-btn" data-target="pestana-pedido-actual">
-                    <span>_ACTUAL</span>
-                </button>
-                <button class="nav-btn sub-nav-btn" data-target="pestana-en-pool">
-                    <span>_EN_POOL</span>
-                </button>
-                <button class="nav-btn sub-nav-btn" data-target="pestana-finalizados">
-                    <span>_FINALIZADOS</span>
-                </button>
-            </div>
+<!-- Ruta: pwa-mensajero/componentes/sidebar.html -->
+<aside class="sidebar" id="sidebar-principal" aria-label="Menú de Navegación Lateral">
+    <!-- Encabezado Táctico del Rol y Estado de Nodo -->
+    <div class="sidebar-header" style="padding: 15px; border-bottom: 1px solid var(--neon-blue, #00f0ff); background: rgba(0, 0, 0, 0.4);">
+        <span class="label-maquina" style="font-size: 0.7rem; color: #888; display: block; letter-spacing: 1px;">SISTEMA_MODALIDAD:</span>
+        <div id="badge-modalidad-activa" style="font-weight: bold; color: var(--neon-blue, #00f0ff); font-size: 0.95rem; margin-top: 2px;">
+            [CARGANDO...]
         </div>
-        <!-- SECCIÓN 1: RUTA -->
-        <div class="menu-item-has-submenu">
-            <button class="nav-btn btn-submenu-toggle">
-                <span>_RUTA</span>
-                <i class="arrow-icon">▼</i>
-            </button>
-            <div class="submenu">
-                <button class="nav-btn sub-nav-btn" data-target="pestana-ruta-crear">
-                    <span>_CREAR</span>
-                </button>
-                <button class="nav-btn sub-nav-btn" data-target="pestana-ruta-activa">
-                    <span>_ACTIVAS</span>
-                </button>
-                <button class="nav-btn sub-nav-btn" data-target="mapa-fullscreen-container">
-                    <span>_MAPA</span>
-                </button>
-            </div>
-        </div>
+    </div>
 
-        <!-- SECCIÓN 2: MONEDERO -->
-        <div class="menu-item-has-submenu">
-            <button class="nav-btn btn-submenu-toggle">
-                <span>_MONEDERO</span>
-                <i class="arrow-icon">▼</i>
-            </button>
-            <div class="submenu">
-                <button class="nav-btn sub-nav-btn" data-target="pestana-monedero-saldo">
-                    <span>_SALDO</span>
-                </button>
-                <button class="nav-btn sub-nav-btn" data-target="pestana-monedero-historial">
-                    <span>_HISTORIAL</span>
-                </button>
-            </div>
-        </div>
-
-        <!-- SECCIÓN 3: REPORTES -->
-        <div class="menu-item-has-submenu">
-            <button class="nav-btn btn-submenu-toggle">
-                <span>_REPORTES</span>
-                <i class="arrow-icon">▼</i>
-            </button>
-            <div class="submenu">
-                <button class="nav-btn sub-nav-btn" data-target="pestana-notificaciones-planillas">
-                    <span>_PLANILLAS</span>
-                </button>
-                <button class="nav-btn sub-nav-btn" data-target="pestana-notificaciones-reportes">
-                    <span>_REPORTES</span>
-                </button>
-            </div>
-        </div>
-
-        <!-- SECCIÓN 4: MI PERFIL (CORREGIDO - SIN ONCLICK INLINE) -->
-        <div class="menu-item">
-            <button class="nav-btn" data-target="pestana-perfil-conductor">
-                <i class="fa-solid fa-user-gear"></i>
-                <span>_MI_PERFIL</span>
-            </button>
-        </div>
-
-        <!-- SECCIÓN 5: CERRAR / SALIR -->
-        <div class="menu-item">
-            <button class="nav-btn btn-cerrar-sesion" data-target="pestana-notificaciones-reportes">
-                <i class="fa-solid fa-right-from-bracket"></i>
-                <span>_CERRAR</span>
-            </button>
-        </div>
+    <!-- Navegación Principal Dinámica (Hidratada reactivamente por mensajero-sidebar.js) -->
+    <nav class="sidebar-nav sidebar-nav-container" id="sidebar-nav-dinamico" aria-label="Opciones de navegación del rol" style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0;">
+        <!-- Se inyectan dinámicamente los botones y submenús según la modalidad activa (Mensajero, Restaurante, Cliente, Bodega) -->
     </nav>
+
+    <!-- Botonera Inferior Fija -->
+    <div class="sidebar-footer" style="padding: 10px; border-top: 1px solid rgba(255, 255, 255, 0.1); margin-top: auto; display: flex; flex-direction: column; gap: 8px;">
+        
+        <!-- SECCIÓN: CAMBIO DE MODALIDAD OPERATIVA -->
+        <button
+            class="nav-btn btn-cambiar-modo"
+            type="button"
+            onclick="window.abrirSelectorModalidades ? window.abrirSelectorModalidades() : console.warn('⚠️ [SIDEBAR]: Selector no disponible')"
+            style="width: 100%; border: 1px dashed var(--neon-amber, #ffb000); color: var(--neon-amber, #ffb000); background: rgba(255, 176, 0, 0.05); padding: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;">
+            <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>
+            <span>_CAMBIAR_MODO</span>
+        </button>
+
+        <!-- SECCIÓN: CERRAR / SALIR DE SESIÓN -->
+        <button 
+            class="nav-btn btn-cerrar-sesion" 
+            type="button"
+            data-target="pestana-notificaciones-reportes"
+            onclick="window.manejarNavegacionSidebar(this)"
+            style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
+            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
+            <span>_CERRAR</span>
+        </button>
+
+    </div>
 </aside>

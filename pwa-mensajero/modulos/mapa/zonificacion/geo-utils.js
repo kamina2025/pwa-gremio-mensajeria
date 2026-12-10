@@ -5,43 +5,17 @@
  */
 
 import { MAPA_ZONAS_CALI } from './geojson-cali.js';
+import { obtenerCoordenadasValidasParada } from '../utils/mapa-coordenadas.js';
+import { estandarizarZonaCanonica } from './estandar-zonas.js';
 
 /**
  * Extrae y normaliza las coordenadas (lat, lng) de un objeto de parada o nodo.
- * @param {Object} p 
+ * @param {Object} p
  * @returns {{lat: number, lng: number}|null}
  */
 function extraerCoordenadasValidas(p) {
   if (!p || typeof p !== "object") return null;
-
-  let rawLat = p.lat ?? p.latitud ?? p.latitud_num ?? p.y ?? p.lat_num;
-  if ((rawLat === undefined || rawLat === null) && p.coordenadas) {
-    rawLat = p.coordenadas.lat ?? p.coordenadas.latitud;
-  }
-  if ((rawLat === undefined || rawLat === null) && p.centroide) {
-    rawLat = p.centroide.lat ?? p.centroide.latitud;
-  }
-
-  let rawLng = p.lng ?? p.longitud ?? p.longitud_num ?? p.x ?? p.lng_num;
-  if ((rawLng === undefined || rawLng === null) && p.coordenadas) {
-    rawLng = p.coordenadas.lng ?? p.coordenadas.longitud;
-  }
-  if ((rawLng === undefined || rawLng === null) && p.centroide) {
-    rawLng = p.centroide.lng ?? p.centroide.longitud;
-  }
-
-  if (rawLat === undefined || rawLng === undefined || rawLat === null || rawLng === null) {
-    return null;
-  }
-
-  const lat = parseFloat(String(rawLat).trim().replace(',', '.'));
-  const lng = parseFloat(String(rawLng).trim().replace(',', '.'));
-
-  if (isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) {
-    return null;
-  }
-
-  return { lat, lng };
+  return obtenerCoordenadasValidasParada(p.centroide ? p.centroide : p);
 }
 
 /**
@@ -64,15 +38,18 @@ export function puntoEnPoligono(punto, vs) {
 }
 
 /**
- * Busca una zona dentro del FeatureCollection GeoJSON por su nombre o clave.
- * @param {string} nombreZona - Nombre o key de la zona
+ * Busca una zona dentro del FeatureCollection GeoJSON por su nombre, clave o alias.
+ * @param {string} nombreZona - Nombre, key o alias de la zona
  * @returns {Object|null} Feature GeoJSON de la zona encontrada o null
  */
 export function obtenerZonaPorNombre(nombreZona) {
-  if (!nombreZona || !MAPA_ZONAS_CALI || !MAPA_ZONAS_CALI.features) return null;
+  if (!nombreZona || !MAPA_ZONAS_CALI || !Array.isArray(MAPA_ZONAS_CALI.features)) return null;
   const target = String(nombreZona).toLowerCase().trim();
+  const claveCanonica = estandarizarZonaCanonica(nombreZona);
+
   return MAPA_ZONAS_CALI.features.find(
     (feat) => feat.properties && (
+      (feat.properties.key && feat.properties.key === claveCanonica) ||
       (feat.properties.nombre && String(feat.properties.nombre).toLowerCase().trim() === target) ||
       (feat.properties.key && String(feat.properties.key).toLowerCase().trim() === target)
     )
@@ -89,15 +66,19 @@ export function obtenerZonaPorCoordenadas(lat, lng) {
   const coords = extraerCoordenadasValidas({ lat, lng });
   if (!coords) return null;
 
-  if (!MAPA_ZONAS_CALI || !MAPA_ZONAS_CALI.features) return null;
+  if (!MAPA_ZONAS_CALI || !Array.isArray(MAPA_ZONAS_CALI.features)) return null;
 
   const punto = [coords.lng, coords.lat];
 
   for (const feature of MAPA_ZONAS_CALI.features) {
-    if (feature.geometry && feature.geometry.coordinates && feature.geometry.coordinates[0]) {
-      const vs = feature.geometry.coordinates[0];
-      if (puntoEnPoligono(punto, vs)) {
-        return feature;
+    const geom = feature.geometry;
+    if (!geom || !Array.isArray(geom.coordinates)) continue;
+
+    if (geom.type === "Polygon" && geom.coordinates[0]) {
+      if (puntoEnPoligono(punto, geom.coordinates[0])) return feature;
+    } else if (geom.type === "MultiPolygon") {
+      for (const poly of geom.coordinates) {
+        if (poly[0] && puntoEnPoligono(punto, poly[0])) return feature;
       }
     }
   }
@@ -118,7 +99,7 @@ export function calcularDistanciaHaversine(lat1, lon1, lat2, lon2) {
 
   if (!c1 || !c2) return Infinity;
 
-  const R = 6371; // Radio terrestre en km
+  const R = 6371;
   const dLat = (c2.lat - c1.lat) * (Math.PI / 180);
   const dLon = (c2.lng - c1.lng) * (Math.PI / 180);
 
@@ -134,11 +115,11 @@ export function calcularDistanciaHaversine(lat1, lon1, lat2, lon2) {
 /**
  * Calcula el centroide (latitud y longitud promedio) de un listado de paradas/nodos.
  * @param {Array<Object>} paradas - Lista de objetos de parada
- * @returns {{lat: number, lng: number}} Coordenadas del centroide calculadas
+ * @returns {{lat: number, lng: number}|null} Coordenadas del centroide o null si no hay puntos válidos
  */
 export function calcularCentroide(paradas) {
   if (!paradas || !Array.isArray(paradas) || paradas.length === 0) {
-    return { lat: 0, lng: 0 };
+    return null;
   }
 
   let sumLat = 0;
@@ -154,7 +135,7 @@ export function calcularCentroide(paradas) {
     }
   });
 
-  if (validos === 0) return { lat: 0, lng: 0 };
+  if (validos === 0) return null;
   return { lat: sumLat / validos, lng: sumLng / validos };
 }
 
@@ -199,7 +180,6 @@ export function buscarParadaMasCercana(origen, pendientes) {
   return { parada: paradaMasCercana, indice: indiceEncontrado, distanciaKm: menorDistancia };
 }
 
-// BINDINGS GLOBALES EN WINDOW EN ENTORNO DE NAVEGADOR
 if (typeof window !== "undefined") {
   window.puntoEnPoligono = puntoEnPoligono;
   window.obtenerZonaPorNombre = obtenerZonaPorNombre;

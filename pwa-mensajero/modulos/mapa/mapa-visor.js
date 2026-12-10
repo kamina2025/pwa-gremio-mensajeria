@@ -14,27 +14,18 @@ import {
     mapaEventos 
 } from "./mapa-eventos.js";
 import { obtenerCoordenadasValidasParada } from "./utils/mapa-coordenadas.js";
-
-// Subsistema de Sincronización Local-First
 import { recargarMapaCompleto, actualizarPuntosEnMapa } from "./core/mapa-sincronizacion.js";
-
-// Subsistema especializado del Lienzo (Render, Enfoques y Bounds)
 import { 
     refrescarLienzoMapa, 
     enfocarZonaEnMapa, 
     enfocarParadaEnMapa, 
     enfocarYResaltarGrupoSCC 
 } from "./core/mapa-lienzo.js";
-
-// Subsistema de Geolocalización y Telemetría GPS
 import { 
     inicializarSeguimientoGPS, 
-    renderizarUbicacionGpsEnMapa, 
-    simularMovimientoGPS, 
     renderizarBotonDevSimulacion 
 } from "./gps/mapa-gps.js";
 
-// Instancias y variables de estado global (Singleton Pattern)
 if (typeof window !== "undefined") {
     window.mapaMensajero = window.mapaMensajero || null;
     window.mapaInstancia = window.mapaInstancia || null;
@@ -48,20 +39,13 @@ if (typeof window !== "undefined") {
 let observadorResizeContenedor = null;
 let temporizadorReintentoVisibilidad = null;
 
-/**
- * Inicializa de forma resiliente la instancia de Google Maps sobre el contenedor HTML indicado.
- * @param {string} [idContenedor="mapa-mensajero"] - ID del elemento contenedor HTML
- * @returns {google.maps.Map|null}
- */
 export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
     const contenedorMapa = document.getElementById(idContenedor) || 
                            document.getElementById("mapa-mensajero-view") || 
                            document.getElementById("mapa-fullscreen-container") ||
                            document.getElementById("map");
 
-    if (!contenedorMapa) {
-        return null;
-    }
+    if (!contenedorMapa) return null;
 
     if (window.mapaMensajero || window.mapaInstancia) {
         const mapaActivo = window.mapaMensajero || window.mapaInstancia;
@@ -83,7 +67,6 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
             for (const entry of entries) {
                 if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
                     if (!window.mapaMensajero && !window.mapaInstancia) {
-                        console.log("👁️ [MAPA_VISOR]: Contenedor visible detectado por ResizeObserver. Inicializando mapa...");
                         inicializarMapaMensajero(idContenedor);
                     } else {
                         refrescarLienzoMapa();
@@ -109,7 +92,7 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
         const opcionesMapa = {
             center: { lat: 3.4516467, lng: -76.5319854 },
             zoom: 13,
-            mapId: MACONDO_MAP_ID, // Map ID oficial asignado
+            mapId: MACONDO_MAP_ID,
             disableDefaultUI: true,
             zoomControl: false,
             mapTypeControl: false,
@@ -132,14 +115,6 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
 
         if (mapaEventos && typeof mapaEventos.inicializarControles === "function") {
             mapaEventos.inicializarControles(instancia);
-        }
-
-        if (typeof registrarEventosClicMapa === "function") {
-            registrarEventosClicMapa((nuevaParada) => {
-                if (typeof window.agregarParadaLocal === "function") {
-                    window.agregarParadaLocal(nuevaParada);
-                }
-            });
         }
 
         google.maps.event.trigger(instancia, "resize");

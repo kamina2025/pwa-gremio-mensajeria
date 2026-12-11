@@ -40,9 +40,8 @@ export function toggleBuscadorMapaUI() {
  * 2. Activa o desactiva el modo interactivo para crear paradas haciendo clic sobre el mapa
  */
 export function activarModoSeleccionMapaUI(forzarEstado = null) {
-    window.__MODO_CREAR_PARADA_MAPA__ = typeof forzarEstado === "boolean"
-        ? forzarEstado
-        : !Boolean(window.__MODO_CREAR_PARADA_MAPA__);
+    window.__MODO_CREAR_PARADA_MAPA__ =
+        typeof forzarEstado === "boolean" ? forzarEstado : !Boolean(window.__MODO_CREAR_PARADA_MAPA__);
 
     const activo = window.__MODO_CREAR_PARADA_MAPA__;
     const btn = document.getElementById("btn-modo-crear-parada");
@@ -103,9 +102,10 @@ export function registrarEventosClicMapa(callbackNuevaParada = null) {
 
         try {
             const nuevaDireccion = await resolverDireccionInversa(lat, lng);
-            const destinatario = typeof window.prompt === "function"
-                ? window.prompt(`Dirección: ${nuevaDireccion}\nNombre del Destinatario:`, "Cliente Nuevo")
-                : "Cliente Nuevo";
+            const destinatario =
+                typeof window.prompt === "function"
+                    ? window.prompt(`Dirección: ${nuevaDireccion}\nNombre del Destinatario:`, "Cliente Nuevo")
+                    : "Cliente Nuevo";
 
             if (destinatario && destinatario.trim() !== "") {
                 const zonaActiva = estandarizarZonaCanonica(localStorage.getItem("zona_activa_operacion") || "GENERAL");
@@ -137,7 +137,7 @@ export function registrarEventosClicMapa(callbackNuevaParada = null) {
                 }
 
                 if (typeof window.actualizarPuntosEnMapa === "function") {
-                    const paradasActualizadas = window.__CACHE_PARADAS_MACONDO__ || await obtenerParadasGuardadas();
+                    const paradasActualizadas = window.__CACHE_PARADAS_MACONDO__ || (await obtenerParadasGuardadas());
                     window.actualizarPuntosEnMapa(paradasActualizadas, 0);
                 }
 
@@ -174,9 +174,8 @@ export function actualizarTrazadoMapa(zonaFilter = null, listaParadas = []) {
     if (!Array.isArray(listaParadas) || listaParadas.length === 0) return;
 
     const paradasProcesar = targetZona
-        ? listaParadas.filter((p) => p && obtenerZonaParadaCanonica(p) === targetZona)
+        ? listaParadas.filter((p) => p && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === targetZona)
         : listaParadas;
-
     const pathCoordinates = [];
     const bounds = new google.maps.LatLngBounds();
 
@@ -211,7 +210,8 @@ export function actualizarTrazadoMapa(zonaFilter = null, listaParadas = []) {
 
 window.addEventListener("rutasReordenadas", (event) => {
     const { zonaId, nuevaSecuencia } = event.detail || {};
-    const paradasLocales = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || [];
+    const paradasLocales =
+        window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || [];
     actualizarTrazadoMapa(zonaId, nuevaSecuencia || paradasLocales);
 });
 

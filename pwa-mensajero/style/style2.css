@@ -1,13 +1,31 @@
 /**
  * HOJA PRINCIPAL DE ESTILOS - PWA MENSAJERO (ORQUESTADOR)
- * Ubicación: style/style2.css
+ * Ubicación: pwa-mensajero/style/style2.css
+ * Arquitectura: Cascada por Capas (Base -> Navegación -> Dominio -> Overlays)
  */
 
+/* =============================================================================
+   CAPA 1: LAYOUT BASE, TOKENS CROMÁTICOS Y UTILIDADES GLOBALES
+   ============================================================================= */
 @import url("./layout.css");
+
+/* =============================================================================
+   CAPA 2: NAVEGACIÓN PERSISTENTE (SHELL DE LA PWA)
+   ============================================================================= */
 @import url("./sidebar.css");
 @import url("./barra-inferior.css");
+
+/* =============================================================================
+   CAPA 3: MÓDULOS Y VISTAS DE DOMINIO OPERATIVO
+   ============================================================================= */
 @import url("./formularios.css");
-@import url("./mapa-marcadores.css");
-@import url("./mapa-activa.css");
+@import url("./botones-contenedor.css");
 @import url("./ruta-activa.css");
+@import url("./mapa-activa.css");
+@import url("./mapa-marcadores.css");
 @import url("./planillas.css");
+
+/* =============================================================================
+   CAPA 4: MONEDERO CONTABLE, MODALES Y OVERLAYS DE ALTA PRIORIDAD
+   ============================================================================= */
+@import url("./monedero-overlays.css");

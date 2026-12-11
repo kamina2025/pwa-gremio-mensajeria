@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test E2E Cruzado · pwa-cliente ↔ Firebase ↔ pwa-mensajero</title>
+  <style>
+    :root {
+      --bg: #061310;
+      --panel: #0c221c;
+      --border: #1e4b3e;
+      --ok: #2ee59d;
+      --err: #ff6b6b;
+      --warn: #f6b93b;
+      --text: #eef7f2;
+      --muted: #93b8aa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .contenedor {
+      max-width: 880px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.25rem; color: var(--warn); }
+    p.sub { margin: 0 0 16px; color: var(--muted); font-size: 0.9rem; }
+    .barra {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    button {
+      background: var(--ok);
+      color: #05140f;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 18px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: wait; }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #071813;
+      border: 1px solid var(--border);
+      font-weight: 700;
+      flex: 1;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      margin-bottom: 16px;
+    }
+    th, td {
+      padding: 10px;
+      border-bottom: 1px solid #183d32;
+      text-align: left;
+      vertical-align: top;
+    }
+    .pass { color: var(--ok); font-weight: 800; }
+    .fail { color: var(--err); font-weight: 800; }
+    pre {
+      margin: 0;
+      background: #040e0b;
+      border: 1px solid #15362c;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      max-height: 260px;
+      overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="contenedor">
+    <h1>🔄 Auditoría E2E Cruzada: pwa-cliente ↔ Firebase ↔ pwa-mensajero</h1>
+    <p class="sub">Valida publicación, normalización de esquema, toma de custodia, cierre con Llave Token y limpieza en Realtime DB.</p>
+
+    <div class="barra">
+      <button id="btn-correr" type="button">▶ Ejecutar Flujo Cruzado E2E</button>
+      <div id="resumen" class="banner">Listo para iniciar...</div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width: 34%;">Etapa del Ciclo Operativo</th>
+          <th style="width: 12%;">Estado</th>
+          <th>Evidencia Técnica</th>
+        </tr>
+      </thead>
+      <tbody id="tbody-resultados"></tbody>
+    </table>
+
+    <pre id="log-consola"></pre>
+  </div>
+
+  <!-- Contenedores DOM requeridos por mensajero-persistencia.js -->
+  <div id="pool-pedidos-dinamico" style="display:none;"></div>
+  <div id="transito-pedidos-dinamico" style="display:none;"></div>
+
+  <script type="module">
+    // 1. Módulos reales de pwa-cliente
+    import {
+      FIREBASE_DB_URL,
+      STORAGE_KEYS as CLIENTE_STORAGE_KEYS
+    } from "../../pwa-cliente/modulos/cliente-config.js";
+    import {
+      publicarPedidoEnFirebase
+    } from "../../pwa-cliente/modulos/cliente-persistencia.js";
+    import {
+      calcularLiquidacionTrayecto,
+      generarTokenDeterminista
+    } from "../../pwa-cliente/modulos/cliente-tarifas-gps.js";
+
+    // 2. Módulos reales de pwa-mensajero
+    import {
+      sanitizarClaveFirebase,
+      urlRegistroFirebase,
+      eliminarRegistroFirebase
+    } from "../modulos/firebase-pool-config.js";
+    import {
+      normalizarContratoMacondo,
+      sincronizarYRenderizarPool,
+      procesarCustodiaPorId,
+      sincronizarYRenderizarTransito,
+      liquidarEntregaEnAsfalto
+    } from "../modulos/mensajero-persistencia.js";
+
+    const btnCorrer = document.getElementById("btn-correr");
+    const resumenEl = document.getElementById("resumen");
+    const tbodyEl = document.getElementById("tbody-resultados");
+    const logEl = document.getElementById("log-consola");
+
+    function log(msg) {
+      const hora = new Date().toLocaleTimeString("es-CO", { hour12: false });
+      logEl.textContent += `[${hora}] ${msg}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function reportar(etapa, ok, detalle) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${etapa}</td>
+        <td class="${ok ? "pass" : "fail"}">${ok ? "PASS" : "FAIL"}</td>
+        <td>${detalle}</td>
+      `;
+      tbodyEl.appendChild(tr);
+      log(`${ok ? "✅ PASS" : "❌ FAIL"} | ${etapa}: ${detalle}`);
+      return ok;
+    }
+
+    async function leerNodoDirecto(coleccion, idContrato) {
+      const res = await fetch(urlRegistroFirebase(coleccion, idContrato), { cache: "no-store" });
+      if (!res.ok) return null;
+      return await res.json();
+    }
+
+    async function ejecutarFlujoCruzadoE2E() {
+      btnCorrer.disabled = true;
+      tbodyEl.innerHTML = "";
+      logEl.textContent = "";
+
+      // Respaldo de localStorage para no tocar datos reales de sesión
+      const backupPoolMensajero = localStorage.getItem("MACONDO_POOL");
+      const backupTransitoMensajero = localStorage.getItem("MACONDO_TRANSITO_LOCAL");
+      const backupPoolCliente = localStorage.getItem(CLIENTE_STORAGE_KEYS.POOL_PEDIDOS);
+
+      const promptOriginal = window.prompt;
+      const alertOriginal = window.alert;
+      let ultimoAlert = "";
+      window.alert = (msg) => {
+        ultimoAlert = String(msg);
+        log(`[ALERT_CAPTURADO]: ${ultimoAlert.replace(/\s+/g, " ")}`);
+      };
+
+      const idContrato = `#SOL-XE2E-${Math.floor(1000 + Math.random() * 9000)}`;
+      const claveSegura = sanitizarClaveFirebase(idContrato);
+      let aprobadas = 0;
+      const total = 6;
+
+      log(`Iniciando prueba cruzada con contrato ${idContrato} (nodo: ${claveSegura})`);
+
+      try {
+        // -------------------------------------------------------------------
+        // ETAPA 1: pwa-cliente liquida y publica en /pool_pedidos
+        // -------------------------------------------------------------------
+        const liq = calcularLiquidacionTrayecto(4.8, 0);
+        const tokenReal = generarTokenDeterminista(idContrato);
+
+        const contratoCliente = {
+          id: idContrato,
+          tokenCierre: tokenReal,
+          origenTipo: "PARTICULAR",
+          remitente: "Carlos Mendoza (Test E2E)",
+          puntoRecogida: "Calle 10 # 24-15, Cali",
+          destinatario: "Laura Gómez (Test E2E)",
+          direccion: "Avenida 6N # 30-40, Cali",
+          carga: "Sobre documentos urgentes",
+          liquidacion: {
+            honorario_mensajero_cop: liq.honorarioMensajeroCop,
+            tarifa_servicio_cop: liq.tarifaServicioCop,
+            cobro_total_cliente_cop: liq.totalClienteCop
+          },
+          estado: "POOL_DISPONIBLE",
+          fechaCreacion: new Date().toISOString()
+        };
+
+        const publicado = await publicarPedidoEnFirebase(contratoCliente);
+        const enPoolNube = await leerNodoDirecto("pool_pedidos", idContrato);
+
+        const okEtapa1 = Boolean(
+          publicado &&
+          enPoolNube &&
+          enPoolNube.id === idContrato &&
+          enPoolNube.tokenCierre === tokenReal
+        );
+        if (
+          reportar(
+            "1. Publicación desde pwa-cliente (/pool_pedidos)",
+            okEtapa1,
+            `Contrato ${idContrato} publicado | Honorario: $${liq.honorarioMensajeroCop} | Token: ${tokenReal}`
+          )
+        ) aprobadas++;
+
+        // -------------------------------------------------------------------
+        // ETAPA 2: pwa-mensajero sincroniza, normaliza y renderiza la Pool
+        // -------------------------------------------------------------------
+        window.estaOnline = true;
+        await sincronizarYRenderizarPool();
+
+        const domPool = document.getElementById("pool-pedidos-dinamico").innerHTML;
+        const normalizado = normalizarContratoMacondo(enPoolNube || {}, claveSegura);
+
+        const okEtapa2 = Boolean(
+          domPool.includes(idContrato) &&
+          normalizado.tarifa === liq.honorarioMensajeroCop &&
+          normalizado.destino === contratoCliente.direccion &&
+          normalizado.tokenCierre === tokenReal
+        );
+        if (
+          reportar(
+            "2. Sincronización y Normalización en pwa-mensajero",
+            okEtapa2,
+            `Renderizado en Pool DOM | Honorario mapeado: $${normalizado.tarifa} | Destino: ${normalizado.destino}`
+          )
+        ) aprobadas++;
+
+        // -------------------------------------------------------------------
+        // ETAPA 3: Toma de custodia (Pool -> Tránsito en Firebase)
+        // -------------------------------------------------------------------
+        const custodiaOk = await procesarCustodiaPorId(idContrato);
+        const poolPostCustodia = await leerNodoDirecto("pool_pedidos", idContrato);
+        const transitoPostCustodia = await leerNodoDirecto("transito_pedidos", idContrato);
+        const domTransito = document.getElementById("transito-pedidos-dinamico").innerHTML;
+
+        const okEtapa3 = Boolean(
+          custodiaOk &&
+          poolPostCustodia === null &&
+          transitoPostCustodia &&
+          transitoPostCustodia.estado === "TRANSITO" &&
+          domTransito.includes(idContrato)
+        );
+        if (
+          reportar(
+            "3. Migración Atómica Pool → Tránsito",
+            okEtapa3,
+            `Eliminado de /pool_pedidos y activo en /transito_pedidos con estado TRANSITO`
+          )
+        ) aprobadas++;
+
+        // -------------------------------------------------------------------
+        // ETAPA 4: Bloqueo de cierre ante Llave Token errónea
+        // -------------------------------------------------------------------
+        window.prompt = () => "MCD-ERR0R-SIG";
+        const cierreInvalido = await liquidarEntregaEnAsfalto(idContrato);
+        const sigueEnTransito = await leerNodoDirecto("transito_pedidos", idContrato);
+
+        const okEtapa4 = Boolean(
+          cierreInvalido === false &&
+          sigueEnTransito !== null &&
+          ultimoAlert.includes("LLAVE TOKEN INVÁLIDA")
+        );
+        if (
+          reportar(
+            "4. Seguridad de Cierre (Rechazo de Token Inválido)",
+            okEtapa4,
+            `Token falso rechazado; contrato permanece protegido en /transito_pedidos`
+          )
+        ) aprobadas++;
+
+        // -------------------------------------------------------------------
+        // ETAPA 5: Cierre legítimo con Llave Token (Tránsito -> Finalizados)
+        // -------------------------------------------------------------------
+        window.prompt = () => tokenReal;
+        const cierreValido = await liquidarEntregaEnAsfalto(idContrato);
+        const transitoPostCierre = await leerNodoDirecto("transito_pedidos", idContrato);
+        const finalizadoNube = await leerNodoDirecto("finalizados_pedidos", idContrato);
+
+        const okEtapa5 = Boolean(
+          cierreValido === true &&
+          transitoPostCierre === null &&
+          finalizadoNube &&
+          finalizadoNube.estado === "FINALIZADA" &&
+          finalizadoNube.tokenCierre === tokenReal
+        );
+        if (
+          reportar(
+            "5. Redención y Cierre con Token Real (Tránsito → Finalizados)",
+            okEtapa5,
+            `Token ${tokenReal} verificado; archivado en /finalizados_pedidos con estado FINALIZADA`
+          )
+        ) aprobadas++;
+
+        // -------------------------------------------------------------------
+        // ETAPA 6: Purga completa de nodos de prueba en Firebase
+        // -------------------------------------------------------------------
+        await Promise.all([
+          eliminarRegistroFirebase("pool_pedidos", idContrato).catch(() => false),
+          eliminarRegistroFirebase("transito_pedidos", idContrato).catch(() => false),
+          eliminarRegistroFirebase("finalizados_pedidos", idContrato).catch(() => false)
+        ]);
+        const residual = await leerNodoDirecto("finalizados_pedidos", idContrato);
+
+        const okEtapa6 = residual === null;
+        if (
+          reportar(
+            "6. Autolimpieza de Entorno en Firebase",
+            okEtapa6,
+            `Nodos temporales ${claveSegura} eliminados de pool, tránsito y finalizados`
+          )
+        ) aprobadas++;
+
+      } catch (err) {
+        log(`❌ EXCEPCIÓN NO CONTROLADA: ${err.message}`);
+        reportar("Error inesperado durante la ejecución", false, err.message);
+      } finally {
+        // Restaurar globals y localStorage original
+        window.prompt = promptOriginal;
+        window.alert = alertOriginal;
+
+        if (backupPoolMensajero !== null) localStorage.setItem("MACONDO_POOL", backupPoolMensajero);
+        else localStorage.removeItem("MACONDO_POOL");
+
+        if (backupTransitoMensajero !== null) localStorage.setItem("MACONDO_TRANSITO_LOCAL", backupTransitoMensajero);
+        else localStorage.removeItem("MACONDO_TRANSITO_LOCAL");
+
+        if (backupPoolCliente !== null) localStorage.setItem(CLIENTE_STORAGE_KEYS.POOL_PEDIDOS, backupPoolCliente);
+        else localStorage.removeItem(CLIENTE_STORAGE_KEYS.POOL_PEDIDOS);
+
+        resumenEl.textContent = `AUDITORÍA CRUZADA: ${aprobadas} / ${total} ETAPAS EXITOSAS`;
+        resumenEl.style.borderColor = aprobadas === total ? "var(--ok)" : "var(--err)";
+        btnCorrer.disabled = false;
+      }
+    }
+
+    btnCorrer.addEventListener("click", ejecutarFlujoCruzadoE2E);
+    ejecutarFlujoCruzadoE2E();
+  </script>
+</body>
+</html>

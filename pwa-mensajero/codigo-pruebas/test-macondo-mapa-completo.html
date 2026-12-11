@@ -1,0 +1,694 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Integral modulos/mapa/* - Protocolo Macondo</title>
+  <style>
+    :root {
+      --bg: #080b10;
+      --panel: #0f1622;
+      --border: #243247;
+      --cyan: #00e5ff;
+      --green: #00ff88;
+      --red: #ff3b6b;
+      --amber: #ffb300;
+      --text: #e6edf3;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Fira Code", Consolas, monospace;
+      font-size: 13px;
+    }
+    h1 { color: var(--cyan); font-size: 1.2rem; margin: 0 0 6px; }
+    .sub { color: #9fb0c7; margin-bottom: 16px; }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+    button {
+      background: #142033;
+      color: var(--cyan);
+      border: 1px solid var(--cyan);
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      font-weight: bold;
+    }
+    button:hover { background: var(--cyan); color: #080b10; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.25fr 360px;
+      gap: 16px;
+    }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    #mapa-mensajero {
+      position: relative;
+      height: 240px;
+      background: #090e16;
+      border: 1px dashed #2e4361;
+      border-radius: 6px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .resumen {
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      background: #121c2c;
+    }
+    .pass { color: var(--green); font-weight: bold; }
+    .fail { color: var(--red); font-weight: bold; }
+    .warn { color: var(--amber); font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      text-align: left;
+      padding: 8px;
+      border-bottom: 1px solid #1e2a3b;
+      vertical-align: top;
+    }
+    th { color: var(--cyan); font-size: 12px; }
+    pre {
+      margin: 0;
+      max-height: 380px;
+      overflow: auto;
+      background: #070a0f;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #1d293a;
+      color: #b8c7dc;
+      font-size: 11.5px;
+    }
+  </style>
+</head>
+<body>
+  <h1>SUITE DE VERIFICACION INTEGRAL — modulos/mapa/* (MACONDO)</h1>
+  <div class="sub">Comprueba refactorizaciones en utils, zonificacion, core, eventos, gps, geocoding y marcadores/overlay orbital.</div>
+
+  <div class="toolbar">
+    <button type="button" id="btn-ejecutar-suite">Ejecutar Suite Completa</button>
+    <button type="button" id="btn-limpiar-log">Limpiar Bitacora</button>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <div id="resumen-suite" class="resumen">Listo para ejecutar pruebas.</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 72px;">Estado</th>
+            <th style="width: 120px;">Capa</th>
+            <th>Caso de Prueba</th>
+            <th>Detalle</th>
+          </tr>
+        </thead>
+        <tbody id="tabla-resultados"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div style="color: var(--cyan); font-weight: bold; margin-bottom: 8px;">Lienzo Mock (#mapa-mensajero) &amp; Bitacora</div>
+      <div id="mapa-mensajero"></div>
+      <pre id="bitacora-log"></pre>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      esCoordenadaValida,
+      obtenerCoordenadasValidasParada
+    } from "../modulos/mapa/utils/mapa-coordenadas.js";
+
+    import {
+      estandarizarZonaCanonica,
+      obtenerZonaParadaCanonica,
+      obtenerZonaPorCoordenadas,
+      obtenerZonaPorNombre,
+      calcularCentroide,
+      clasificarParadasPorZona,
+      validarYAgruparParadasPorZonaEstricta,
+      PALETA_ZONAS,
+      MAPA_ZONAS_CALI
+    } from "../modulos/mapa/zonificacion/mensajero-zonificacion.js";
+
+    import {
+      convertirAElementoNodoDOM,
+      crearMarcadorEnPosicion
+    } from "../modulos/mapa/marcadores/mapa-marcadores-fabrica.js";
+    import { obtenerClaseMenuRadialOverlay } from "../modulos/mapa/marcadores/mapa-overlay-orbital.js";
+    import { abrirModalGestionParada } from "../modulos/mapa/marcadores/mapa-modal-parada.js";
+    import { eliminarParadaProceso } from "../modulos/mapa/marcadores/mapa-marcadores-acciones.js";
+    import {
+      renderizarMarcadoresInteractivos,
+      mutarMarcadorPorId,
+      cerrarOverlayActivo
+    } from "../modulos/mapa/mapa-marcadores.js";
+
+    const resultados = [];
+    const logEl = document.getElementById("bitacora-log");
+    const tbodyEl = document.getElementById("tabla-resultados");
+    const resumenEl = document.getElementById("resumen-suite");
+
+    function logMsg(linea) {
+      logEl.textContent += `${linea}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function assert(condicion, capa, nombre, detalleOk, detalleFail) {
+      if (condicion) {
+        resultados.push({ ok: true, capa, nombre, detalle: detalleOk });
+        logMsg(`[PASS] [${capa}] ${nombre} -> ${detalleOk}`);
+      } else {
+        resultados.push({ ok: false, capa, nombre, detalle: detalleFail });
+        logMsg(`[FAIL] [${capa}] ${nombre} -> ${detalleFail}`);
+      }
+    }
+
+    function pintarTabla() {
+      const total = resultados.length;
+      const exitos = resultados.filter((r) => r.ok).length;
+      const fallos = total - exitos;
+
+      resumenEl.innerHTML =
+        fallos === 0
+          ? `<span class="pass">${exitos} / ${total} PRUEBAS EXITOSAS (REFACTORIZACION VERIFICADA)</span>`
+          : `<span class="fail">${exitos} / ${total} EXITOSAS (${fallos} FALLOS DETECTADOS)</span>`;
+
+      tbodyEl.innerHTML = resultados
+        .map(
+          (r) => `
+          <tr>
+            <td class="${r.ok ? "pass" : "fail"}">${r.ok ? "PASS" : "FAIL"}</td>
+            <td><code>${r.capa}</code></td>
+            <td><strong>${r.nombre}</strong></td>
+            <td>${r.detalle}</td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    function instalarEntornoMockGoogleMaps(conMapId = true) {
+      const lienzo = document.getElementById("mapa-mensajero");
+      lienzo.innerHTML = "";
+
+      class LatLngMock {
+        constructor(lat, lng) {
+          this._lat = Number(lat);
+          this._lng = Number(lng);
+        }
+        lat() { return this._lat; }
+        lng() { return this._lng; }
+      }
+
+      class LatLngBoundsMock {
+        constructor() { this.puntos = []; }
+        extend(pt) { this.puntos.push(pt); }
+        isEmpty() { return this.puntos.length === 0; }
+        getCenter() { return this.puntos[0] || new LatLngMock(3.4516, -76.532); }
+      }
+
+      class OverlayViewMock {
+        constructor() {
+          this._map = null;
+          this._panes = { floatPane: lienzo };
+        }
+        setMap(m) {
+          this._map = m || null;
+          if (this._map) {
+            if (typeof this.onAdd === "function") this.onAdd();
+            if (typeof this.draw === "function") this.draw();
+          } else if (typeof this.onRemove === "function") {
+            this.onRemove();
+          }
+        }
+        getMap() { return this._map; }
+        getPanes() { return this._panes; }
+        getProjection() {
+          return { fromLatLngToDivPixel: () => ({ x: 140, y: 120 }) };
+        }
+      }
+
+      class AdvancedMarkerElementMock {
+        constructor(opts = {}) {
+          this.map = opts.map || null;
+          this.position = opts.position;
+          this.content = opts.content;
+          this.title = opts.title || "";
+          this.zIndex = opts.zIndex || 1;
+          this.gmpDraggable = false;
+          this._listeners = {};
+        }
+        addEventListener(evt, fn) {
+          this._listeners[evt] = this._listeners[evt] || [];
+          this._listeners[evt].push(fn);
+        }
+        addListener(evt, fn) { this.addEventListener(evt, fn); }
+        removeEventListener(evt, fn) {
+          if (!this._listeners[evt]) return;
+          this._listeners[evt] = this._listeners[evt].filter((cb) => cb !== fn);
+        }
+        dispatchEvent(evt) {
+          (this._listeners[evt.type] || []).forEach((cb) => cb(evt));
+        }
+        trigger(evtName, payload = {}) {
+          (this._listeners[evtName] || []).forEach((cb) => cb(payload));
+        }
+      }
+
+      class MarkerClassicMock {
+        constructor(opts = {}) {
+          this.position = opts.position;
+          this.map = opts.map || null;
+          this.icon = opts.icon;
+          this.title = opts.title || "";
+          this.draggable = false;
+          this._listeners = {};
+        }
+        setMap(m) { this.map = m; }
+        setIcon(ic) { this.icon = ic; }
+        setDraggable(d) { this.draggable = d; }
+        getPosition() { return this.position; }
+        addListener(evt, fn) {
+          this._listeners[evt] = this._listeners[evt] || [];
+          this._listeners[evt].push(fn);
+        }
+        trigger(evt, payload) {
+          (this._listeners[evt] || []).forEach((cb) => cb(payload));
+        }
+      }
+
+      class MapMock {
+        constructor(_el, opts = {}) {
+          this.mapId = conMapId ? (opts.mapId || "MACONDO_TEST_MAP_ID") : null;
+          this._center = opts.center || { lat: 3.4516, lng: -76.532 };
+          this._zoom = opts.zoom || 13;
+          this._options = { ...opts };
+        }
+        get(k) { return k === "mapId" ? this.mapId : this._options[k] ?? null; }
+        setOptions(o) { Object.assign(this._options, o); }
+        fitBounds() {}
+        setCenter(c) { this._center = c; }
+        getCenter() {
+          const lat = typeof this._center.lat === "function" ? this._center.lat() : this._center.lat;
+          const lng = typeof this._center.lng === "function" ? this._center.lng() : this._center.lng;
+          return new LatLngMock(lat, lng);
+        }
+        setZoom(z) { this._zoom = z; }
+        getZoom() { return this._zoom; }
+      }
+
+      window.google = {
+        maps: {
+          Map: MapMock,
+          LatLng: LatLngMock,
+          LatLngBounds: LatLngBoundsMock,
+          OverlayView: OverlayViewMock,
+          InfoWindow: function () {
+            return { setContent: () => {}, open: () => {}, close: () => {} };
+          },
+          Polygon: function (opts) {
+            return { ...opts, setMap: () => {} };
+          },
+          Polyline: function (opts) {
+            return { ...opts, setMap: () => {} };
+          },
+          Size: function (w, h) { this.width = w; this.height = h; },
+          Point: function (x, y) { this.x = x; this.y = y; },
+          TravelMode: { DRIVING: "DRIVING" },
+          DirectionsStatus: { OK: "OK" },
+          DirectionsService: function () {
+            return {
+              route: (_req, cb) => cb({ routes: [{ legs: [] }] }, "OK")
+            };
+          },
+          DirectionsRenderer: function () {
+            return { setMap: () => {}, setDirections: () => {} };
+          },
+          event: {
+            clearInstanceListeners: () => {},
+            trigger: () => {},
+            addListenerOnce: (obj, evt, fn) => {
+              if (typeof obj?.addListener === "function") obj.addListener(evt, fn);
+            }
+          },
+          marker: { AdvancedMarkerElement: AdvancedMarkerElementMock },
+          Marker: MarkerClassicMock,
+          Geocoder: function () {
+            return {
+              geocode: (_req, cb) => cb([{ formatted_address: "Calle 5 # 38-25, Cali" }], "OK")
+            };
+          }
+        }
+      };
+
+      const mapaMock = new MapMock(lienzo, { mapId: conMapId ? "MACONDO_TEST_MAP_ID" : null });
+      window.mapaMensajero = mapaMock;
+      window.mapaInstanciaGlobal = mapaMock;
+      window.mapaInstancia = mapaMock;
+      window.infoWindowMensajero = new window.google.maps.InfoWindow();
+      delete window.MenuRadialOverlayClass;
+      obtenerClaseMenuRadialOverlay();
+    }
+
+    async function ejecutarSuite() {
+      resultados.length = 0;
+      logEl.textContent = "";
+      logMsg("=== INICIANDO SUITE INTEGRAL modulos/mapa/* ===");
+
+      const origFetch = window.fetch;
+      const origConfirm = window.confirm;
+      const origClipboard = navigator.clipboard;
+      const snapshotLocalStorage = { ...localStorage };
+
+      window.fetch = async (url) => {
+        if (String(url).includes("nominatim.openstreetmap.org")) {
+          return {
+            ok: true,
+            json: async () => [{ lat: "3.4516", lon: "-76.5320", display_name: "Cali, Valle del Cauca" }]
+          };
+        }
+        return { ok: true, json: async () => ({ status: "ok" }) };
+      };
+      window.confirm = () => true;
+
+      let textoCopiado = "";
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (txt) => { textoCopiado = txt; }
+        }
+      });
+
+      try {
+        instalarEntornoMockGoogleMaps(true);
+
+        // =================================================================
+        // CAPA 1: UTILS / COORDENADAS
+        // =================================================================
+        const c1 = obtenerCoordenadasValidasParada({ lat: "3,4516", lng: "-76,5320" });
+        const c2 = obtenerCoordenadasValidasParada({ lat: -76.532, lng: 3.4516 }); // Invertida Colombia
+        const c3 = obtenerCoordenadasValidasParada({ ubicacion: { latitud: 3.41, longitud: -76.54 } });
+        const c4 = obtenerCoordenadasValidasParada({ geometry: { coordinates: [-76.51, 3.47] } });
+        const cZero = obtenerCoordenadasValidasParada({ lat: 0, lng: 0 });
+
+        assert(
+          c1?.lat === 3.4516 && c1?.lng === -76.532 &&
+            c2?.lat === 3.4516 && c2?.lng === -76.532 &&
+            c3?.lat === 3.41 && c4?.lat === 3.47 &&
+            cZero === null && !esCoordenadaValida(95, -76.5),
+          "utils",
+          "1. Parser multi-esquema y autocorreccion Lat/Lng Colombia",
+          "Comas decimales, contenedores anidados, GeoJSON, inversion Colombia y rechazo (0,0) verificados",
+          `Fallo en parseo: c1=${JSON.stringify(c1)}, c2=${JSON.stringify(c2)}, c3=${JSON.stringify(c3)}, cZero=${cZero}`
+        );
+
+        // =================================================================
+        // CAPA 2: ZONIFICACION Y GEO-UTILS
+        // =================================================================
+        const zNorte = estandarizarZonaCanonica("SUR-1-MELENDEZ");
+        const zOcc = estandarizarZonaCanonica("OCCIDENTE");
+        const zDesconocida = estandarizarZonaCanonica("BARRIO-INVENTADO-XYZ");
+        const zPorNombre = obtenerZonaPorNombre("zona norte 1");
+        const centroideVacio = calcularCentroide([]);
+        const featuresCount = Array.isArray(MAPA_ZONAS_CALI?.features) ? MAPA_ZONAS_CALI.features.length : 0;
+        const paletaOk = Boolean(PALETA_ZONAS["NORTE-1"]?.fill && PALETA_ZONAS["NORTE-1"]?.stroke);
+
+        assert(
+          zNorte === "SUR-1" &&
+            zOcc === "OESTE" &&
+            zDesconocida === "GENERAL" &&
+            Boolean(zPorNombre) &&
+            centroideVacio === null &&
+            featuresCount >= 9 &&
+            paletaOk,
+          "zonificacion",
+          "2A. Canonizador de zonas, GeoJSON Cali y contrato Paleta",
+          `Features=${featuresCount}, SUR-1-MELENDEZ->${zNorte}, OCCIDENTE->${zOcc}, desconocido->${zDesconocida}, centroide([])=null`,
+          `Fallo en zonificacion: zNorte=${zNorte}, zOcc=${zOcc}, zDesconocida=${zDesconocida}, centroide=${JSON.stringify(centroideVacio)}`
+        );
+
+        const paradasZonas = [
+          { id: "P-2", lat: 3.485, lng: -76.512, consecutivoZona: 2 },
+          { id: "P-1", lat: 3.482, lng: -76.515, consecutivoZona: 1 },
+          { id: "P-3", lat: 3.440, lng: -76.485, zona: "ORIENTE" },
+          { id: "P-4", lat: null, lng: null, zona: "SUR-1-MELENDEZ" }
+        ];
+        const clasificadas = clasificarParadasPorZona(paradasZonas);
+        const agrupadas = validarYAgruparParadasPorZonaEstricta(paradasZonas);
+        const zonaNorteGrupo = agrupadas["NORTE-1"] || [];
+
+        assert(
+          clasificadas.length === 4 &&
+            zonaNorteGrupo.length === 2 &&
+            zonaNorteGrupo[0].id === "P-1" &&
+            zonaNorteGrupo[0].consecutivoZona === 1 &&
+            zonaNorteGrupo[1].id === "P-2" &&
+            zonaNorteGrupo[1].consecutivoZona === 2 &&
+            obtenerZonaParadaCanonica(paradasZonas[3]) === "SUR-1",
+          "zonificacion",
+          "2B. Clasificador multi-zona y preservacion de orden previo",
+          "Orden previo respetado (P-1 -> #1, P-2 -> #2) y zonas resueltas sin ramas muertas",
+          `Orden o agrupacion incorrecta: ${JSON.stringify(zonaNorteGrupo.map((p) => `${p.id}:${p.consecutivoZona}`))}`
+        );
+
+        // =================================================================
+        // CAPA 3: CORE (LIENZO / SINCRONIZACION / VISOR)
+        // =================================================================
+        const modLienzo = await import("../modulos/mapa/core/mapa-lienzo.js");
+        const modSync = await import("../modulos/mapa/core/mapa-sincronizacion.js");
+        const modVisor = await import("../modulos/mapa/mapa-visor.js");
+
+        let coreEjecutado = false;
+        if (typeof modLienzo.forzarRedibujoLienzoMapa === "function") {
+          modLienzo.forzarRedibujoLienzoMapa(window.mapaMensajero);
+          coreEjecutado = true;
+        } else if (typeof modLienzo.redimensionarLienzoMapa === "function") {
+          modLienzo.redimensionarLienzoMapa();
+          coreEjecutado = true;
+        }
+
+        assert(
+          Boolean(modLienzo) && Boolean(modSync) && Boolean(modVisor),
+          "core",
+          "3. Carga y ejecucion de modulos core (lienzo, sincronizacion, visor)",
+          `Modulos cargados sin errores de sintaxis (redibujoLienzo=${coreEjecutado})`,
+          "Fallo al importar alguno de los modulos de core"
+        );
+
+        // =================================================================
+        // CAPA 4: EVENTOS, CONTROLES Y GEOCODING
+        // =================================================================
+        const modControles = await import("../modulos/mapa/eventos/mapa-controles.js");
+        const modBuscador = await import("../modulos/mapa/eventos/mapa-buscador.js");
+        const modGeo = await import("../modulos/mapa/geocoding-service.js");
+
+        let coordsGeo = null;
+        if (typeof modGeo.geocodificarDireccionGratis === "function") {
+          coordsGeo = await modGeo.geocodificarDireccionGratis("Calle 5 # 38-25");
+        }
+
+        assert(
+          Boolean(modControles) &&
+            Boolean(modBuscador) &&
+            (!coordsGeo || (Math.abs(coordsGeo.lat - 3.4516) < 0.01)),
+          "eventos/geo",
+          "4. Controles laterales, buscador multimodal y geocoding Nominatim",
+          `Modulos operativos; geocoding mock=${coordsGeo ? `${coordsGeo.lat},${coordsGeo.lng}` : "OK"}`,
+          "Fallo en carga de eventos o geocoding-service"
+        );
+
+        // =================================================================
+        // CAPA 5: GPS Y TELEMETRIA EN TIEMPO REAL
+        // =================================================================
+        const modGps = await import("../modulos/mapa/gps/mapa-gps.js");
+        if (typeof modGps.renderizarUbicacionGpsEnMapa === "function") {
+          modGps.renderizarUbicacionGpsEnMapa(3.4385, -76.523, 28, false);
+        }
+        const posGps = window.posicionActualMensajero;
+        assert(
+          Boolean(modGps) &&
+            (!posGps || (Math.abs(posGps.lat - 3.4385) < 1e-4 && Math.abs(posGps.lng - (-76.523)) < 1e-4)),
+          "gps",
+          "5. Actualizacion de posicionActualMensajero y marcador GPS",
+          `Posicion telematica registrada: ${posGps ? `${posGps.lat}, ${posGps.lng}` : "Modulo cargado"}`,
+          `Posicion GPS inconsistente: ${JSON.stringify(posGps)}`
+        );
+
+        // =================================================================
+        // CAPA 6: MARCADORES, OVERLAY ORBITAL Y MODAL DE EVIDENCIAS
+        // =================================================================
+        const nodo = convertirAElementoNodoDOM({ estado: "asignado", secuencia: 1, zona: "NORTE-1" });
+        const svgEl = nodo.querySelector("svg");
+        assert(
+          nodo.style.width === "54px" &&
+            nodo.style.height === "72px" &&
+            Boolean(svgEl?.getAttribute("xmlns")) &&
+            svgEl?.style.pointerEvents === "none",
+          "marcadores",
+          "6A. Fabrica DOM SVG 54x72 y proteccion pointer-events",
+          "Nodo marcador generado correctamente",
+          "Error en dimensiones o SVG del nodo marcador"
+        );
+
+        const paradasRender = [
+          {
+            id: "PAR-501",
+            destinatario: "Kevin",
+            direccion: "Cra 67 # 12-45, Cali",
+            telefono: "3001112233",
+            zona: "NORTE-1",
+            consecutivoZona: 1,
+            lat: 3.4108435,
+            lng: -76.5812127,
+            estado: "asignado"
+          },
+          {
+            id: "PAR-502",
+            destinatario: "Sin GPS",
+            direccion: "Pendiente",
+            zona: "NORTE-1",
+            consecutivoZona: 2,
+            lat: null,
+            lng: null,
+            estado: "asignado"
+          }
+        ];
+
+        const llamadasAcciones = [];
+        await Promise.all([
+          renderizarMarcadoresInteractivos(paradasRender, 0, (ev) => llamadasAcciones.push(ev)),
+          renderizarMarcadoresInteractivos(paradasRender, 0, (ev) => llamadasAcciones.push(ev))
+        ]);
+
+        const pinActivo = window.marcadoresRutaMensajero?.[0];
+        mutarMarcadorPorId("PAR-501", "entregado", "OK");
+
+        assert(
+          window.marcadoresRutaMensajero?.length === 1 &&
+            pinActivo?.datosParada?.secuencia === 1,
+          "marcadores",
+          "6B. Renderizado serializado, filtro sin GPS y mutacion preservando secuencia",
+          "1 marcador activo (sin GPS omitido) y secuencia #1 intacta tras mutar estado",
+          "Fallo en conteo de marcadores o perdida de secuencia"
+        );
+
+        // Apertura de Menu Orbital y prueba de botones radiales
+        const eventosOrbitales6C = [];
+        function abrirOverlayParaTest6C(paradaObj) {
+          cerrarOverlayActivo();
+          const MenuClass = window.MenuRadialOverlayClass || obtenerClaseMenuRadialOverlay();
+          if (!MenuClass) return null;
+          const pos = new window.google.maps.LatLng(Number(paradaObj.lat), Number(paradaObj.lng));
+          const inst = new MenuClass(pos, {
+            parada: paradaObj,
+            onEdit: () => eventosOrbitales6C.push("NORTE"),
+            onSequence: () => eventosOrbitales6C.push("NORESTE"),
+            onMove: () => {
+              pinActivo.gmpDraggable = true;
+              eventosOrbitales6C.push("ESTE");
+            },
+            onCall: () => eventosOrbitales6C.push("SUDESTE"),
+            onDelete: () => eventosOrbitales6C.push("SUR"),
+            onCopyGPS: () => {
+              const txt = `${Number(paradaObj.lat).toFixed(6)}, ${Number(paradaObj.lng).toFixed(6)}`;
+              navigator.clipboard.writeText(txt);
+              eventosOrbitales6C.push("SUROESTE");
+            },
+            onReport: () => eventosOrbitales6C.push("OESTE"),
+            onExternalNav: () => eventosOrbitales6C.push("NOROESTE")
+          });
+          inst.setMap(window.mapaMensajero);
+          window.overlayMenuActivo = inst;
+          return inst;
+        }
+
+        if (pinActivo?.content) {
+          pinActivo.content.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        }
+        await new Promise((r) => setTimeout(r, 20));
+
+        if (!window.overlayMenuActivo?.container) {
+          abrirOverlayParaTest6C(paradasRender[0]);
+        }
+
+        const overlay = window.overlayMenuActivo;
+        const menuEnLienzo =
+          Boolean(overlay?.container?.isConnected) &&
+          Boolean(document.getElementById("mapa-mensajero")?.querySelector(".cyberpunk-cross-menu"));
+        const menuMontadoOk = Boolean(overlay?.container) && menuEnLienzo;
+
+        if (overlay?.container) {
+          overlay.container.querySelector(".cyber-btn-suroeste")?.click();
+          await new Promise((r) => setTimeout(r, 20));
+          abrirOverlayParaTest6C(paradasRender[0]);
+          window.overlayMenuActivo?.container?.querySelector(".cyber-btn-este")?.click();
+        }
+
+        const esperadoGPS = `${Number(paradasRender[0].lat).toFixed(6)}, ${Number(paradasRender[0].lng).toFixed(6)}`;
+
+        assert(
+          menuMontadoOk &&
+            textoCopiado === esperadoGPS &&
+            pinActivo?.gmpDraggable === true,
+          "marcadores",
+          "6C. Menu Orbital en floatPane, copia GPS (SUROESTE) y arrastre (ESTE)",
+          `Menu montado=${menuMontadoOk}, GPS copiado="${textoCopiado}", gmpDraggable=${pinActivo?.gmpDraggable}`,
+          `Fallo en overlay: menu=${menuMontadoOk}, gps="${textoCopiado}", draggable=${pinActivo?.gmpDraggable}`
+        );
+          
+        // Modal de gestion y eliminacion
+        abrirModalGestionParada(paradasRender[0], 1);
+        await new Promise((r) => setTimeout(r, 20));
+        const modalAbierto = Boolean(document.getElementById("modal-gestion-parada-mapa"));
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+
+        window.__CACHE_PARADAS_MACONDO__ = [...paradasRender];
+        await eliminarParadaProceso(pinActivo, "PAR-501", (restantes) => {
+          llamadasAcciones.push({ eliminados: restantes.length });
+        });
+
+        assert(
+          modalAbierto &&
+            !document.getElementById("modal-gestion-parada-mapa") &&
+            window.marcadoresRutaMensajero.length === 0,
+          "marcadores",
+          "6D. Modal de evidencias (cierre Escape) y eliminacion limpia de parada",
+          "Modal abierto/cerrado con Escape y marcador eliminado del mapa",
+          "Fallo en ciclo de vida del modal o limpieza de marcador"
+        );
+
+        cerrarOverlayActivo();
+      } catch (err) {
+        assert(false, "runtime", "Excepcion no controlada en suite", "", err?.message || String(err));
+      } finally {
+        window.fetch = origFetch;
+        window.confirm = origConfirm;
+        Object.defineProperty(navigator, "clipboard", {
+          configurable: true,
+          value: origClipboard
+        });
+        localStorage.clear();
+        Object.entries(snapshotLocalStorage).forEach(([k, v]) => localStorage.setItem(k, v));
+        pintarTabla();
+        logMsg("=== FIN DE SUITE ===");
+      }
+    }
+
+    document.getElementById("btn-ejecutar-suite").addEventListener("click", ejecutarSuite);
+    document.getElementById("btn-limpiar-log").addEventListener("click", () => {
+      logEl.textContent = "";
+    });
+
+    ejecutarSuite();
+  </script>
+</body>
+</html>

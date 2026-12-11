@@ -29,6 +29,15 @@ let promesaRenderMarcadores = null;
 let renderAbortController = null;
 let geocoderInstanciaCache = null;
 
+function escaparHTML(valor) {
+    return String(valor ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 function notificarMarcadorUI(msg, tipo = "info") {
     if (typeof window.mostrarAvisoProceso === "function") {
         window.mostrarAvisoProceso(msg, tipo);
@@ -193,6 +202,12 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
             const idParada = String(pedido.id || pedido.ssc || `#PNT-${idx + 1}`).trim();
             const nombre = pedido.destinatario || pedido.cliente || "Cliente";
 
+            const zonaSegura = escaparHTML(zona);
+            const nombreSeguro = escaparHTML(nombre);
+            const dirSegura = escaparHTML(pedido.direccion || pedido.dir || "N/A");
+            const telSeguro = escaparHTML(pedido.telefono || pedido.tel || "N/A");
+            const estadoSeguro = escaparHTML(estado);
+
             bounds.extend(latLngPos);
 
             const marker = crearMarcadorEnPosicion({
@@ -212,10 +227,10 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
 
             const templateInfo = `
                 <div style="background: #0d1117; color: #fff; padding: 10px; border: 1px solid #00e5ff; font-family: 'Fira Code', monospace; font-size: 0.78rem; border-radius: 6px; pointer-events: none;">
-                    <div style="color: #00e5ff; font-weight: bold; border-bottom: 1px solid #2d3748; padding-bottom: 2px;">[<span style="color:#ff3366">${zona}</span> - STOP #${sec}] ${nombre}</div>
-                    <div><span style="color: #8af7b3;">📍 DIR:</span> ${pedido.direccion || pedido.dir || "N/A"}</div>
-                    <div><span style="color: #8af7b3;">📞 TEL:</span> ${pedido.telefono || pedido.tel || "N/A"}</div>
-                    <div><span style="color: #ffb300;">⚡ ESTADO:</span> <strong style="text-transform: uppercase;">${estado}</strong></div>
+                    <div style="color: #00e5ff; font-weight: bold; border-bottom: 1px solid #2d3748; padding-bottom: 2px;">[<span style="color:#ff3366">${zonaSegura}</span> - STOP #${sec}] ${nombreSeguro}</div>
+                    <div><span style="color: #8af7b3;">📍 DIR:</span> ${dirSegura}</div>
+                    <div><span style="color: #8af7b3;">📞 TEL:</span> ${telSeguro}</div>
+                    <div><span style="color: #ffb300;">⚡ ESTADO:</span> <strong style="text-transform: uppercase;">${estadoSeguro}</strong></div>
                 </div>`;
 
             const clickHandler = (e) => {
@@ -224,7 +239,9 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
                 if (e?.stopPropagation) e.stopPropagation();
                 if (window.infoWindowMensajero) window.infoWindowMensajero.close();
 
-                localStorage.setItem(KEY_ULTIMA_PARADA, idParada);
+                try {
+                    localStorage.setItem(KEY_ULTIMA_PARADA, idParada);
+                } catch (_) {}
                 cerrarOverlayActivo();
 
                 const MenuClass = obtenerClaseMenuRadialOverlay();
@@ -234,7 +251,13 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
 
                     window.overlayMenuActivo = new MenuClass(posRaw, {
                         onEdit: () => window.cargarEdicionDesdePin(pedido),
-                        onSequence: () => window.moverParadaManual?.(idParada, -1, zona),
+                        onSequence: () => {
+                            if (typeof window.reordenarParadaManual === "function") {
+                                window.reordenarParadaManual(idParada, -1, zona);
+                            } else if (typeof window.moverParadaManual === "function") {
+                                window.moverParadaManual(idParada, -1, zona);
+                            }
+                        },
                         onMove: () =>
                             activarArrastreMarcador(marker, pedido, obtenerGeocoderLazy(), ejecutarPostActualizacion),
                         onCall: () => window.iniciarLlamadaAndroid(pedido.telefono || pedido.tel),
@@ -314,15 +337,30 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
 
 window.cargarEdicionDesdePin = function (paradaOrId) {
     const targetId =
-        typeof paradaOrId === "object"
+        typeof paradaOrId === "object" && paradaOrId !== null
             ? String(paradaOrId.id || paradaOrId.ssc || "").trim()
-            : String(paradaOrId).trim();
-    if (window.alternarVistaPestaña) window.alternarVistaPestaña("pestana-ruta-activa");
-    else if (window.navegarA) window.navegarA("vistas/ruta/ruta-activa.html");
+            : String(paradaOrId || "").trim();
+    const zonaTarget =
+        typeof paradaOrId === "object" && paradaOrId !== null
+            ? estandarizarZonaCanonica(obtenerZonaParadaCanonica(paradaOrId))
+            : null;
+
+    if (typeof window["alternarVistaPestaña"] === "function") {
+        window["alternarVistaPestaña"]("pestana-ruta-activa");
+    } else if (typeof window.navegarA === "function") {
+        window.navegarA("vistas/ruta/ruta-activa.html");
+    }
+
     setTimeout(() => {
-        if (window.mostrarModalGestionParadaUI) window.mostrarModalGestionParadaUI(paradaOrId);
-        else if (window.abrirModalEditarParada) window.abrirModalEditarParada(paradaOrId);
-        else if (window.prepararEdicionParadaUI) window.prepararEdicionParadaUI(targetId);
+        if (typeof window.editarParadaManual === "function" && targetId) {
+            window.editarParadaManual(targetId, zonaTarget);
+        } else if (typeof window.mostrarModalGestionParadaUI === "function") {
+            window.mostrarModalGestionParadaUI(paradaOrId);
+        } else if (typeof window.abrirModalEditarParada === "function") {
+            window.abrirModalEditarParada(paradaOrId);
+        } else if (typeof window.prepararEdicionParadaUI === "function") {
+            window.prepararEdicionParadaUI(targetId);
+        }
     }, 150);
 };
 

@@ -13,6 +13,8 @@ import { procesarPayloadOStorage, buscarIndiceActivo, obtenerIdUnicoParada, reca
 import { renderizarConsolaOperaciones } from "../mensajero-ui.js";
 import { indexedStore } from "../db/indexed-store.js";
 
+const FIREBASE_RTDB_URL = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
+
 let listaPedidosGlobal = [];
 let indicePedidoActivo = 0;
 let llamadasRealizadas = 0;
@@ -22,11 +24,41 @@ function esEntornoEstatico() {
     return window.location.hostname.includes("github.io") || window.location.protocol === "file:";
 }
 
+function sanitizarClaveFirebase(id) {
+    return String(id || "").trim().replace(/[.#$\[\]\/]/g, "_");
+}
+
 async function registrarOperacionPendienteDefensivo(accion, payload) {
     try {
         await indexedStore.encolarSincronizacion({ tipo: accion, payload });
     } catch (err) {
         console.warn("⚠️ [OFFLINE_QUEUE]: Fallo al encolar operación offline:", err);
+    }
+}
+
+/**
+ * Propaga el progreso operativo de la parada hacia Firebase RTDB (transito_pedidos)
+ * para que pwa-cliente visualice en tiempo real el avance del mensajero.
+ */
+async function sincronizarEstadoContratoEnFirebase(paradaObj, nuevoEstado, extra = {}) {
+    if (!paradaObj?.contratoId || !navigator.onLine) return;
+
+    const claveContrato = sanitizarClaveFirebase(paradaObj.contratoId);
+    const patchPayload = {
+        estadoOperativo: nuevoEstado,
+        faseActual: paradaObj.tipoParada || "ENTREGA",
+        ultimaActualizacion: new Date().toISOString(),
+        ...extra
+    };
+
+    try {
+        await fetch(`${FIREBASE_RTDB_URL}/transito_pedidos/${encodeURIComponent(claveContrato)}.json`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patchPayload)
+        });
+    } catch (err) {
+        console.warn(`⚠️ [RTDB_CONTRACT_SYNC]: No se pudo notificar a Firebase para ${claveContrato}:`, err);
     }
 }
 
@@ -73,6 +105,10 @@ export function refrescarUI() {
     if (typeof window.actualizarPuntosEnMapa === "function") {
         window.actualizarPuntosEnMapa(listaPedidosGlobal, indicePedidoActivo);
     }
+
+    if (typeof window.actualizarTarjetaCoordenadasUI === "function") {
+        window.actualizarTarjetaCoordenadasUI(listaPedidosGlobal);
+    }
 }
 
 export async function determinarSiguientePedidoActivo() {
@@ -98,22 +134,30 @@ export async function ejecutarPasoAceptarPedido(idPedido) {
     window.mostrarAvisoProceso?.({
         id: toastId,
         titulo: "Aceptando Pedido",
-        mensaje: "Actualizando estado en base local...",
+        mensaje: "Actualizando estado en base local y red...",
         estado: "procesando",
         progreso: 50
     });
 
     try {
         const cleanTargetId = obtenerIdUnicoParada(idPedido);
-        const listaActualizada = listaPedidosGlobal.map((p) =>
-            p && obtenerIdUnicoParada(p) === cleanTargetId
-                ? { ...p, estado: "EN_CAMINO", status: "en-camino", updated_at: new Date().toISOString() }
-                : p
-        );
+        let paradaAfectada = null;
+
+        const listaActualizada = listaPedidosGlobal.map((p) => {
+            if (p && obtenerIdUnicoParada(p) === cleanTargetId) {
+                paradaAfectada = { ...p, estado: "EN_CAMINO", status: "en-camino", updated_at: new Date().toISOString() };
+                return paradaAfectada;
+            }
+            return p;
+        });
 
         await sincronizarAtomicamenteRAM(listaActualizada);
         await determinarSiguientePedidoActivo();
         refrescarUI();
+
+        if (paradaAfectada) {
+            await sincronizarEstadoContratoEnFirebase(paradaAfectada, "EN_CAMINO");
+        }
 
         if (esEntornoEstatico()) {
             await registrarOperacionPendienteDefensivo("aceptar_pedido", { id: idPedido, estado: "EN_CAMINO" });
@@ -141,14 +185,22 @@ export async function ejecutarPasoNotificarLlegada(idPedido) {
     try {
         llamadasRealizadas = 0;
         const cleanTargetId = obtenerIdUnicoParada(idPedido);
-        const listaActualizada = listaPedidosGlobal.map((p) =>
-            p && obtenerIdUnicoParada(p) === cleanTargetId
-                ? { ...p, estado: "LLEGADO", status: "llegado", updated_at: new Date().toISOString() }
-                : p
-        );
+        let paradaAfectada = null;
+
+        const listaActualizada = listaPedidosGlobal.map((p) => {
+            if (p && obtenerIdUnicoParada(p) === cleanTargetId) {
+                paradaAfectada = { ...p, estado: "LLEGADO", status: "llegado", updated_at: new Date().toISOString() };
+                return paradaAfectada;
+            }
+            return p;
+        });
 
         await sincronizarAtomicamenteRAM(listaActualizada);
         refrescarUI();
+
+        if (paradaAfectada) {
+            await sincronizarEstadoContratoEnFirebase(paradaAfectada, "LLEGADO");
+        }
 
         if (esEntornoEstatico()) {
             await registrarOperacionPendienteDefensivo("notificar_llegada", { id: idPedido, estado: "LLEGADO" });
@@ -164,6 +216,28 @@ export async function ejecutarPasoNotificarLlegada(idPedido) {
 }
 
 export async function ejecutarPasoFinalizarPedido(idPedido) {
+    const cleanTargetId = obtenerIdUnicoParada(idPedido);
+    const paradaObjetivo = listaPedidosGlobal.find((p) => p && obtenerIdUnicoParada(p) === cleanTargetId);
+
+    // Validación de Llave Token Macondo (MCD-XXXXX-SIG) en la entrega final de pedidos pwa-cliente
+    const esEntregaFinalCliente =
+        paradaObjetivo?.contratoId &&
+        (!paradaObjetivo.tipoParada || String(paradaObjetivo.tipoParada).toUpperCase() === "ENTREGA");
+
+    if (esEntregaFinalCliente && paradaObjetivo.tokenCierre) {
+        const tokenIngresado = prompt(
+            `>>> PROTOCOLO DE CIERRE MACONDO (${paradaObjetivo.contratoId}):\n\n` +
+            `Solicite al destinatario (${paradaObjetivo.destinatario}) su LLAVE TOKEN de entrega (Ej: MCD-XXXXX-SIG):`
+        );
+
+        if (tokenIngresado === null) return;
+
+        if (tokenIngresado.trim().toUpperCase() !== String(paradaObjetivo.tokenCierre).trim().toUpperCase()) {
+            alert(`❌ LLAVE TOKEN INVÁLIDA.\n\nEl código ingresado no coincide con el sello del contrato ${paradaObjetivo.contratoId}.`);
+            return;
+        }
+    }
+
     const toastId = `fin-${idPedido}`;
     window.mostrarAvisoProceso?.({
         id: toastId,
@@ -175,27 +249,40 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
 
     try {
         const coords = await capturarCoordenadasGPS().catch(() => null);
-        window.actualizarProgresoProceso?.(toastId, 70, "Guardando evidencia y avanzando...");
+        window.actualizarProgresoProceso?.(toastId, 70, "Guardando evidencia y sincronizando...");
 
-        const cleanTargetId = obtenerIdUnicoParada(idPedido);
-        const listaActualizada = listaPedidosGlobal.map((p) =>
-            p && obtenerIdUnicoParada(p) === cleanTargetId
-                ? {
-                      ...p,
-                      estado: "FINALIZADO",
-                      status: "entregado",
-                      coordenadasEntrega: coords,
-                      updated_at: new Date().toISOString()
-                  }
-                : p
-        );
+        let paradaCerrada = null;
+        const listaActualizada = listaPedidosGlobal.map((p) => {
+            if (p && obtenerIdUnicoParada(p) === cleanTargetId) {
+                paradaCerrada = {
+                    ...p,
+                    estado: "FINALIZADO",
+                    status: "entregado",
+                    coordenadasEntrega: coords,
+                    updated_at: new Date().toISOString()
+                };
+                return paradaCerrada;
+            }
+            return p;
+        });
 
         await sincronizarAtomicamenteRAM(listaActualizada);
+
+        // Si se completó la parada ENTREGA de un contrato pwa-cliente, archivar contrato en finalizados_pedidos
+        if (paradaCerrada?.contratoId) {
+            if (esEntregaFinalCliente && typeof window.completarRedencionContrato === "function") {
+                await window.completarRedencionContrato(paradaCerrada.contratoId, true);
+            } else {
+                await sincronizarEstadoContratoEnFirebase(paradaCerrada, "RECOGIDO_EN_RUTA", { gpsRecogida: coords });
+            }
+        }
+
         await avanzarAlSiguientePedido();
 
         if (esEntornoEstatico()) {
             await registrarOperacionPendienteDefensivo("finalizar_pedido", {
                 id: idPedido,
+                contratoId: paradaCerrada?.contratoId || null,
                 coords,
                 estado: "FINALIZADO"
             });

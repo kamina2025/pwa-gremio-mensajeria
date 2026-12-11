@@ -36,6 +36,7 @@ if (typeof window !== "undefined") {
     window.pendientesParaRenderizar = window.pendientesParaRenderizar || null;
 }
 
+const contenedoresObservadosResize = new WeakSet();
 let observadorResizeContenedor = null;
 let temporizadorReintentoVisibilidad = null;
 
@@ -62,19 +63,24 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
         return null;
     }
 
-    if (window.ResizeObserver && !observadorResizeContenedor) {
-        observadorResizeContenedor = new ResizeObserver((entries) => {
-            for (const entry of entries) {
-                if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
-                    if (!window.mapaMensajero && !window.mapaInstancia) {
-                        inicializarMapaMensajero(idContenedor);
-                    } else {
-                        refrescarLienzoMapa();
+    if (window.ResizeObserver) {
+        if (!observadorResizeContenedor) {
+            observadorResizeContenedor = new ResizeObserver((entries) => {
+                for (const entry of entries) {
+                    if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
+                        if (!window.mapaMensajero && !window.mapaInstancia) {
+                            inicializarMapaMensajero(entry.target.id || idContenedor);
+                        } else {
+                            refrescarLienzoMapa();
+                        }
                     }
                 }
-            }
-        });
-        observadorResizeContenedor.observe(contenedorMapa);
+            });
+        }
+        if (!contenedoresObservadosResize.has(contenedorMapa)) {
+            observadorResizeContenedor.observe(contenedorMapa);
+            contenedoresObservadosResize.add(contenedorMapa);
+        }
     }
 
     const rect = contenedorMapa.getBoundingClientRect();

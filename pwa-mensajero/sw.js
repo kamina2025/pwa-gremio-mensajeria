@@ -1,10 +1,10 @@
 /**
  * PROTOCOLO MACONDO - SERVICE WORKER LOCAL-FIRST
  * Ubicación: pwa-mensajero/sw.js
- * Arquitectura: Precache Core + Caché Dinámica de Módulos ES6 + Fallback Deep-Link
+ * Arquitectura: Precache Core Completo + Caché Dinámica ES6 + Bypass RTDB/OSRM
  */
 
-const CACHE_NAME = "pwa-mensajero-v2.4.0";
+const CACHE_NAME = "pwa-mensajero-v2.6.0";
 
 const CORE_ASSETS = [
     "./",
@@ -13,15 +13,37 @@ const CORE_ASSETS = [
     "./icon-512.png",
     "./app.js",
     "./script2.js",
+
+    // Subsistemas Core ES6
+    "./modulos/firebase-pool-config.js",
+    "./modulos/mensajero-persistencia.js",
+    "./modulos/libro-contable.js",
+    "./modulos/mensajero-ui.js",
+    "./modulos/mensajero-rutas.js",
+    "./modulos/db/indexed-store.js",
+    "./modulos/rutas/puente-contrato-mapa.js",
+    "./modulos/ui/avisos/visor-animaciones.js",
+    "./modulos/ui/avisos/avisos-controller.js",
+
+    // Orquestador y Capas CSS
     "./style/style2.css",
     "./style/layout.css",
     "./style/sidebar.css",
+    "./style/barra-inferior.css",
     "./style/formularios.css",
     "./style/botones-contenedor.css",
-    "./style/barra-inferior.css",
+    "./style/ruta-activa.css",
+    "./style/mapa-activa.css",
+    "./style/mapa-marcadores.css",
+    "./style/planillas.css",
+    "./style/monedero-overlays.css",
+
+    // Componentes Persistentes
     "./componentes/sidebar.html",
     "./componentes/barra-inferior/inicio-barra-infe.html",
     "./componentes/barra-inferior/mapa-barra-infe.html",
+
+    // Vistas Dinámicas
     "./vistas/modalidad/selector-modalidad.html",
     "./vistas/pedidos/pedido-actual.html",
     "./vistas/pedidos/pedidos-en-pool.html",
@@ -34,6 +56,20 @@ const CORE_ASSETS = [
     "./vistas/perfil/conductor.html",
     "./vistas/notificaciones/planillas.html",
     "./vistas/notificaciones/reportes.html"
+];
+
+const HOSTS_NETWORK_ONLY = [
+    "firebaseio.com",
+    "firebasedatabase.app",
+    "googleapis.com",
+    "gstatic.com",
+    "project-osrm.org",
+    "openstreetmap.org"
+];
+
+const CDNS_CACHEABLES = [
+    "cdnjs.cloudflare.com",
+    "cdn.jsdelivr.net"
 ];
 
 self.addEventListener("install", (event) => {
@@ -78,20 +114,28 @@ self.addEventListener("activate", (event) => {
     );
 });
 
+self.addEventListener("message", (event) => {
+    if (event.data && event.data.type === "SKIP_WAITING") {
+        self.skipWaiting();
+    }
+});
+
 self.addEventListener("fetch", (event) => {
     if (event.request.method !== "GET") return;
 
     const url = new URL(event.request.url);
+    if (!url.protocol.startsWith("http")) return;
 
-    // 1. Bypass para Google Maps APIs y Backend PHP dinámico
-    if (
-        url.hostname.includes("googleapis.com") ||
-        url.hostname.includes("gstatic.com") ||
+    // 1. Bypass estricto (Network-Only) para Firebase RTDB, Mapas, OSRM y Backend PHP
+    const esHostDinamico = HOSTS_NETWORK_ONLY.some((host) => url.hostname.includes(host));
+    const esEndpointBackend =
         url.pathname.endsWith(".php") ||
-        url.pathname.endsWith("_pedidos.json")
-    ) {
+        url.pathname.endsWith("_pedidos.json") ||
+        url.pathname.endsWith("cedulas_registro.json");
+
+    if (esHostDinamico || esEndpointBackend) {
         event.respondWith(
-            fetch(event.request).catch(() => {
+            fetch(event.request, { cache: "no-store" }).catch(() => {
                 return new Response(
                     JSON.stringify({ error: "offline", status: "ERR_INTERNET_DISCONNECTED" }),
                     { status: 503, headers: { "Content-Type": "application/json" } }
@@ -114,18 +158,27 @@ self.addEventListener("fetch", (event) => {
                 })
                 .catch(async () => {
                     const cachedShell = await caches.match("./index2.html");
-                    return cachedShell || new Response("Offline", { status: 503 });
+                    return (
+                        cachedShell ||
+                        new Response("Macondo Runner: Sin conexión y sin copia local.", {
+                            status: 503,
+                            headers: { "Content-Type": "text/plain; charset=utf-8" }
+                        })
+                    );
                 })
         );
         return;
     }
 
-    // 3. Stale-While-Revalidate con caché dinámica para módulos ES6, CSS, HTML y CDNs
+    // 3. Stale-While-Revalidate para módulos ES6, CSS, vistas HTML y CDNs permitidos
+    const esOrigenLocal = url.origin === self.location.origin;
+    const esCdnPermitido = CDNS_CACHEABLES.some((cdn) => url.hostname.includes(cdn));
+
     event.respondWith(
-        caches.match(event.request).then((cachedResponse) => {
+        caches.match(event.request, { ignoreSearch: esOrigenLocal }).then((cachedResponse) => {
             const fetchPromise = fetch(event.request)
                 .then((networkResponse) => {
-                    if (networkResponse && networkResponse.ok) {
+                    if (networkResponse && networkResponse.ok && (esOrigenLocal || esCdnPermitido)) {
                         const responseToCache = networkResponse.clone();
                         caches.open(CACHE_NAME).then((cache) => {
                             cache.put(event.request, responseToCache);

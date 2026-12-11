@@ -20,11 +20,16 @@ const KEY_ULTIMA_PARADA = "macondo_ultima_parada_id";
  */
 function sanitizarIdLienzo(rawId) {
     if (!rawId || rawId === "N/A" || rawId === "undefined" || rawId === "null") return "";
-    return String(rawId).replace(/^#/, "").replace(/^PNT-?/i, "").trim();
+    return String(rawId)
+        .replace(/^#/, "")
+        .replace(/^PNT-?/i, "")
+        .trim();
 }
 
 function obtenerMapaActivo() {
-    return window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia || window.mapaVisorInstancia || null;
+    return (
+        window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia || window.mapaVisorInstancia || null
+    );
 }
 
 /**
@@ -59,7 +64,14 @@ export function refrescarLienzoMapa() {
  */
 export function enfocarZonaEnMapa(paradasZona) {
     const mapa = obtenerMapaActivo();
-    if (!mapa || typeof google === "undefined" || !google.maps || !Array.isArray(paradasZona) || paradasZona.length === 0) return;
+    if (
+        !mapa ||
+        typeof google === "undefined" ||
+        !google.maps ||
+        !Array.isArray(paradasZona) ||
+        paradasZona.length === 0
+    )
+        return;
 
     const bounds = new google.maps.LatLngBounds();
     let puntosValidos = 0;
@@ -86,9 +98,7 @@ export function enfocarZonaEnMapa(paradasZona) {
 }
 
 async function geocodificarParadaEnVivo(direccionTexto) {
-    const query = direccionTexto.toLowerCase().includes("cali")
-        ? direccionTexto
-        : `${direccionTexto}, Cali, Colombia`;
+    const query = direccionTexto.toLowerCase().includes("cali") ? direccionTexto : `${direccionTexto}, Cali, Colombia`;
 
     // 1. Intentar primero con caché local / Nominatim ($0 USD)
     const coordsOSM = await geocodificarDireccionGratis(query);
@@ -127,11 +137,18 @@ export async function enfocarParadaEnMapa(paradaOrId) {
     let parada = null;
     let zonaEsperada = null;
 
-    const paradas = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || window.pedidosGlobales || [];
+    const paradas =
+        window.__CACHE_PARADAS_MACONDO__ ||
+        window.paradasMemoriaLocal ||
+        window.paradasRutaActiva ||
+        window.pedidosGlobales ||
+        [];
 
     if (typeof paradaOrId === "object" && paradaOrId !== null) {
         if (paradaOrId.idParada || paradaOrId.claveUnica || paradaOrId.id || paradaOrId.ssc || paradaOrId.scc) {
-            const idTarget = sanitizarIdLienzo(paradaOrId.idParada || paradaOrId.id || paradaOrId.ssc || paradaOrId.scc);
+            const idTarget = sanitizarIdLienzo(
+                paradaOrId.idParada || paradaOrId.id || paradaOrId.ssc || paradaOrId.scc
+            );
             zonaEsperada = paradaOrId.zona ? estandarizarZonaCanonica(paradaOrId.zona) : null;
             const consecTarget = parseInt(paradaOrId.consecutivoZona || paradaOrId.secuenciaZona || 0, 10);
 
@@ -143,7 +160,8 @@ export async function enfocarParadaEnMapa(paradaOrId) {
                 const pZona = estandarizarZonaCanonica(obtenerZonaParadaCanonica(p));
 
                 const matchId = idTarget && (pId === idTarget || pSsc === idTarget || pScc === idTarget);
-                const matchConsec = consecTarget > 0 && pConsec === consecTarget && (!zonaEsperada || pZona === zonaEsperada);
+                const matchConsec =
+                    consecTarget > 0 && pConsec === consecTarget && (!zonaEsperada || pZona === zonaEsperada);
 
                 if (zonaEsperada && matchId) {
                     return pZona === zonaEsperada || pZona === "GENERAL";
@@ -198,7 +216,9 @@ export async function enfocarParadaEnMapa(paradaOrId) {
 
     const direccionTexto = parada?.direccion || parada?.dir;
     if (direccionTexto) {
-        console.warn(`⚠️ [MAPA_LIENZO]: Parada sin coordenadas directas. Geocodificando dirección en vivo: "${direccionTexto}"`);
+        console.warn(
+            `⚠️ [MAPA_LIENZO]: Parada sin coordenadas directas. Geocodificando dirección en vivo: "${direccionTexto}"`
+        );
         const coordsResueltas = await geocodificarParadaEnVivo(direccionTexto);
 
         if (coordsResueltas) {
@@ -207,9 +227,12 @@ export async function enfocarParadaEnMapa(paradaOrId) {
             parada.latitud = coordsResueltas.lat;
             parada.longitud = coordsResueltas.lng;
 
-            const coleccionActual = window.paradasRutaActiva || window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
+            const coleccionActual =
+                window.paradasRutaActiva || window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
             if (Array.isArray(coleccionActual) && coleccionActual.length > 0) {
-                const idx = coleccionActual.findIndex((item) => sanitizarIdLienzo(item.id || item.ssc) === idTargetLocal);
+                const idx = coleccionActual.findIndex(
+                    (item) => sanitizarIdLienzo(item.id || item.ssc) === idTargetLocal
+                );
                 if (idx !== -1) {
                     coleccionActual[idx] = { ...coleccionActual[idx], ...parada };
                 }
@@ -220,6 +243,10 @@ export async function enfocarParadaEnMapa(paradaOrId) {
                     window.paradasMemoriaLocal = [...coleccionActual];
                     window.paradasRutaActiva = [...coleccionActual];
                     window.pedidosGlobales = [...coleccionActual];
+
+                    if (typeof window.actualizarPuntosEnMapa === "function") {
+                        await window.actualizarPuntosEnMapa(coleccionActual, 0, { yaHidratadas: true });
+                    }
                 } catch (err) {
                     console.warn("⚠️ [MAPA_LIENZO]: No se pudo auto-guardar la coordenada en IndexedDB:", err);
                 }
@@ -243,16 +270,27 @@ export async function enfocarParadaEnMapa(paradaOrId) {
 
 function extraerMetadataMarcador(m) {
     const dp = m?.datosParada || {};
-    const idRaw = dp.idParada || dp.sscParada || m.datasetId || m.id || (typeof m.get === "function" ? m.get("idParada") || m.get("sscParada") : "");
+    const idRaw =
+        dp.idParada ||
+        dp.sscParada ||
+        m.datasetId ||
+        m.id ||
+        (typeof m.get === "function" ? m.get("idParada") || m.get("sscParada") : "");
     const zonaRaw = dp.zona || m.zona || (typeof m.get === "function" ? m.get("zona") : "");
-    const consecRaw = dp.consecutivoZona || dp.secuencia || m.consecutivoZona || (typeof m.get === "function" ? m.get("consecutivoZona") || m.get("secuencia") : "");
+    const consecRaw =
+        dp.consecutivoZona ||
+        dp.secuencia ||
+        m.consecutivoZona ||
+        (typeof m.get === "function" ? m.get("consecutivoZona") || m.get("secuencia") : "");
     const grupoRaw = dp.grupoId || m.grupoId || (typeof m.get === "function" ? m.get("grupoId") : "") || zonaRaw;
 
     return {
         id: sanitizarIdLienzo(idRaw),
         zona: zonaRaw ? estandarizarZonaCanonica(zonaRaw) : "",
         consecutivo: consecRaw ? String(consecRaw) : "",
-        grupo: String(grupoRaw || "").trim().toLowerCase()
+        grupo: String(grupoRaw || "")
+            .trim()
+            .toLowerCase()
     };
 }
 
@@ -283,9 +321,10 @@ export function centrarMapaEnParadaPorClave(payload) {
         });
 
         if (marcadorEncontrado && mapa) {
-            const pos = typeof marcadorEncontrado.getPosition === "function"
-                ? marcadorEncontrado.getPosition()
-                : marcadorEncontrado.position;
+            const pos =
+                typeof marcadorEncontrado.getPosition === "function"
+                    ? marcadorEncontrado.getPosition()
+                    : marcadorEncontrado.position;
 
             if (pos) {
                 mapa.panTo(pos);
@@ -322,7 +361,9 @@ export function enfocarYResaltarGrupoSCC(parada) {
     enfocarParadaEnMapa(parada);
 
     const zonaCanonica = estandarizarZonaCanonica(obtenerZonaParadaCanonica(parada));
-    const grupoBuscado = String(parada.grupoId || parada.grupo || parada.cluster || zonaCanonica).trim().toLowerCase();
+    const grupoBuscado = String(parada.grupoId || parada.grupo || parada.cluster || zonaCanonica)
+        .trim()
+        .toLowerCase();
 
     let contadorResaltados = 0;
     const coleccionMarcadores = window.marcadoresRutaMensajero || window.__MAPA_MARCADORES_LISTA__ || [];
@@ -331,7 +372,9 @@ export function enfocarYResaltarGrupoSCC(parada) {
         coleccionMarcadores.forEach((marker) => {
             if (!marker) return;
             const meta = extraerMetadataMarcador(marker);
-            const coincide = (meta.grupo && meta.grupo === grupoBuscado) || (meta.zona && estandarizarZonaCanonica(meta.zona) === zonaCanonica);
+            const coincide =
+                (meta.grupo && meta.grupo === grupoBuscado) ||
+                (meta.zona && estandarizarZonaCanonica(meta.zona) === zonaCanonica);
 
             if (coincide) {
                 if (marker.esAvanzado) {
@@ -374,7 +417,8 @@ function escaparHtml(str) {
  * @param {Object} parada - Objeto de la parada a presentar
  */
 export function mostrarDetalleParadaEnLienzo(parada) {
-    const contenedorTarjeta = document.getElementById("tarjeta-detalle-parada-mapa") || document.getElementById("tarjeta-detalle-parada");
+    const contenedorTarjeta =
+        document.getElementById("tarjeta-detalle-parada-mapa") || document.getElementById("tarjeta-detalle-parada");
     if (!contenedorTarjeta || !parada) return;
 
     const zonaCanonica = estandarizarZonaCanonica(obtenerZonaParadaCanonica(parada));
@@ -397,15 +441,30 @@ export function mostrarDetalleParadaEnLienzo(parada) {
         });
 
         paradasMismaZona.sort((a, b) => {
-            const distA = calcularDistanciaHaversine(latA, lngA, parseFloat(a.lat ?? a.latitud), parseFloat(a.lng ?? a.longitud));
-            const distB = calcularDistanciaHaversine(latA, lngA, parseFloat(b.lat ?? b.latitud), parseFloat(b.lng ?? b.longitud));
+            const distA = calcularDistanciaHaversine(
+                latA,
+                lngA,
+                parseFloat(a.lat ?? a.latitud),
+                parseFloat(a.lng ?? a.longitud)
+            );
+            const distB = calcularDistanciaHaversine(
+                latA,
+                lngA,
+                parseFloat(b.lat ?? b.latitud),
+                parseFloat(b.lng ?? b.longitud)
+            );
             return distA - distB;
         });
 
         const tresCercanas = paradasMismaZona.slice(0, 3);
 
         tresCercanas.forEach((vecina) => {
-            const distKm = calcularDistanciaHaversine(latA, lngA, parseFloat(vecina.lat ?? vecina.latitud), parseFloat(vecina.lng ?? vecina.longitud));
+            const distKm = calcularDistanciaHaversine(
+                latA,
+                lngA,
+                parseFloat(vecina.lat ?? vecina.latitud),
+                parseFloat(vecina.lng ?? vecina.longitud)
+            );
             const distMetros = Math.round(distKm * 1000);
             const vecinaStopNum = parseInt(vecina.consecutivoZona || vecina.secuenciaZona || 0, 10);
             const vecinaStopLabel = vecinaStopNum > 0 ? vecinaStopNum : "?";
@@ -439,7 +498,8 @@ export function mostrarDetalleParadaEnLienzo(parada) {
     if (elemTel) elemTel.textContent = `📞 ${parada.telefono || parada.tel || "Sin Teléfono"}`;
 
     if (contenedorCercanas) {
-        contenedorCercanas.innerHTML = htmlCercanas || `<span style="color:#718096; font-size:0.75rem;">Sin paradas cercanas en esta zona</span>`;
+        contenedorCercanas.innerHTML =
+            htmlCercanas || `<span style="color:#718096; font-size:0.75rem;">Sin paradas cercanas en esta zona</span>`;
         contenedorCercanas.querySelectorAll(".item-vecina-cercana").forEach((el) => {
             el.addEventListener("click", () => {
                 centrarMapaEnParadaPorClave({

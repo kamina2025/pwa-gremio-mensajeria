@@ -6,28 +6,40 @@
         <meta
             name="viewport"
             content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+        <meta name="theme-color" content="#0c080f" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <title>Runner - Mensajero</title>
 
-        <!-- Enlace al Web App Manifest -->
+        <!-- Web App Manifest -->
         <link rel="manifest" href="./manifest.json" />
 
-        <!-- Iconos y Fuentes -->
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+        <!-- Iconos -->
+        <link
+            rel="stylesheet"
+            href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
+            crossorigin="anonymous"
+            referrerpolicy="no-referrer" />
 
-        <!-- Estilos Modulares de la PWA Cyberpunk -->
+        <!-- Orquestador Único de Estilos por Capas -->
         <link rel="stylesheet" href="./style/style2.css" />
-        <link rel="stylesheet" href="./style/layout.css" />
-        <link rel="stylesheet" href="./style/sidebar.css" />
-        <link rel="stylesheet" href="./style/formularios.css" />
-        <link rel="stylesheet" href="./style/botones-contenedor.css" />
-        <link rel="stylesheet" href="./style/barra-inferior.css" />
 
-        <!-- Librerías de Ingestión Local diferidas para no bloquear renderizado inicial -->
-        <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
-        <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js" defer></script>
-        <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+        <!-- Librerías de Ingestión Local Diferidas -->
+        <script
+            src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"
+            crossorigin="anonymous"
+            defer></script>
+        <script
+            src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"
+            crossorigin="anonymous"
+            defer></script>
+        <script
+            src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
+            crossorigin="anonymous"
+            referrerpolicy="no-referrer"
+            defer></script>
 
-        <!-- Librerías Externas para Generación de Canvas y PDF diferidas -->
+        <!-- Librerías de Generación de Canvas y PDF Diferidas -->
         <script
             src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"
             crossorigin="anonymous"
@@ -38,40 +50,42 @@
             crossorigin="anonymous"
             referrerpolicy="no-referrer"
             defer></script>
-        <!-- Puente para exposición global de la callback de Google Maps -->
-        <!-- Puente refactorizado para la callback de Google Maps -->
-        <!-- Puente refactorizado para exposición global y diferida del callback de Google Maps -->
+
+        <!-- Puente Global y Diferido para Callback del SDK de Google Maps -->
         <script>
             console.log("🚀 [INDEX2]: Inicializando puente de callback Google Maps");
+
+            window.gm_authFailure = function () {
+                console.error("❌ [MAPA_CALLBACK_BRIDGE]: Fallo de autenticación en Google Maps API Key.");
+                window.__MAPS_AUTH_FAILED__ = true;
+            };
+
             window.inicializarMapaMensajero = function () {
                 console.log("🗺️ [MAPA_CALLBACK_BRIDGE]: Google Maps SDK listo. Delegando a módulo...");
 
                 if (typeof window.inicializarMapaMensajeroModulo === "function") {
                     window.inicializarMapaMensajeroModulo();
-                } else {
-                    console.log("⏳ [MAPA_CALLBACK_BRIDGE]: Módulo ES6 en proceso de carga. Programando reintento...");
+                    return;
+                }
 
-                    const verificarYEjecutar = () => {
-                        if (typeof window.inicializarMapaMensajeroModulo === "function") {
-                            console.log(
-                                "✅ [MAPA_CALLBACK_BRIDGE]: Módulo registrado. Ejecutando inicialización diferida."
-                            );
-                            window.inicializarMapaMensajeroModulo();
-                            return true;
-                        }
-                        return false;
-                    };
-
-                    // Reintento inmediato en microtarea o en modulosCargados
-                    if (!verificarYEjecutar()) {
-                        document.addEventListener("modulosCargados", verificarYEjecutar, { once: true });
+                console.log("⏳ [MAPA_CALLBACK_BRIDGE]: Módulo ES6 en proceso de carga. Programando reintento...");
+                const verificarYEjecutar = () => {
+                    if (typeof window.inicializarMapaMensajeroModulo === "function") {
+                        console.log("✅ [MAPA_CALLBACK_BRIDGE]: Módulo registrado. Ejecutando inicialización diferida.");
+                        window.inicializarMapaMensajeroModulo();
+                        return true;
                     }
+                    return false;
+                };
+
+                if (!verificarYEjecutar()) {
+                    document.addEventListener("modulosCargados", verificarYEjecutar, { once: true });
                 }
             };
         </script>
     </head>
     <body class="cyber-theme">
-        <!-- Cabecera Principal (Header Grid Area) -->
+        <!-- Cabecera Principal -->
         <header class="header-principal">
             <button
                 id="toggle-menu-btn"
@@ -88,20 +102,20 @@
             </button>
         </header>
 
-        <!-- Contenedor Principal del Dashboard (Grid de 2 Columnas) -->
+        <!-- Contenedor Principal del Dashboard -->
         <div class="dashboard-container">
-            <!-- Componente de Barra Lateral (Sidebar Area) - Corrección de Typos -->
-            <div data-include="componentes/sidebar.html"></div>
+            <!-- Barra Lateral Inyectada Dinámicamente -->
+            <div id="contenedor-sidebar-dinamico" data-include="componentes/sidebar.html"></div>
 
-            <!-- Contenedor de Vistas y Pestañas (Main Area) -->
+            <!-- Contenedor de Vistas y Pestañas -->
             <main class="main-content main-container">
-                <!-- Añadir la pestaña de selección de modalidad dentro de <main class="main-content main-container"> -->
+                <!-- Selección de Modalidad -->
                 <div
                     id="pestana-selector-modalidad"
                     class="contenedor-pestana"
                     data-include="vistas/modalidad/selector-modalidad.html"></div>
 
-                <!-- Vista: Pedidos -->
+                <!-- Vistas: Pedidos -->
                 <div
                     id="pestana-pedido-actual"
                     class="contenedor-pestana"
@@ -115,42 +129,41 @@
                     class="contenedor-pestana"
                     data-include="vistas/pedidos/pedidos-finalizados.html"></div>
 
-                <!-- Vista: Ruta Activa -->
+                <!-- Vistas: Ruta Activa y Mapa -->
                 <div
                     id="pestana-ruta-activa"
                     class="contenedor-pestana"
                     data-include="vistas/ruta/ruta-activa.html"></div>
-
-                <div id="pestana-ruta-crear" class="contenedor-pestana" data-include="vistas/ruta/crear.html"></div>
-
+                <div
+                    id="pestana-ruta-crear"
+                    class="contenedor-pestana"
+                    data-include="vistas/ruta/crear.html"></div>
                 <div
                     id="mapa-fullscreen-container"
                     class="contenedor-pestana"
                     data-include="vistas/ruta/mapa-activa.html"></div>
 
-                <!-- Submenú de Monedero -->
+                <!-- Vistas: Monedero y Libro Contable -->
                 <div
                     id="pestana-monedero-historial"
                     class="contenedor-pestana"
                     data-include="vistas/monedero/historial.html"></div>
-
                 <div
                     id="pestana-monedero-saldo"
                     class="contenedor-pestana"
                     data-include="vistas/monedero/saldo.html"></div>
 
-                <!-- Menú de Reportes y Planillas -->
+                <!-- Vistas: Reportes y Planillas -->
                 <div
                     id="pestana-notificaciones-planillas"
                     class="contenedor-pestana"
                     data-include="vistas/notificaciones/planillas.html"></div>
-
                 <div
                     id="pestana-notificaciones-reportes"
                     class="contenedor-pestana"
                     data-include="vistas/notificaciones/reportes.html"></div>
 
-                <!-- Perfil del Conductor y Vehículo -->
+                <!-- Vista: Perfil del Conductor y Vehículo -->
                 <div
                     id="pestana-perfil-conductor"
                     class="contenedor-pestana"
@@ -158,35 +171,36 @@
             </main>
         </div>
 
-        <!-- CONTENEDOR DE BARRA INFERIOR FIJA -->
+        <!-- Barra Inferior Fija -->
         <footer
             id="contenedor-barra-inferior"
             class="barra-inferior-fija"
             aria-label="Navegación inferior táctica"></footer>
 
-        <!-- PORTALES DE UI CYBERPUNK (Toasts & Modales de Proceso) -->
+        <!-- Portales de UI Cyberpunk (Toasts & Modales) -->
         <div id="cyber-toast-container" class="cyber-toast-container" aria-live="polite" aria-atomic="true"></div>
 
         <div id="cyber-modal-overlay" class="cyber-modal-overlay hidden" role="dialog" aria-modal="true">
             <div class="cyber-modal-card" id="cyber-modal-card"></div>
         </div>
 
-        <!-- Módulos de Control JavaScript -->
+        <!-- Cargador de Vistas HTML y Registro de Service Worker -->
         <script src="./app.js"></script>
 
-        <!-- Carga como módulos ES6 para soportar la palabra reservada 'export' -->
+        <!-- Subsistemas Modulares ES6 -->
+        <script type="module" src="./modulos/rutas/puente-contrato-mapa.js"></script>
         <script type="module" src="./modulos/ui/avisos/visor-animaciones.js"></script>
         <script type="module" src="./modulos/ui/avisos/avisos-controller.js"></script>
         <script type="module" src="./modulos/mensajero-ui.js"></script>
         <script type="module" src="./modulos/mensajero-rutas.js"></script>
+        <script type="module" src="./modulos/libro-contable.js"></script>
 
-        <!-- SDK de Mapas -->
+        <!-- SDK de Google Maps -->
         <script
             src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCP6Wc3JRQIRXu6cXM8KkPasuy8asTIWUE&callback=inicializarMapaMensajero&libraries=places&loading=async"
-            async
-            defer></script>
+            async></script>
 
-        <!-- Orquestador Principal ES6 Module -->
+        <!-- Orquestador Principal ES6 -->
         <script type="module" src="./script2.js"></script>
     </body>
 </html>

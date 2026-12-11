@@ -34,23 +34,53 @@ function esEntornoEstatico() {
     return window.location.hostname.includes("github.io") || window.location.protocol === "file:";
 }
 
+async function comprimirImagenDataURL(dataUrl, maxDimension = 1024, calidad = 0.72) {
+    return await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            let { width, height } = img;
+            if (width > maxDimension || height > maxDimension) {
+                const ratio = Math.min(maxDimension / width, maxDimension / height);
+                width = Math.round(width * ratio);
+                height = Math.round(height * ratio);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return resolve(dataUrl);
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL("image/jpeg", calidad));
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+    });
+}
+
 async function leerArchivoComoDataURL(inputId) {
     const input = document.getElementById(inputId);
     const archivo = input?.files?.[0];
     if (!archivo) return null;
 
-    return await new Promise((resolve) => {
+    const rawDataUrl = await new Promise((resolve) => {
         const reader = new FileReader();
-        reader.onload = () =>
-            resolve({
-                nombre: archivo.name,
-                tipo: archivo.type,
-                tamano: archivo.size,
-                dataUrl: reader.result
-            });
+        reader.onload = () => resolve(reader.result);
         reader.onerror = () => resolve(null);
         reader.readAsDataURL(archivo);
     });
+
+    if (!rawDataUrl) return null;
+
+    const esImagen = archivo.type.startsWith("image/");
+    const dataUrlFinal = esImagen ? await comprimirImagenDataURL(rawDataUrl) : rawDataUrl;
+
+    return {
+        nombre: archivo.name,
+        tipo: esImagen ? "image/jpeg" : archivo.type,
+        tamanoOriginal: archivo.size,
+        tamanoComprimido: dataUrlFinal.length,
+        dataUrl: dataUrlFinal
+    };
 }
 
 async function registrarOperacionPendienteDefensivo(accion, payload) {

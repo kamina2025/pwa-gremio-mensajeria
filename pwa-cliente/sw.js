@@ -4,16 +4,19 @@
  * Estrategia: App Shell Precache + Stale-While-Revalidate + Fallback Deep-Link (?track=)
  */
 
-const CACHE_NAME = "macondo-cliente-solar-v2.0.0";
+const CACHE_NAME = "macondo-cliente-solar-v2.1.0";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./script.js",
-  "./manifest.json"
+  "./manifest.json",
+  "./modulos/cliente-config.js",
+  "./modulos/cliente-persistencia.js",
+  "./modulos/cliente-tarifas-gps.js",
+  "./modulos/cliente-negocios.js"
 ];
-
 // 1. Instalación y precaché tolerante del App Shell
 self.addEventListener("install", (event) => {
   console.log(`🌱 [SW_CLIENTE]: Instalando caché ${CACHE_NAME}...`);

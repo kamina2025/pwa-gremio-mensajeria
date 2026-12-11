@@ -1,87 +1,81 @@
 /**
- * PROTOCOLO MACONDO - OPTIMIZADOR DE RUTAS POR PROXIMIDAD Y REORDENAMIENTO
+ * PROTOCOLO MACONDO - SUBSISTEMA DE OPTIMIZACIÓN Y SECUENCIACIÓN EN CASCADA
  * Ubicación: pwa-mensajero/modulos/rutas/rutas-optimizacion.js
- * Arquitectura: Local-First / CASCADA DE OPTIMIZACIÓN EN 3 NIVELES:
- *   Nivel 1: OSRM (Open Source Routing Machine) API [Gratis / Red Vial $0 USD]
- *   Nivel 2: Haversine Local (Nearest Neighbor / Geodésico Offline $0 USD]
- *   Nivel 3: Google Maps Directions API [Última Opción de Respaldo Comercial]
+ * Arquitectura: Cascada $0.00 COP (Nivel 1: OSRM -> Nivel 2: Haversine Local -> Nivel 3: Google Maps)
  */
 
-import { obtenerIdUnicoParada, recalcularSecuenciasGlobales } from "./rutas-normalizador.js";
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../mensajero-persistencia.js";
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "../mapa/zonificacion/estandar-zonas.js";
-import { calcularDistanciaHaversine } from "../mapa/zonificacion/geo-utils.js";
+import {
+    obtenerIdUnicoParada,
+    recalcularSecuenciasGlobales,
+    garantizarPrecedenciaContratos
+} from "./rutas-normalizador.js";
+
+function calcularDistanciaHaversine(lat1, lon1, lat2, lon2) {
+    const R = 6371e3;
+    const rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad;
+    const dLon = (lon2 - lon1) * rad;
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    return R * c;
+}
 
 function obtenerCoordenadasValidas(p) {
-    if (!p) return null;
-
-    const latVal = p.lat ?? p.latitud ?? p.coordenadas?.lat ?? p.centroide?.lat;
-    const lngVal = p.lng ?? p.longitud ?? p.coordenadas?.lng ?? p.centroide?.lng;
-
-    const lat = parseFloat(latVal);
-    const lng = parseFloat(lngVal);
-
-    if (isNaN(lat) || isNaN(lng) || lat === 0 || lng === 0) return null;
-    return { lat, lng };
+    const lat = parseFloat(p?.lat ?? p?.latitud ?? p?.coordenadas?.lat);
+    const lng = parseFloat(p?.lng ?? p?.longitud ?? p?.coordenadas?.lng);
+    if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) {
+        return { lat, lng };
+    }
+    return null;
 }
 
-function reordenarPorProximidadNearestNeighbor(paradas, inicioFix = null, finFix = null) {
-    if (!paradas || paradas.length <= 1) return paradas;
+function ordenarPorSecuenciaActual(paradas) {
+    return [...paradas].sort((a, b) => {
+        const seqA = parseInt(a.consecutivoZona ?? a.secuenciaZona ?? a.secuencia ?? 0, 10);
+        const seqB = parseInt(b.consecutivoZona ?? b.secuenciaZona ?? b.secuencia ?? 0, 10);
+        return seqA - seqB;
+    });
+}
 
-    let pend = paradas.map((p) => structuredClone(p));
-    const resultado = [];
+function prepararEstructuraInicioFin(paradasZona, targetCanonico) {
+    const ordenadas = ordenarPorSecuenciaActual(paradasZona);
+    const selectInicio = document.getElementById(`select-inicio-${targetCanonico}`);
+    const selectFin = document.getElementById(`select-fin-${targetCanonico}`);
 
-    let inicio = null;
-    if (inicioFix) {
-        const idIni = obtenerIdUnicoParada(inicioFix);
-        const idx = pend.findIndex((p) => obtenerIdUnicoParada(p) === idIni);
-        if (idx !== -1) inicio = pend.splice(idx, 1)[0];
-    }
+    const idInicio = selectInicio?.value || "";
+    const idFin = selectFin?.value || "";
 
-    let fin = null;
-    if (finFix) {
-        const idFin = obtenerIdUnicoParada(finFix);
-        const idx = pend.findIndex((p) => obtenerIdUnicoParada(p) === idFin);
-        if (idx !== -1) fin = pend.splice(idx, 1)[0];
-    }
+    let nodoInicio = null;
+    let nodoFin = null;
+    const intermedios = [];
 
-    if (!inicio && pend.length > 0) {
-        inicio = pend.shift();
-    }
-
-    if (inicio) resultado.push(inicio);
-
-    let actual = inicio;
-    while (pend.length > 0) {
-        const coordsActual = obtenerCoordenadasValidas(actual);
-        let mejorIdx = 0;
-
-        if (coordsActual) {
-            let menorDistancia = Infinity;
-            for (let i = 0; i < pend.length; i++) {
-                const coordsCand = obtenerCoordenadasValidas(pend[i]);
-                if (coordsCand) {
-                    const dist = calcularDistanciaHaversine(coordsActual.lat, coordsActual.lng, coordsCand.lat, coordsCand.lng);
-                    if (dist < menorDistancia) {
-                        menorDistancia = dist;
-                        mejorIdx = i;
-                    }
-                }
-            }
+    ordenadas.forEach((p) => {
+        const pid = obtenerIdUnicoParada(p);
+        if (idInicio && pid === idInicio && !nodoInicio) {
+            nodoInicio = { ...p, esInicioZona: true, esFinZona: false };
+        } else if (idFin && pid === idFin && pid !== idInicio && !nodoFin) {
+            nodoFin = { ...p, esInicioZona: false, esFinZona: true };
+        } else {
+            intermedios.push({ ...p, esInicioZona: false, esFinZona: false });
         }
+    });
 
-        actual = pend.splice(mejorIdx, 1)[0];
-        if (actual) resultado.push(actual);
+    if (!nodoInicio && intermedios.length > 0) {
+        nodoInicio = intermedios.shift();
     }
 
-    if (fin) resultado.push(fin);
-
-    return resultado;
+    return { nodoInicio, intermedios, nodoFin };
 }
 
-export async function aplicarYPersistirNuevoOrden(paradasZonaOrdenadas, todasLasParadas) {
+async function aplicarYPersistirNuevoOrden(paradasZonaOrdenadas, todasLasParadas) {
+    const paradasConPrecedencia = garantizarPrecedenciaContratos(paradasZonaOrdenadas);
     const mapaNuevosOrdenes = new Map();
-    paradasZonaOrdenadas.forEach((paradaOriginal, idx) => {
+
+    paradasConPrecedencia.forEach((paradaOriginal, idx) => {
         const parada = structuredClone(paradaOriginal);
         parada.consecutivoZona = idx + 1;
         parada.secuenciaZona = idx + 1;
@@ -89,300 +83,270 @@ export async function aplicarYPersistirNuevoOrden(paradasZonaOrdenadas, todasLas
         mapaNuevosOrdenes.set(obtenerIdUnicoParada(parada), parada);
     });
 
-    const zonaObjetivo = paradasZonaOrdenadas[0]
-        ? estandarizarZonaCanonica(obtenerZonaParadaCanonica(paradasZonaOrdenadas[0]))
-        : null;
-
-    const otrasZonas = todasLasParadas
+    const paradasOtrasZonas = todasLasParadas
         .filter((p) => !mapaNuevosOrdenes.has(obtenerIdUnicoParada(p)))
         .map((p) => structuredClone(p));
 
-    const combinadas = zonaObjetivo
-        ? [...otrasZonas, ...Array.from(mapaNuevosOrdenes.values())]
-        : Array.from(mapaNuevosOrdenes.values());
-
-    const listaGlobalActualizada = recalcularSecuenciasGlobales(combinadas);
+    const listaGlobalActualizada = recalcularSecuenciasGlobales([
+        ...paradasOtrasZonas,
+        ...Array.from(mapaNuevosOrdenes.values())
+    ]);
 
     await guardarRutaZonificada(listaGlobalActualizada);
+
     try {
         localStorage.setItem("ruta_zonificada", JSON.stringify(listaGlobalActualizada));
     } catch (e) {
-        console.warn("⚠️ [OPTIMIZACION_PERSISTENCE]: No se pudo escribir en localStorage:", e);
+        console.warn("⚠️ [LOCAL_FIRST_PERSIST]: Error al guardar en localStorage:", e);
     }
 
-    if (typeof window !== "undefined") {
-        window.__CACHE_PARADAS_MACONDO__ = structuredClone(listaGlobalActualizada);
-        window.paradasMemoriaLocal = structuredClone(listaGlobalActualizada);
-        window.paradasRutaActiva = structuredClone(listaGlobalActualizada);
-        window.pedidosGlobales = structuredClone(listaGlobalActualizada);
-    }
-
-    if (typeof window.actualizarPuntosEnMapa === "function") {
-        window.actualizarPuntosEnMapa(listaGlobalActualizada, 0);
-    }
+    window.__CACHE_PARADAS_MACONDO__ = structuredClone(listaGlobalActualizada);
+    window.paradasMemoriaLocal = structuredClone(listaGlobalActualizada);
+    window.paradasRutaActiva = structuredClone(listaGlobalActualizada);
+    window.pedidosGlobales = structuredClone(listaGlobalActualizada);
 
     if (typeof window.renderizarParadasZonificadasUI === "function") {
         await window.renderizarParadasZonificadasUI(listaGlobalActualizada);
+    }
+    if (typeof window.refrescarConsolaOperacionesUI === "function") {
+        await window.refrescarConsolaOperacionesUI(listaGlobalActualizada);
     }
 
     console.log(`💾 [LOCAL_FIRST_PERSIST]: ${listaGlobalActualizada.length} paradas guardadas atómicamente en IndexedDB, localStorage y RAM.`);
     return listaGlobalActualizada;
 }
 
-async function optimizarConOSRM(paradasZona, paradaInicioFix, paradaFinFix) {
+// =========================================================================
+// NIVEL 1: OSRM OPEN SOURCE ROUTING MACHINE ($0.00 USD)
+// =========================================================================
+async function optimizarNivel1OSRM(nodoInicio, intermedios, nodoFin) {
     console.log("🌐 [NIVEL_1_OSRM]: Intentando optimización de ruta vía OSRM ($0 USD)...");
 
-    const paradasConCoords = paradasZona.filter((p) => obtenerCoordenadasValidas(p) !== null);
-    const paradasSinCoords = paradasZona.filter((p) => obtenerCoordenadasValidas(p) === null).map((p) => structuredClone(p));
+    const secuenciaMapeo = [];
+    if (nodoInicio) secuenciaMapeo.push(nodoInicio);
+    intermedios.forEach((p) => secuenciaMapeo.push(p));
+    if (nodoFin) secuenciaMapeo.push(nodoFin);
 
-    if (paradasConCoords.length < 2) {
-        throw new Error("Puntos con coordenadas válidas insuficientes para OSRM.");
+    const conCoords = [];
+    const sinCoords = [];
+
+    secuenciaMapeo.forEach((p) => {
+        const c = obtenerCoordenadasValidas(p);
+        if (c) conCoords.push({ parada: p, coords: c });
+        else sinCoords.push(p);
+    });
+
+    if (conCoords.length < 2) {
+        return [...secuenciaMapeo];
     }
 
-    let intermedias = paradasConCoords.map((p) => structuredClone(p));
-    let origen = paradaInicioFix && obtenerCoordenadasValidas(paradaInicioFix) ? structuredClone(paradaInicioFix) : null;
-    let destino = paradaFinFix && obtenerCoordenadasValidas(paradaFinFix) ? structuredClone(paradaFinFix) : null;
+    const coordString = conCoords.map((item) => `${item.coords.lng},${item.coords.lat}`).join(";");
+    const sourceParam = nodoInicio && obtenerCoordenadasValidas(nodoInicio) ? "first" : "any";
+    const destParam = nodoFin && obtenerCoordenadasValidas(nodoFin) ? "last" : "any";
+    const roundtripParam = destParam === "last" ? "false" : "true";
 
-    if (origen) {
-        const idOrg = obtenerIdUnicoParada(origen);
-        intermedias = intermedias.filter((p) => obtenerIdUnicoParada(p) !== idOrg);
-    } else {
-        origen = intermedias.shift();
-    }
+    const urlOSRM = `https://router.project-osrm.org/trip/v1/driving/${coordString}?source=${sourceParam}&destination=${destParam}&roundtrip=${roundtripParam}`;
 
-    if (destino) {
-        const idDst = obtenerIdUnicoParada(destino);
-        intermedias = intermedias.filter((p) => obtenerIdUnicoParada(p) !== idDst);
-    } else if (intermedias.length > 0) {
-        destino = intermedias.pop();
-    } else {
-        destino = origen;
-    }
+    const controlador = new AbortController();
+    const timeoutId = setTimeout(() => controlador.abort(), 5000);
 
-    const tieneDestinoFijo = Boolean(paradaFinFix && obtenerIdUnicoParada(origen) !== obtenerIdUnicoParada(destino));
-    const secuenciaMapeo = [origen, ...intermedias];
-    if (obtenerIdUnicoParada(origen) !== obtenerIdUnicoParada(destino)) {
-        secuenciaMapeo.push(destino);
-    }
+    try {
+        const resp = await fetch(urlOSRM, { signal: controlador.signal });
+        clearTimeout(timeoutId);
 
-    const coordsString = secuenciaMapeo
-        .map((p) => {
-            const c = obtenerCoordenadasValidas(p);
-            return `${c.lng},${c.lat}`;
-        })
-        .join(";");
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
 
-    const osrmUrl = `https://router.project-osrm.org/trip/v1/driving/${coordsString}?source=first&destination=${tieneDestinoFijo ? "last" : "any"}&roundtrip=false`;
+        if (data.code !== "Ok" || !Array.isArray(data.waypoints)) {
+            throw new Error(data.message || "Respuesta OSRM inválida");
+        }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-    const resp = await fetch(osrmUrl, { signal: controller.signal });
-    clearTimeout(timeoutId);
-
-    if (!resp.ok) throw new Error(`OSRM HTTP error status ${resp.status}`);
-    const data = await resp.json();
-
-    if (data.code === "Ok" && Array.isArray(data.waypoints) && data.waypoints.length === secuenciaMapeo.length) {
-        // En OSRM /trip/v1/, waypoints[inputIdx].waypoint_index indica la posición destino en el viaje optimizado
-        const resultado = new Array(secuenciaMapeo.length);
-        data.waypoints.forEach((wp, inputIdx) => {
-            resultado[wp.waypoint_index] = structuredClone(secuenciaMapeo[inputIdx]);
+        const reordenadas = new Array(conCoords.length);
+        data.waypoints.forEach((wp, idxEntrada) => {
+            const posOptimizada = typeof wp.waypoint_index === "number" ? wp.waypoint_index : idxEntrada;
+            reordenadas[posOptimizada] = conCoords[idxEntrada].parada;
         });
 
+        const resultadoLimpio = reordenadas.filter(Boolean);
         console.log("✅ [NIVEL_1_OSRM]: Ruta optimizada con éxito vía OSRM.");
-        return [...resultado.filter(Boolean), ...paradasSinCoords];
+        return [...resultadoLimpio, ...sinCoords];
+    } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
     }
-
-    throw new Error("Respuesta OSRM no válida.");
 }
 
-function optimizarConHaversineLocal(paradasZona, paradaInicioFix, paradaFinFix) {
+// =========================================================================
+// NIVEL 2: ALGORITMO GEODÉSICO LOCAL HAVERSINE (OFFLINE / $0.00 USD)
+// =========================================================================
+function optimizarNivel2Haversine(nodoInicio, intermedios, nodoFin) {
     console.log("📐 [NIVEL_2_HAVERSINE]: Ejecutando reordenamiento local geodésico...");
-    const resultado = reordenarPorProximidadNearestNeighbor(paradasZona, paradaInicioFix, paradaFinFix);
+    const resultado = [];
+    const pendientes = [...intermedios];
+    const sinCoords = [];
+
+    let actual = nodoInicio;
+    if (actual) {
+        resultado.push(actual);
+    }
+
+    while (pendientes.length > 0) {
+        const coordsActual = obtenerCoordenadasValidas(actual);
+        if (!coordsActual) {
+            resultado.push(...pendientes);
+            break;
+        }
+
+        let mejorIdx = -1;
+        let menorDistancia = Infinity;
+
+        for (let i = 0; i < pendientes.length; i++) {
+            const cCand = obtenerCoordenadasValidas(pendientes[i]);
+            if (!cCand) continue;
+            const d = calcularDistanciaHaversine(coordsActual.lat, coordsActual.lng, cCand.lat, cCand.lng);
+            if (d < menorDistancia) {
+                menorDistancia = d;
+                mejorIdx = i;
+            }
+        }
+
+        if (mejorIdx === -1) {
+            sinCoords.push(...pendientes);
+            break;
+        }
+
+        actual = pendientes.splice(mejorIdx, 1)[0];
+        resultado.push(actual);
+    }
+
+    resultado.push(...sinCoords);
+    if (nodoFin) {
+        resultado.push(nodoFin);
+    }
+
     console.log("✅ [NIVEL_2_HAVERSINE]: Ruta optimizada localmente por Haversine.");
     return resultado;
 }
 
-async function optimizarConGoogleMaps(paradasZona, paradaInicioFix, paradaFinFix) {
-    console.log("💳 [NIVEL_3_GOOGLE]: Solicitando optimización vía Google Maps Directions API...");
-
-    const gMapsListo = typeof google !== "undefined" && google?.maps?.DirectionsService;
-    if (!gMapsListo) {
-        throw new Error("SDK de Google Maps no cargado en el navegador.");
+// =========================================================================
+// NIVEL 3: GOOGLE MAPS DIRECTIONS API (RESPALDO OPCIONAL)
+// =========================================================================
+async function optimizarNivel3GoogleMaps(nodoInicio, intermedios, nodoFin) {
+    if (typeof google === "undefined" || !google.maps || !google.maps.DirectionsService) {
+        throw new Error("SDK de Google Maps Directions no disponible");
     }
 
-    let origen = paradaInicioFix ? structuredClone(paradaInicioFix) : null;
-    let destino = paradaFinFix ? structuredClone(paradaFinFix) : null;
-    let intermedias = paradasZona.map((p) => structuredClone(p));
+    const origenCoords = obtenerCoordenadasValidas(nodoInicio);
+    const destinoBase = nodoFin || intermedios[intermedios.length - 1];
+    const destinoCoords = obtenerCoordenadasValidas(destinoBase);
 
-    if (origen) {
-        const idOrg = obtenerIdUnicoParada(origen);
-        intermedias = intermedias.filter((p) => obtenerIdUnicoParada(p) !== idOrg);
-    } else {
-        origen = intermedias.shift();
+    if (!origenCoords || !destinoCoords) {
+        throw new Error("Faltan coordenadas para Nivel 3 Google Maps");
     }
 
-    if (destino) {
-        const idDst = obtenerIdUnicoParada(destino);
-        intermedias = intermedias.filter((p) => obtenerIdUnicoParada(p) !== idDst);
-    } else if (intermedias.length > 0) {
-        destino = intermedias.pop();
-    } else {
-        destino = origen;
-    }
+    const waypointsIntermedios = nodoFin ? intermedios : intermedios.slice(0, -1);
+    const waypointsValidos = [];
+    const indicesValidos = [];
 
-    const coordsOrigen = obtenerCoordenadasValidas(origen);
-    const coordsDestino = obtenerCoordenadasValidas(destino);
-
-    if (!coordsOrigen || !coordsDestino) {
-        throw new Error("Coordenadas inválidas en Origen o Destino para Google Maps.");
-    }
-
-    const waypointsGoogle = intermedias
-        .map((p) => {
-            const coords = obtenerCoordenadasValidas(p);
-            if (!coords) return null;
-            return {
-                location: new google.maps.LatLng(coords.lat, coords.lng),
-                stopover: true
-            };
-        })
-        .filter(Boolean);
-
-    const directionsService = new google.maps.DirectionsService();
-    const request = {
-        origin: new google.maps.LatLng(coordsOrigen.lat, coordsOrigen.lng),
-        destination: new google.maps.LatLng(coordsDestino.lat, coordsDestino.lng),
-        waypoints: waypointsGoogle,
-        optimizeWaypoints: true,
-        travelMode: google.maps.TravelMode.DRIVING
-    };
-
-    const directionsResult = await new Promise((resolve, reject) => {
-        directionsService.route(request, (result, status) => {
-            if (status === google.maps.DirectionsStatus.OK || status === "OK") resolve(result);
-            else reject(status);
-        });
+    waypointsIntermedios.forEach((p, idx) => {
+        const c = obtenerCoordenadasValidas(p);
+        if (c) {
+            waypointsValidos.push({ location: new google.maps.LatLng(c.lat, c.lng), stopover: true });
+            indicesValidos.push(idx);
+        }
     });
 
-    if (directionsResult?.routes?.[0]) {
-        const ordenIndices = directionsResult.routes[0].waypoint_order || [];
-        const secuenciaOptimizada = [structuredClone(origen)];
+    const directionsService = new google.maps.DirectionsService();
+    const result = await new Promise((resolve, reject) => {
+        directionsService.route(
+            {
+                origin: new google.maps.LatLng(origenCoords.lat, origenCoords.lng),
+                destination: new google.maps.LatLng(destinoCoords.lat, destinoCoords.lng),
+                waypoints: waypointsValidos,
+                optimizeWaypoints: true,
+                travelMode: google.maps.TravelMode.DRIVING
+            },
+            (res, status) => {
+                if (status === "OK" && res?.routes?.[0]) resolve(res);
+                else reject(new Error(`Google Directions status: ${status}`));
+            }
+        );
+    });
 
-        ordenIndices.forEach((idx) => {
-            if (intermedias[idx]) secuenciaOptimizada.push(structuredClone(intermedias[idx]));
-        });
+    const ordenGoogle = result.routes[0].waypoint_order || [];
+    const reordenados = ordenGoogle.map((i) => waypointsIntermedios[indicesValidos[i]]).filter(Boolean);
+    const usados = new Set(reordenados.map((p) => obtenerIdUnicoParada(p)));
+    const restantes = waypointsIntermedios.filter((p) => !usados.has(obtenerIdUnicoParada(p)));
 
-        if (obtenerIdUnicoParada(origen) !== obtenerIdUnicoParada(destino)) {
-            secuenciaOptimizada.push(structuredClone(destino));
-        }
+    const salida = [];
+    if (nodoInicio) salida.push(nodoInicio);
+    salida.push(...reordenados, ...restantes);
+    if (destinoBase) salida.push(destinoBase);
 
-        console.log("✅ [NIVEL_3_GOOGLE]: Ruta optimizada con éxito vía Google Maps.");
-        return secuenciaOptimizada;
-    }
-
-    throw new Error("Google Maps no devolvió rutas válidas.");
+    return salida;
 }
 
-export async function invertirSecuenciaRutaZona(zonaKeyInput) {
-    if (!zonaKeyInput) return [];
+// =========================================================================
+// CONTROLADORES PÚBLICOS DE INVERSIÓN Y OPTIMIZACIÓN EN CASCADA
+// =========================================================================
 
-    const targetCanonico = estandarizarZonaCanonica(zonaKeyInput);
-    console.group(`🔄 [INVERSOR_RUTA]: Invirtiendo sentido de ruta para Zona '${targetCanonico}'`);
+export async function invertirSecuenciaRutaZona(zonaNombre) {
+    const targetCanonico = estandarizarZonaCanonica(zonaNombre);
+    console.log(`🔄 [INVERSOR_RUTA]: Invirtiendo sentido de ruta para Zona '${targetCanonico}'`);
 
-    let todasLasParadas = (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
+    const todasLasParadas =
+        (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
+    const paradasZona = todasLasParadas.filter((p) => obtenerZonaParadaCanonica(p) === targetCanonico);
 
-    if (!todasLasParadas || todasLasParadas.length === 0) {
-        console.warn("⚠️ [INVERSOR_RUTA]: No se encontraron paradas en la base local.");
-        console.groupEnd();
-        return [];
+    if (paradasZona.length < 2) return todasLasParadas;
+
+    const invertidas = ordenarPorSecuenciaActual(paradasZona).reverse();
+    const resultado = await aplicarYPersistirNuevoOrden(invertidas, todasLasParadas);
+
+    if (typeof window.calcularRutaAisladaPorZona === "function") {
+        await window.calcularRutaAisladaPorZona(targetCanonico, true);
     }
 
-    const paradasZona = todasLasParadas.filter((p) => p && obtenerZonaParadaCanonica(p) === targetCanonico);
-
-    if (paradasZona.length <= 1) {
-        console.warn("ℹ [INVERSOR_RUTA]: Insuficientes paradas en la zona para realizar inversión.");
-        console.groupEnd();
-        return todasLasParadas;
-    }
-
-    paradasZona.sort((a, b) => parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || 0, 10) - parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || 0, 10));
-    paradasZona.reverse();
-
-    const resultadoInvertido = await aplicarYPersistirNuevoOrden(paradasZona, todasLasParadas);
-
-    console.log(`✅ [INVERSOR_RUTA]: Secuencia invertida para ${paradasZona.length} paradas.`);
-    console.groupEnd();
-    return resultadoInvertido;
+    console.log(`✅ [INVERSOR_RUTA]: Secuencia invertida para ${invertidas.length} paradas.`);
+    return resultado;
 }
 
-export async function optimizarRutaPorProximidadZona(zonaKeyInput, paradaInicioFix = null, paradaFinFix = null) {
-    if (!zonaKeyInput) return [];
+export async function optimizarRutaPorProximidadZona(zonaNombre) {
+    const targetCanonico = estandarizarZonaCanonica(zonaNombre);
+    console.log(`⚡ [OPTIMIZADOR_EN_CASCADA]: Ejecutando para Zona '${targetCanonico}'`);
 
-    const targetCanonico = estandarizarZonaCanonica(zonaKeyInput);
-    console.group(`⚡ [OPTIMIZADOR_EN_CASCADA]: Ejecutando para Zona '${targetCanonico}'`);
+    const todasLasParadas =
+        (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
+    const paradasZona = todasLasParadas.filter((p) => obtenerZonaParadaCanonica(p) === targetCanonico);
 
-    let todasLasParadas = await obtenerParadasGuardadas();
-    if (!todasLasParadas || todasLasParadas.length === 0) {
-        todasLasParadas = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || window.pedidosGlobales || [];
-    }
+    if (paradasZona.length < 2) return todasLasParadas;
 
-    const paradasZona = todasLasParadas.filter((p) => p && obtenerZonaParadaCanonica(p) === targetCanonico);
-
-    if (paradasZona.length <= 1) {
-        console.warn("ℹ️ [OPTIMIZADOR_EN_CASCADA]: Insuficientes paradas en la zona para optimizar.");
-        console.groupEnd();
-        return paradasZona;
-    }
-
-    // Leer selectores fijados de inicio/fin en la UI de acordeones si no se pasaron por parámetro
-    if (!paradaInicioFix) {
-        const selIni = document.getElementById(`select-inicio-${targetCanonico}`);
-        if (selIni?.value) {
-            paradaInicioFix = paradasZona.find((p) => obtenerIdUnicoParada(p) === selIni.value) || null;
-        }
-    }
-    if (!paradaFinFix) {
-        const selFin = document.getElementById(`select-fin-${targetCanonico}`);
-        if (selFin?.value) {
-            paradaFinFix = paradasZona.find((p) => obtenerIdUnicoParada(p) === selFin.value) || null;
-        }
-    }
-
-    let paradasZonaEnrutadas = null;
+    const { nodoInicio, intermedios, nodoFin } = prepararEstructuraInicioFin(paradasZona, targetCanonico);
+    let paradasOptimizadas = null;
 
     try {
-        paradasZonaEnrutadas = await optimizarConOSRM(paradasZona, paradaInicioFix, paradaFinFix);
-    } catch (errorOSRM) {
-        console.warn("⚠️ [OPTIMIZADOR_EN_CASCADA]: Falló Nivel 1 (OSRM):", errorOSRM.message);
-
+        paradasOptimizadas = await optimizarNivel1OSRM(nodoInicio, intermedios, nodoFin);
+    } catch (errOSRM) {
+        console.warn(`⚠️ [OPTIMIZADOR_EN_CASCADA]: Falló Nivel 1 (OSRM): ${errOSRM.message}`);
         try {
-            paradasZonaEnrutadas = optimizarConHaversineLocal(paradasZona, paradaInicioFix, paradaFinFix);
-        } catch (errorHaversine) {
-            console.warn("⚠️ [OPTIMIZADOR_EN_CASCADA]: Falló Nivel 2 (Haversine Local):", errorHaversine.message);
-
-            try {
-                paradasZonaEnrutadas = await optimizarConGoogleMaps(paradasZona, paradaInicioFix, paradaFinFix);
-            } catch (errorGoogle) {
-                console.error("❌ [OPTIMIZADOR_EN_CASCADA]: Fallaron los 3 niveles de optimización. Se conserva orden actual:", errorGoogle.message);
-                paradasZonaEnrutadas = paradasZona;
-            }
+            paradasOptimizadas = optimizarNivel2Haversine(nodoInicio, intermedios, nodoFin);
+        } catch (errHaversine) {
+            console.warn(`⚠️ [OPTIMIZADOR_EN_CASCADA]: Falló Nivel 2 (Haversine): ${errHaversine.message}`);
+            paradasOptimizadas = await optimizarNivel3GoogleMaps(nodoInicio, intermedios, nodoFin);
         }
     }
 
-    const resultadoFinal = await aplicarYPersistirNuevoOrden(paradasZonaEnrutadas, todasLasParadas);
+    const resultadoGlobal = await aplicarYPersistirNuevoOrden(paradasOptimizadas, todasLasParadas);
+
+    if (typeof window.calcularRutaAisladaPorZona === "function") {
+        await window.calcularRutaAisladaPorZona(targetCanonico, true);
+    }
 
     console.log("✅ [OPTIMIZADOR_EN_CASCADA]: Ruta optimizada, agrupada y sincronizada exitosamente.");
-    console.groupEnd();
-
-    return resultadoFinal;
+    return resultadoGlobal;
 }
 
 if (typeof window !== "undefined") {
-    window.aplicarYPersistirNuevoOrden = aplicarYPersistirNuevoOrden;
     window.optimizarRutaPorProximidadZona = optimizarRutaPorProximidadZona;
-    window.optimizarProximidadZona = optimizarRutaPorProximidadZona;
-    window.optimizarRutaPorProximidad = optimizarRutaPorProximidadZona;
     window.invertirSecuenciaRutaZona = invertirSecuenciaRutaZona;
 }

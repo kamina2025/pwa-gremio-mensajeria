@@ -1,19 +1,54 @@
 {
-  "short_name": "Mensajero",
-  "name": "PWA Gremio Mensajería",
-  "description": "Sistema de gestión y seguimiento de rutas de mensajería Local-First",
+  "id": "./index2.html",
+  "short_name": "Runner",
+  "name": "Protocolo Macondo · Runner Mensajero",
+  "description": "Terminal táctica Local-First para gestión de rutas, zonificación y liquidación soberana de mensajería.",
+  "lang": "es-CO",
+  "start_url": "./index2.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c080f",
+  "theme_color": "#0c080f",
+  "categories": ["logistics", "navigation", "productivity"],
   "icons": [
+    {
+      "src": "./icon-512.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "./icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-  "start_url": "./index2.html",
-  "background_color": "#0d0f12",
-  "theme_color": "#00ff66",
-  "display": "standalone",
-  "orientation": "portrait",
-  "scope": "./"
+  "shortcuts": [
+    {
+      "name": "Ruta Activa",
+      "short_name": "Ruta",
+      "description": "Abrir consola de entregas y paradas asignadas",
+      "url": "./index2.html#pestana-ruta-activa"
+    },
+    {
+      "name": "Mapa Táctico",
+      "short_name": "Mapa",
+      "description": "Visualizar zonas, marcadores y navegación GPS",
+      "url": "./index2.html#mapa-fullscreen-container"
+    },
+    {
+      "name": "Billetera y Saldo",
+      "short_name": "Saldo",
+      "description": "Consultar capital neto, fondo mutual y créditos Nano",
+      "url": "./index2.html#pestana-monedero-saldo"
+    }
+  ]
 }

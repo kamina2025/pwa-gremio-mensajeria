@@ -1,41 +1,58 @@
 <!-- Ruta: pwa-mensajero/componentes/sidebar.html -->
 <aside class="sidebar" id="sidebar-principal" aria-label="Menú de Navegación Lateral">
     <!-- Encabezado Táctico del Rol y Estado de Nodo -->
-    <div class="sidebar-header" style="padding: 15px; border-bottom: 1px solid var(--neon-blue, #00f0ff); background: rgba(0, 0, 0, 0.4);">
-        <span class="label-maquina" style="font-size: 0.7rem; color: #888; display: block; letter-spacing: 1px;">SISTEMA_MODALIDAD:</span>
-        <div id="badge-modalidad-activa" style="font-weight: bold; color: var(--neon-blue, #00f0ff); font-size: 0.95rem; margin-top: 2px;">
+    <div
+        class="sidebar-header"
+        style="padding: 15px; border-bottom: 1px solid var(--neon-blue, #00f0ff); background: rgba(0, 0, 0, 0.4)">
+        <span class="label-maquina" style="font-size: 0.7rem; color: #888; display: block; letter-spacing: 1px"
+            >SISTEMA_MODALIDAD:</span
+        >
+        <div
+            id="badge-modalidad-activa"
+            style="font-weight: bold; color: var(--neon-blue, #00f0ff); font-size: 0.95rem; margin-top: 2px">
             [CARGANDO...]
         </div>
     </div>
 
     <!-- Navegación Principal Dinámica (Hidratada reactivamente por mensajero-sidebar.js) -->
-    <nav class="sidebar-nav sidebar-nav-container" id="sidebar-nav-dinamico" aria-label="Opciones de navegación del rol" style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0;">
+    <nav
+        class="sidebar-nav sidebar-nav-container"
+        id="sidebar-nav-dinamico"
+        aria-label="Opciones de navegación del rol"
+        style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0">
         <!-- Se inyectan dinámicamente los botones y submenús según la modalidad activa (Mensajero, Restaurante, Cliente, Bodega) -->
     </nav>
 
     <!-- Botonera Inferior Fija -->
-    <div class="sidebar-footer" style="padding: 10px; border-top: 1px solid rgba(255, 255, 255, 0.1); margin-top: auto; display: flex; flex-direction: column; gap: 8px;">
-        
-        <!-- SECCIÓN: CAMBIO DE MODALIDAD OPERATIVA -->
+    <div
+        class="sidebar-footer"
+        style="
+            margin-top: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding-top: 10px;
+            border-top: 1px solid #291f33;
+        ">
         <button
+            type="button"
             class="nav-btn btn-cambiar-modo"
-            type="button"
-            onclick="window.abrirSelectorModalidades ? window.abrirSelectorModalidades() : console.warn('⚠️ [SIDEBAR]: Selector no disponible')"
-            style="width: 100%; border: 1px dashed var(--neon-amber, #ffb000); color: var(--neon-amber, #ffb000); background: rgba(255, 176, 0, 0.05); padding: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;">
-            <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i>
-            <span>_CAMBIAR_MODO</span>
+            data-target="pestana-selector-modalidad"
+            onclick="window.abrirSelectorModalidades ? window.abrirSelectorModalidades() : window.alternarVistaPestaña('pestana-selector-modalidad', true)"
+            style="border-color: #ffaa00; color: #ffaa00">
+            <i class="fa-solid fa-repeat" aria-hidden="true"></i>
+            <span>Cambiar Modo</span>
         </button>
 
-        <!-- SECCIÓN: CERRAR / SALIR DE SESIÓN -->
-        <button 
-            class="nav-btn btn-cerrar-sesion" 
+        <button
             type="button"
-            data-target="pestana-notificaciones-reportes"
-            onclick="window.manejarNavegacionSidebar(this)"
-            style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px;">
-            <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
-            <span>_CERRAR</span>
+            id="btn-cerrar-pwa"
+            class="nav-btn btn-cerrar-pwa"
+            data-target="cerrar-pwa"
+            onclick="event.preventDefault(); event.stopPropagation(); window.cerrarVentanaPWA && window.cerrarVentanaPWA();"
+            style="border-color: #ff3366; color: #ff3366">
+            <i class="fa-solid fa-power-off" aria-hidden="true"></i>
+            <span>Cerrar</span>
         </button>
-
     </div>
 </aside>

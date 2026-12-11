@@ -3,10 +3,10 @@
  * Ubicación: pwa-mensajero/modulos/mapa/zonificacion/clasificador-zonas.js
  */
 
-import { PALETA_ZONAS } from './paleta-zonas.js';
-import { obtenerZonaPorCoordenadas } from './geo-utils.js';
-import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from './estandar-zonas.js';
-import { obtenerCoordenadasValidasParada } from '../utils/mapa-coordenadas.js';
+import { PALETA_ZONAS } from "./paleta-zonas.js";
+import { obtenerZonaPorCoordenadas } from "./geo-utils.js";
+import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "./estandar-zonas.js";
+import { obtenerCoordenadasValidasParada } from "../utils/mapa-coordenadas.js";
 
 /**
  * Clasifica un listado de paradas asignándoles propiedades de zonificación
@@ -20,8 +20,6 @@ export function clasificarParadasPorZona(listaParadas) {
     console.warn("⚠️ [CLASIFICADOR]: Lista de paradas vacía o inválida.");
     return [];
   }
-
-  console.group("🎨 [CLASIFICADOR]: Evaluando paradas por polígonos GeoJSON y cuadrantes...");
 
   const contadoresZona = {};
 
@@ -47,14 +45,12 @@ export function clasificarParadasPorZona(listaParadas) {
 
     const zonaKey = estandarizarZonaCanonica(zonaKeyRaw);
     const infoPalette = PALETA_ZONAS[zonaKey] || PALETA_ZONAS["GENERAL"];
-    const nombreZona = `zona_${zonaKey.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+    const nombreZona = `zona_${zonaKey.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
 
     contadoresZona[zonaKey] = (contadoresZona[zonaKey] || 0) + 1;
     const consecutivo = contadoresZona[zonaKey];
 
     const idParadaUnico = String(parada.id || parada.ssc || parada.idParada || `parada_${idx}`).trim();
-
-    console.log(`📍 [${zonaKey}] Stop #${consecutivo} -> ID: ${idParadaUnico} | ${parada.destinatario || parada.cliente || 'Cliente'}`);
 
     return {
       ...parada,
@@ -72,15 +68,13 @@ export function clasificarParadasPorZona(listaParadas) {
     };
   });
 
-  console.log("✅ [CLASIFICADOR]: Clasificación finalizada con éxito.");
-  console.groupEnd();
-
+  console.log(`✅ [CLASIFICADOR]: ${paradasClasificadas.length} paradas clasificadas en ${Object.keys(contadoresZona).length} zona(s).`);
   return paradasClasificadas;
 }
 
 /**
  * Valida y agrupa paradas estrictamente en contenedores aislados organizados por clave de zona,
- * re-indexando de forma atómica su numeración consecutivoZona (1..N).
+ * preservando el orden previo y re-indexando de forma contigua su numeración consecutivoZona (1..N).
  *
  * @param {Array<Object>} paradas - Lista de paradas a agrupar
  * @returns {Object} Mapa de grupos con las zonas como propiedades y arrays de paradas como valores
@@ -88,9 +82,16 @@ export function clasificarParadasPorZona(listaParadas) {
 export function validarYAgruparParadasPorZonaEstricta(paradas) {
   if (!Array.isArray(paradas) || paradas.length === 0) return {};
 
-  console.group("📌 [ZONIFICACION_ESTRICTA]: Clasificando y agrupando en contenedores aislados...");
+  const paradasOrdenadas = [...paradas].sort((a, b) => {
+    const seqA = parseInt(a?.consecutivoZona || a?.secuenciaZona || a?.secuencia || a?.orden || 0, 10);
+    const seqB = parseInt(b?.consecutivoZona || b?.secuenciaZona || b?.secuencia || b?.orden || 0, 10);
+    if (seqA > 0 && seqB > 0) return seqA - seqB;
+    if (seqA > 0) return -1;
+    if (seqB > 0) return 1;
+    return 0;
+  });
 
-  const paradasClasificadas = clasificarParadasPorZona(paradas);
+  const paradasClasificadas = clasificarParadasPorZona(paradasOrdenadas);
   const mapaGrupos = {};
 
   paradasClasificadas.forEach((parada) => {
@@ -108,10 +109,8 @@ export function validarYAgruparParadasPorZonaEstricta(paradas) {
       p.secuenciaZona = numConsecutivo;
       p.orden = numConsecutivo;
     });
-    console.log(`📦 Zona [${zona}]: ${mapaGrupos[zona].length} paradas agrupadas y re-secuenciadas.`);
   });
 
-  console.groupEnd();
   return mapaGrupos;
 }
 

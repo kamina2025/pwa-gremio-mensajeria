@@ -36,7 +36,7 @@ export function desplegarZonaMensajeroEnMapa(instanciaMapa, zonaTargetKey = null
     const rawTarget = limpiarClaveZona(zonaTargetKey);
     const targetClean = (rawTarget === "TODAS" || rawTarget === "ALL") ? "" : rawTarget;
 
-    if (!mapasConGeoJsonCargado.has(instanciaMapa)) {
+   if (!mapasConGeoJsonCargado.has(instanciaMapa) && MAPA_ZONAS_CALI && Array.isArray(MAPA_ZONAS_CALI.features)) {
       instanciaMapa.data.forEach((feature) => {
         instanciaMapa.data.remove(feature);
       });

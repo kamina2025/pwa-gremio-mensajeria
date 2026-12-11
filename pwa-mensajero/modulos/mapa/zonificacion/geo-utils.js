@@ -62,6 +62,17 @@ export function obtenerZonaPorNombre(nombreZona) {
  * @param {number|string} lng - Longitud
  * @returns {Object|null} Feature GeoJSON de la zona coincidente o null
  */
+function puntoEnAnillosPoligono(punto, anillos) {
+  if (!Array.isArray(anillos) || anillos.length === 0) return false;
+  if (!puntoEnPoligono(punto, anillos[0])) return false;
+
+  // Excluir si cae dentro de algún anillo interior (hueco GeoJSON)
+  for (let i = 1; i < anillos.length; i++) {
+    if (puntoEnPoligono(punto, anillos[i])) return false;
+  }
+  return true;
+}
+
 export function obtenerZonaPorCoordenadas(lat, lng) {
   const coords = extraerCoordenadasValidas({ lat, lng });
   if (!coords) return null;
@@ -74,17 +85,16 @@ export function obtenerZonaPorCoordenadas(lat, lng) {
     const geom = feature.geometry;
     if (!geom || !Array.isArray(geom.coordinates)) continue;
 
-    if (geom.type === "Polygon" && geom.coordinates[0]) {
-      if (puntoEnPoligono(punto, geom.coordinates[0])) return feature;
+    if (geom.type === "Polygon") {
+      if (puntoEnAnillosPoligono(punto, geom.coordinates)) return feature;
     } else if (geom.type === "MultiPolygon") {
       for (const poly of geom.coordinates) {
-        if (poly[0] && puntoEnPoligono(punto, poly[0])) return feature;
+        if (puntoEnAnillosPoligono(punto, poly)) return feature;
       }
     }
   }
   return null;
 }
-
 /**
  * Calcula la distancia en kilómetros entre dos coordenadas usando la fórmula de Haversine.
  * @param {number|string} lat1 - Latitud origen

@@ -9,6 +9,16 @@ import { obtenerCoordenadasValidasParada, esCoordenadaValida } from "./utils/map
 
 const COLOR_CONECTOR_INTERGRUPAL = "#d2a8ff";
 const OSRM_TIMEOUT_MS = 4500;
+const ESTADOS_CERRADOS = new Set([
+    "completado",
+    "entregado",
+    "no-entregado",
+    "no entregado",
+    "fallido",
+    "novedad",
+    "finalizado",
+    "cancelado"
+]);
 
 let coleccionPolilineasActivas = [];
 let polylineVialNavegacion = null;
@@ -23,6 +33,7 @@ let polilineasCache = {
 };
 
 let ultimaMapaInstancia = null;
+let ultimaZonaFocoCache = null;
 let ultimaListaGruposCache = null;
 let ultimoHashPendientes = "";
 let navegadorActivoPrevio = false;
@@ -39,27 +50,65 @@ if (typeof window !== "undefined") {
     }
 }
 
+function obtenerInstanciaMapaActiva(mapaExplicito = null) {
+    if (mapaExplicito) return mapaExplicito;
+    if (typeof window === "undefined") return null;
+    return (
+        window.mapaVisorInstancia ||
+        window.mapaMensajero ||
+        window.mapaInstanciaGlobal ||
+        window.mapaInstancia ||
+        (window.renderRutasMensajero && typeof window.renderRutasMensajero.getMap === "function"
+            ? window.renderRutasMensajero.getMap()
+            : null)
+    );
+}
+
 const esParadaPendiente = (p) => {
     if (!p) return false;
-    if (p.completada === true || p.completada === "true" || p.completada === 1 || p.completada === "1") return false;
+    if (p.completada === true || p.completada === "true" || p.completada === 1 || p.completada === "1") {
+        return false;
+    }
 
-    const estadoActual = String(p.estado || "").toLowerCase().trim();
-    const estadosCerrados = ["completado", "entregado", "no-entregado", "fallido", "novedad", "finalizado"];
-
-    return !estadosCerrados.includes(estadoActual);
+    const estadoActual = String(p.estado || p.status || "").toLowerCase().trim();
+    return !ESTADOS_CERRADOS.has(estadoActual);
 };
 
-function generarHashPendientesActual() {
-    if (!ultimaListaGruposCache) return "";
+function agruparParadasPorCluster(listaParadas = []) {
+    const clustersMap = new Map();
+    listaParadas.forEach((parada, idx) => {
+        if (!parada) return;
+        const grupoKey = parada.grupoId || `GRUPO-${String(Math.ceil((idx + 1) / 4)).padStart(2, "0")}`;
+        if (!clustersMap.has(grupoKey)) clustersMap.set(grupoKey, []);
+        clustersMap.get(grupoKey).push(parada);
+    });
+
+    return Array.from(clustersMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([, paradas]) =>
+            paradas.sort((a, b) => {
+                const seqA = parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || a.orden || 0, 10);
+                const seqB = parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || b.orden || 0, 10);
+                return seqA - seqB;
+            })
+        );
+}
+
+function generarHashDesdeGrupos(listaGrupos) {
+    if (!Array.isArray(listaGrupos) || listaGrupos.length === 0) return "";
     const pendientes = [];
-    ultimaListaGruposCache.forEach((grupo) => {
+    listaGrupos.forEach((grupo) => {
         pendientes.push(...(grupo || []).filter(esParadaPendiente));
     });
-    return pendientes.map((p, index) => {
-        const idStr = String(p.id || p.scc || p.ssc || p.direccion || "").trim();
-        const seq = p.consecutivoZona || p.secuenciaZona || p.orden || index;
-        return `${idStr}_${seq}_${p.estado || "pending"}`;
-    }).join("|");
+    return pendientes
+        .map((p, index) => {
+            const idStr = String(p.id || p.scc || p.ssc || p.direccion || "").trim();
+            const seq = p.consecutivoZona || p.secuenciaZona || p.secuencia || p.orden || index;
+            const coords = obtenerCoordenadasValidasParada(p);
+            const coordKey = coords ? `${coords.lat.toFixed(5)},${coords.lng.toFixed(5)}` : "nocoord";
+            return `${idStr}_${seq}_${p.estado || "pending"}_${coordKey}`;
+        })
+        .join("|");
 }
 
 function detenerAnimacionBarberPole() {
@@ -71,21 +120,29 @@ function detenerAnimacionBarberPole() {
 
 function iniciarAnimacionBarberPole(polyline) {
     detenerAnimacionBarberPole();
+    let ultimoTimestamp = performance.now();
 
-    function pasoAnimacion() {
+    function pasoAnimacion(ahora) {
         if (!polyline || typeof polyline.getMap !== "function" || !polyline.getMap()) {
             animacionPasoId = null;
             return;
         }
-        offsetBarberPoleActual = (offsetBarberPoleActual + 0.3) % 100;
 
-        const icons = polyline.get("icons");
-        if (icons && icons[0]) {
-            icons[0].offset = `${offsetBarberPoleActual}%`;
-            polyline.set("icons", icons);
+        const deltaMs = ahora - ultimoTimestamp;
+        if (deltaMs >= 33) {
+            ultimoTimestamp = ahora;
+            offsetBarberPoleActual = (offsetBarberPoleActual + (deltaMs * 0.018)) % 100;
+
+            const icons = polyline.get("icons");
+            if (icons && icons[0]) {
+                icons[0].offset = `${offsetBarberPoleActual.toFixed(1)}%`;
+                polyline.set("icons", icons);
+            }
         }
+
         animacionPasoId = requestAnimationFrame(pasoAnimacion);
     }
+
     animacionPasoId = requestAnimationFrame(pasoAnimacion);
 }
 
@@ -103,25 +160,34 @@ function extraerLatLngValido(punto) {
 }
 
 function decodificarPolylineOSRM(str, precision = 5) {
-    let index = 0, lat = 0, lng = 0, coordinates = [], shift = 0, result = 0, byte = null;
+    let index = 0;
+    let lat = 0;
+    let lng = 0;
+    const coordinates = [];
+    let shift = 0;
+    let result = 0;
+    let byte = null;
     const factor = Math.pow(10, precision);
 
     while (index < str.length) {
-        byte = null; shift = 0; result = 0;
+        byte = null;
+        shift = 0;
+        result = 0;
         do {
             byte = str.charCodeAt(index++) - 63;
             result |= (byte & 0x1f) << shift;
             shift += 5;
         } while (byte >= 0x20);
-        lat += ((result & 1) ? ~(result >> 1) : (result >> 1));
+        lat += (result & 1) ? ~(result >> 1) : (result >> 1);
 
-        shift = 0; result = 0;
+        shift = 0;
+        result = 0;
         do {
             byte = str.charCodeAt(index++) - 63;
             result |= (byte & 0x1f) << shift;
             shift += 5;
         } while (byte >= 0x20);
-        lng += ((result & 1) ? ~(result >> 1) : (result >> 1));
+        lng += (result & 1) ? ~(result >> 1) : (result >> 1);
 
         if (typeof google !== "undefined" && google.maps) {
             coordinates.push(new google.maps.LatLng(lat / factor, lng / factor));
@@ -129,24 +195,33 @@ function decodificarPolylineOSRM(str, precision = 5) {
     }
     return coordinates;
 }
-
 async function obtenerPuntosRutaCalle(origen, destino) {
     if (!origen || !destino) return [];
-
-    if (osrmAbortController) {
-        osrmAbortController.abort();
-    }
-    osrmAbortController = new AbortController();
-    const timerId = setTimeout(() => osrmAbortController?.abort(), OSRM_TIMEOUT_MS);
 
     const latA = origen.lat();
     const lngA = origen.lng();
     const latB = destino.lat();
     const lngB = destino.lng();
 
+    if (Math.abs(latA - latB) < 0.00005 && Math.abs(lngA - lngB) < 0.00005) {
+        return [origen, destino];
+    }
+
+    if (osrmAbortController) {
+        osrmAbortController.abort();
+    }
+    const controllerActual = new AbortController();
+    osrmAbortController = controllerActual;
+
+    let timeoutDisparado = false;
+    const timerId = setTimeout(() => {
+        timeoutDisparado = true;
+        controllerActual.abort();
+    }, OSRM_TIMEOUT_MS);
+
     try {
         const url = `https://router.project-osrm.org/route/v1/driving/${lngA},${latA};${lngB},${latB}?overview=full&geometries=polyline`;
-        const resp = await fetch(url, { signal: osrmAbortController.signal });
+        const resp = await fetch(url, { signal: controllerActual.signal });
         if (!resp.ok) throw new Error(`HTTP Error OSRM: ${resp.status}`);
 
         const data = await resp.json();
@@ -155,16 +230,19 @@ async function obtenerPuntosRutaCalle(origen, destino) {
             if (puntosViales.length > 0) return puntosViales;
         }
     } catch (err) {
-        if (err.name !== "AbortError") {
-            console.warn("⚠️ [MAPA_RUTAS_OSRM]: Error consultando OSRM. Recurriendo a fallback vectorial directo local:", err);
+        if (err.name === "AbortError" && !timeoutDisparado) {
+            return null;
         }
+        console.warn("⚠️ [MAPA_RUTAS_OSRM]: Fallback vectorial directo local:", err.message || err);
     } finally {
         clearTimeout(timerId);
+        if (osrmAbortController === controllerActual) {
+            osrmAbortController = null;
+        }
     }
 
     return [origen, destino];
 }
-
 export function limpiarRutaNavegacionGPS() {
     if (osrmAbortController) {
         osrmAbortController.abort();
@@ -221,18 +299,18 @@ export function limpiarRutaTrazada() {
 }
 
 export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMensajero, listaGruposParadas = [], paradaSeleccionada = null) {
-    if (!mapaInstancia || typeof google === "undefined" || !google.maps) return;
+    const mapa = obtenerInstanciaMapaActiva(mapaInstancia);
+    if (!mapa || typeof google === "undefined" || !google.maps) return;
 
-    if (listaGruposParadas && listaGruposParadas.length > 0) {
-        ultimaMapaInstancia = mapaInstancia;
+    if (Array.isArray(listaGruposParadas) && listaGruposParadas.length > 0) {
+        ultimaMapaInstancia = mapa;
         ultimaListaGruposCache = listaGruposParadas;
-        ultimoHashPendientes = generarHashPendientesActual();
+        ultimoHashPendientes = generarHashDesdeGrupos(listaGruposParadas);
     } else {
         limpiarRutaTrazada();
         return;
     }
 
-    // Si hay navegación punto a punto activa, no superponer trazados secuenciales de grupo
     if (window.paradaObjetivoNavegacion && polylineVialNavegacion) {
         return;
     }
@@ -320,7 +398,7 @@ export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMen
                     repeat: "12px"
                 }],
                 zIndex: esMismoGrupo ? 900 : 950,
-                map: mapaInstancia
+                map: mapa
             });
 
             if (esMismoGrupo) {
@@ -333,39 +411,28 @@ export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMen
 }
 
 export async function trazarPolilineaRuta(listaPedidos, zonaFoco = null, mapaInstancia = null) {
-    const mapaTarget = mapaInstancia || (typeof window !== "undefined" && (window.mapaVisorInstancia || window.mapaMensajero || window.mapaInstanciaGlobal || (window.renderRutasMensajero && window.renderRutasMensajero.getMap())));
+    const mapaTarget = obtenerInstanciaMapaActiva(mapaInstancia);
 
     if (!listaPedidos || !Array.isArray(listaPedidos) || listaPedidos.length < 1) {
+        ultimaZonaFocoCache = null;
         limpiarRutaTrazada();
         return;
     }
     if (!mapaTarget || typeof google === "undefined" || !google.maps) return;
 
-    const targetCanonico = zonaFoco ? estandarizarZonaCanonica(zonaFoco) : null;
-    const paradasFiltradas = targetCanonico ? listaPedidos.filter((p) => p && obtenerZonaParadaCanonica(p) === targetCanonico) : listaPedidos;
+    const targetCanonico = zonaFoco && zonaFoco !== "TODAS" ? estandarizarZonaCanonica(zonaFoco) : null;
+    ultimaZonaFocoCache = targetCanonico;
 
-    if (paradasFiltradas.length < 2) {
+    const paradasFiltradas = targetCanonico
+        ? listaPedidos.filter((p) => p && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === targetCanonico)
+        : listaPedidos;
+
+    if (paradasFiltradas.length < 1) {
         limpiarRutaTrazada();
         return;
     }
 
-    const clustersMap = new Map();
-    paradasFiltradas.forEach((parada, idx) => {
-        const grupoKey = parada.grupoId || `GRUPO-${String(Math.ceil((idx + 1) / 4)).padStart(2, "0")}`;
-        if (!clustersMap.has(grupoKey)) clustersMap.set(grupoKey, []);
-        clustersMap.get(grupoKey).push(parada);
-    });
-
-    const listaGruposOrdenados = Array.from(clustersMap.entries())
-        .sort((a, b) => a[0].localeCompare(b[0]))
-        .map(([_, paradas]) => {
-            return paradas.sort((a, b) => {
-                const seqA = parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || a.orden || 0, 10);
-                const seqB = parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || b.orden || 0, 10);
-                return seqA - seqB;
-            });
-        });
-
+    const listaGruposOrdenados = agruparParadasPorCluster(paradasFiltradas);
     const posMensajero = window.posicionActualMensajero || null;
     const paradaTarget = window.paradaObjetivoNavegacion || paradasFiltradas.find(esParadaPendiente) || paradasFiltradas[0];
 
@@ -373,7 +440,7 @@ export async function trazarPolilineaRuta(listaPedidos, zonaFoco = null, mapaIns
 }
 
 export async function trazarRutaNavegacionInternaGPS(paradaDestino = null, centrarVista = true) {
-    const mapa = window.mapaMensajero || window.mapaInstancia || window.mapaInstanciaGlobal;
+    const mapa = obtenerInstanciaMapaActiva();
     if (!mapa || typeof google === "undefined" || !google.maps) return;
 
     const objetivo = paradaDestino || window.paradaObjetivoNavegacion;
@@ -384,7 +451,7 @@ export async function trazarRutaNavegacionInternaGPS(paradaDestino = null, centr
 
     const origenCoords = obtenerCoordenadasValidasParada(window.posicionActualMensajero);
     if (!origenCoords) {
-        if ("geolocation" in navigator) {
+        if (typeof navigator !== "undefined" && "geolocation" in navigator) {
             navigator.geolocation.getCurrentPosition(
                 (pos) => {
                     window.posicionActualMensajero = { lat: pos.coords.latitude, lng: pos.coords.longitude };
@@ -396,6 +463,9 @@ export async function trazarRutaNavegacionInternaGPS(paradaDestino = null, centr
                 },
                 { enableHighAccuracy: true, timeout: 6000 }
             );
+        } else {
+            window.posicionActualMensajero = { lat: 3.4516467, lng: -76.5319854 };
+            return trazarRutaNavegacionInternaGPS(objetivo, centrarVista);
         }
         return;
     }
@@ -406,10 +476,9 @@ export async function trazarRutaNavegacionInternaGPS(paradaDestino = null, centr
     const origenLatLng = new google.maps.LatLng(origenCoords.lat, origenCoords.lng);
     const pathVial = await obtenerPuntosRutaCalle(origenLatLng, destLatLng);
 
-    // Verificar que el objetivo no haya sido cancelado mientras se esperaba OSRM
-    if (!window.paradaObjetivoNavegacion) return;
+    if (!pathVial || !window.paradaObjetivoNavegacion) return;
 
-    if (pathVial && pathVial.length > 0) {
+    if (pathVial.length > 0) {
         window.rutaNavegacionPuntosActiva = pathVial.map((pt) => ({ lat: pt.lat(), lng: pt.lng() }));
 
         if (polylineVialNavegacion) polylineVialNavegacion.setMap(null);
@@ -444,20 +513,34 @@ export async function trazarRutaNavegacionInternaGPS(paradaDestino = null, centr
 }
 
 if (typeof window !== "undefined") {
-    setInterval(async () => {
-        if (document.hidden || watchdogEjecutando || !ultimaMapaInstancia || !ultimaListaGruposCache) return;
+    if (window.__WATCHDOG_MAPA_RUTAS__) {
+        clearInterval(window.__WATCHDOG_MAPA_RUTAS__);
+    }
+
+    window.__WATCHDOG_MAPA_RUTAS__ = setInterval(async () => {
+        const mapaActivo = obtenerInstanciaMapaActiva(ultimaMapaInstancia);
+        if (document.hidden || watchdogEjecutando || !mapaActivo) return;
+
+        const cacheGlobal = window.__CACHE_PARADAS_MACONDO__ || window.paradasRutaActiva;
+        let gruposEvaluar = ultimaListaGruposCache;
+
+        if (Array.isArray(cacheGlobal) && cacheGlobal.length > 0) {
+            const filtradas = ultimaZonaFocoCache
+                ? cacheGlobal.filter((p) => p && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === ultimaZonaFocoCache)
+                : cacheGlobal;
+            gruposEvaluar = agruparParadasPorCluster(filtradas);
+        }
+
+        if (!gruposEvaluar || gruposEvaluar.length === 0) return;
 
         watchdogEjecutando = true;
         try {
-            const estaNavegando = !!window.paradaObjetivoNavegacion || !!polylineVialNavegacion;
-            const hashActual = generarHashPendientesActual();
+            const estaNavegando = Boolean(window.paradaObjetivoNavegacion || polylineVialNavegacion);
+            const hashActual = generarHashDesdeGrupos(gruposEvaluar);
 
-            if (navegadorActivoPrevio && !estaNavegando) {
+            if ((navegadorActivoPrevio && !estaNavegando) || (!estaNavegando && hashActual !== ultimoHashPendientes)) {
                 ultimoHashPendientes = hashActual;
-                await dibujarTrazadosSecuenciales(ultimaMapaInstancia, window.posicionActualMensajero || null, ultimaListaGruposCache);
-            } else if (!estaNavegando && hashActual !== ultimoHashPendientes) {
-                ultimoHashPendientes = hashActual;
-                await dibujarTrazadosSecuenciales(ultimaMapaInstancia, window.posicionActualMensajero || null, ultimaListaGruposCache);
+                await dibujarTrazadosSecuenciales(mapaActivo, window.posicionActualMensajero || null, gruposEvaluar);
             }
 
             navegadorActivoPrevio = estaNavegando;

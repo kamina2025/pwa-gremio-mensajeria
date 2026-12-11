@@ -244,7 +244,6 @@ export const mapaControles = {
         }
 
         nuevoTema = String(nuevoTema).toUpperCase() === "DIA" ? "DIA" : "NOCHE";
-        console.log(`🎨 [MAPA_CONTROLES]: Conmutando tema de mapa a -> ${nuevoTema}`);
 
         if (iconTema) {
             iconTema.textContent = nuevoTema === "DIA" ? "☀️" : "🌙";
@@ -263,16 +262,14 @@ export const mapaControles = {
         const tieneMapId = mapa && (typeof mapa.get === "function" ? mapa.get("mapId") : mapa.mapId);
 
         if (tieneMapId && contenedorMapa) {
+            // Solo filtrar la capa interna de tiles; nunca el contenedor raíz para no invertir pines/controles
             const capaTiles = contenedorMapa.querySelector(".gm-style > div:first-child > div:first-child");
-            const objetivoFiltro = capaTiles || contenedorMapa;
-
-            if (nuevoTema === "DIA") {
-                objetivoFiltro.style.filter = "none";
-                contenedorMapa.style.backgroundColor = "#ffffff";
-            } else {
-                objetivoFiltro.style.filter = "invert(100%) hue-rotate(180deg) contrast(1.15) brightness(0.92)";
-                contenedorMapa.style.backgroundColor = "#0c080f";
+            if (capaTiles) {
+                capaTiles.style.filter = nuevoTema === "DIA"
+                    ? "none"
+                    : "invert(100%) hue-rotate(180deg) contrast(1.15) brightness(0.92)";
             }
+            contenedorMapa.style.backgroundColor = nuevoTema === "DIA" ? "#ffffff" : "#0c080f";
         } else if (mapa && typeof mapa.setOptions === "function") {
             mapa.setOptions({
                 styles: nuevoTema === "DIA" ? ESTILO_MAPA_DIA : ESTILO_MAPA_NOCHE

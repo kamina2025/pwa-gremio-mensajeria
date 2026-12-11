@@ -129,9 +129,8 @@ async function ejecutarRecargaInterna() {
         paradasFrescas.sort((a, b) => {
             const zonaA = estandarizarZonaCanonica(obtenerZonaParadaCanonica(a));
             const zonaB = estandarizarZonaCanonica(obtenerZonaParadaCanonica(b));
-            if (zonaA !== zonaB) {
-                return zonaA.localeCompare(zonaB);
-            }
+            if (zonaA !== zonaB) return zonaA.localeCompare(zonaB);
+
             const seqA = parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || a.orden || 0, 10);
             const seqB = parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || b.orden || 0, 10);
             return seqA - seqB;
@@ -142,6 +141,13 @@ async function ejecutarRecargaInterna() {
         window.paradasRutaActiva = [...paradasFrescas];
         window.pedidosGlobales = [...paradasFrescas];
 
+        // Calcular dinámicamente la primera parada pendiente en lugar de forzar índice 0
+        const idxPendiente = paradasFrescas.findIndex((p) => {
+            const est = String(p?.estado || p?.status || "").toLowerCase();
+            return est !== "entregado" && est !== "finalizado" && est !== "no-entregado";
+        });
+        const indiceActivoCalculado = idxPendiente !== -1 ? idxPendiente : 0;
+
         const mapa = await asegurarInstanciaMapaSync();
         const zonaGuardada = localStorage.getItem("zona_activa_operacion");
         const targetCanonico = zonaGuardada ? estandarizarZonaCanonica(zonaGuardada) : "TODAS";
@@ -149,7 +155,7 @@ async function ejecutarRecargaInterna() {
         if (mapa && typeof google !== "undefined" && google.maps) {
             google.maps.event.trigger(mapa, "resize");
 
-            await actualizarPuntosEnMapa(paradasFrescas, 0, { yaHidratadas: true });
+            await actualizarPuntosEnMapa(paradasFrescas, indiceActivoCalculado, { yaHidratadas: true });
 
             const paradasDeZona = targetCanonico !== "TODAS"
                 ? paradasFrescas.filter((p) => p && obtenerZonaParadaCanonica(p) === targetCanonico)
@@ -173,10 +179,13 @@ async function ejecutarRecargaInterna() {
                     mapa.setZoom(16);
                 } else {
                     mapa.fitBounds(bounds);
+                    google.maps.event.addListenerOnce(mapa, "idle", () => {
+                        if (mapa.getZoom() > 16) mapa.setZoom(16);
+                    });
                 }
             }
         } else {
-            window.pendientesParaRenderizar = { listaPedidos: paradasFrescas, indiceActivo: 0 };
+            window.pendientesParaRenderizar = { listaPedidos: paradasFrescas, indiceActivo: indiceActivoCalculado };
         }
 
         if (typeof window.renderizarParadasZonificadasUI === "function") {

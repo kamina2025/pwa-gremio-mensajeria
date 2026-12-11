@@ -153,9 +153,29 @@ export function obtenerClaseMenuRadialOverlay() {
                 <button type="button" class="cyber-btn cyber-btn-noroeste green" title="Viajar con GPS (NO)" aria-label="Viajar">🧭</button>
             `;
             this.attachEvents();
+
+            this._handleKeyDown = (e) => {
+                if (e.key === "Escape") this.cerrar();
+            };
+            document.addEventListener("keydown", this._handleKeyDown);
+
             const panes = this.getPanes();
             if (panes && panes.floatPane) {
                 panes.floatPane.appendChild(this.container);
+            }
+        }
+
+        onRemove() {
+            if (this._handleKeyDown) {
+                document.removeEventListener("keydown", this._handleKeyDown);
+                this._handleKeyDown = null;
+            }
+            if (this.container && this.container.parentNode) {
+                this.container.parentNode.removeChild(this.container);
+            }
+            this.container = null;
+            if (window.overlayMenuActivo === this) {
+                window.overlayMenuActivo = null;
             }
         }
 
@@ -204,16 +224,6 @@ export function obtenerClaseMenuRadialOverlay() {
 
         cerrar() {
             this.setMap(null);
-            if (window.overlayMenuActivo === this) {
-                window.overlayMenuActivo = null;
-            }
-        }
-
-        onRemove() {
-            if (this.container && this.container.parentNode) {
-                this.container.parentNode.removeChild(this.container);
-            }
-            this.container = null;
             if (window.overlayMenuActivo === this) {
                 window.overlayMenuActivo = null;
             }

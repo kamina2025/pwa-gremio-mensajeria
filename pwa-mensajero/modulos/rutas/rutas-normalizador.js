@@ -28,6 +28,17 @@ export function obtenerIdUnicoParada(p) {
     if (!p) return "";
     if (typeof p === "string" || typeof p === "number") return limpiarTokenId(p);
 
+    // Si es parada desdoblada de contrato pwa-cliente (RECOGIDA / ENTREGA), priorizar su id único de tramo
+    if (p.contratoId || p.tipoParada) {
+        return (
+            limpiarTokenId(p.id) ||
+            limpiarTokenId(p.idParada) ||
+            limpiarTokenId(p.id_parada) ||
+            limpiarTokenId(p.ssc) ||
+            ""
+        );
+    }
+
     return (
         limpiarTokenId(p.ssc) ||
         limpiarTokenId(p.scc) ||
@@ -38,28 +49,63 @@ export function obtenerIdUnicoParada(p) {
     );
 }
 
+/**
+ * Garantiza que para todo contrato de pwa-cliente, la parada RECOGIDA
+ * siempre preceda a su parada ENTREGA correspondiente.
+ */
+export function garantizarPrecedenciaContratos(listaParadas) {
+    if (!Array.isArray(listaParadas) || listaParadas.length < 2) return listaParadas || [];
+
+    const resultado = listaParadas.map((p) => ({ ...p }));
+    const recogidasPorContrato = new Map();
+
+    resultado.forEach((p, idx) => {
+        if (p?.contratoId && String(p.tipoParada).toUpperCase() === "RECOGIDA") {
+            recogidasPorContrato.set(String(p.contratoId), idx);
+        }
+    });
+
+    for (let i = 0; i < resultado.length; i++) {
+        const parada = resultado[i];
+        if (parada?.contratoId && String(parada.tipoParada).toUpperCase() === "ENTREGA") {
+            const idxRecogida = recogidasPorContrato.get(String(parada.contratoId));
+            if (idxRecogida !== undefined && idxRecogida > i) {
+                const [recogidaItem] = resultado.splice(idxRecogida, 1);
+                resultado.splice(i, 0, recogidaItem);
+
+                // Reindexar mapa de recogidas tras el desplazamiento
+                recogidasPorContrato.clear();
+                resultado.forEach((item, newIdx) => {
+                    if (item?.contratoId && String(item.tipoParada).toUpperCase() === "RECOGIDA") {
+                        recogidasPorContrato.set(String(item.contratoId), newIdx);
+                    }
+                });
+            }
+        }
+    }
+
+    return resultado;
+}
+
 export function ordenarParadasPorSecuencia(paradas) {
     if (!Array.isArray(paradas) || paradas.length === 0) return [];
 
-    return [...paradas].sort((a, b) => {
+    const ordenadas = [...paradas].sort((a, b) => {
         const seqA = parseInt(a.secuencia ?? a.orden ?? a.consecutivoZona ?? a.secuenciaZona ?? 0, 10);
         const seqB = parseInt(b.secuencia ?? b.orden ?? b.consecutivoZona ?? b.secuenciaZona ?? 0, 10);
         return seqA - seqB;
     });
+
+    return garantizarPrecedenciaContratos(ordenadas);
 }
 
-/**
- * Recalcula consecutivos internos por zona (1..N) y secuencias globales únicas (1..M)
- * evitando colisiones entre zonas distintas.
- * @param {Array<Object>} listaParadas
- * @returns {Array<Object>}
- */
 export function recalcularSecuenciasGlobales(listaParadas) {
     if (!Array.isArray(listaParadas)) return [];
     const TAMANO_CLUSTER = 4;
     const contadoresPorZona = new Map();
+    const listaConPrecedencia = garantizarPrecedenciaContratos(listaParadas);
 
-    return listaParadas.map((p, idxGlobal) => {
+    return listaConPrecedencia.map((p, idxGlobal) => {
         const zonaCanon = estandarizarZonaCanonica(obtenerZonaParadaCanonica(p));
         const consecZona = (contadoresPorZona.get(zonaCanon) || 0) + 1;
         contadoresPorZona.set(zonaCanon, consecZona);
@@ -121,6 +167,11 @@ export function normalizarYOrdenarColeccionParadas(listaParadasRaw) {
                 id: idLimpio,
                 ssc: limpiarTokenId(p.ssc) || idLimpio,
                 scc: limpiarTokenId(p.scc) || idLimpio,
+                contratoId: p.contratoId || null,
+                tipoParada: p.tipoParada ? String(p.tipoParada).toUpperCase() : null,
+                tokenCierre: p.tokenCierre || p.llaveToken || null,
+                remitente: p.remitente || p.puntoOrigen || null,
+                liquidacion: p.liquidacion || null,
                 destinatario: nombreCliente,
                 cliente: nombreCliente,
                 nombre_cliente: nombreCliente,
@@ -220,6 +271,7 @@ export async function buscarIndiceActivo(listaPedidosRaw) {
 if (typeof window !== "undefined") {
     Object.assign(window, {
         obtenerIdUnicoParada,
+        garantizarPrecedenciaContratos,
         ordenarParadasPorSecuencia,
         recalcularSecuenciasGlobales,
         normalizarYOrdenarColeccionParadas,

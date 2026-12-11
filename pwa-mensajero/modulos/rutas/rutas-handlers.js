@@ -6,7 +6,11 @@
 
 import { calcularRutaAisladaPorZona } from "./rutas-aislamiento.js";
 import { optimizarRutaPorProximidadZona, invertirSecuenciaRutaZona } from "./rutas-optimizacion.js";
-import { obtenerIdUnicoParada, normalizarYOrdenarColeccionParadas, recalcularSecuenciasGlobales } from "./rutas-normalizador.js";
+import {
+    obtenerIdUnicoParada,
+    normalizarYOrdenarColeccionParadas,
+    recalcularSecuenciasGlobales
+} from "./rutas-normalizador.js";
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../mensajero-persistencia.js";
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "../mapa/zonificacion/estandar-zonas.js";
 import { obtenerZonaPorCoordenadas } from "../mapa/zonificacion/geo-utils.js";
@@ -20,13 +24,49 @@ let guardandoParadaManualEnCurso = false;
 
 const SELECTORES_CAMPOS_PARADA = {
     id: ["#input-parada-id", "#modal-parada-id", "#edit-parada-id", "[name='input-parada-id']", "[name='id']"],
-    destinatario: ["#input-parada-cliente", "#modal-parada-destinatario", "#edit-parada-destinatario", "[name='input-parada-cliente']", "[name='destinatario']"],
-    direccion: ["#input-parada-direccion", "#modal-parada-direccion", "#edit-parada-direccion", "[name='input-parada-direccion']", "[name='direccion']"],
-    telefono: ["#input-parada-telefono", "#modal-parada-telefono", "#edit-parada-telefono", "[name='input-parada-telefono']", "[name='telefono']"],
+    destinatario: [
+        "#input-parada-cliente",
+        "#input-parada-destinatario",
+        "#modal-parada-destinatario",
+        "#edit-parada-destinatario",
+        "[name='input-parada-cliente']",
+        "[name='destinatario']"
+    ],
+    direccion: [
+        "#input-parada-direccion",
+        "#modal-parada-direccion",
+        "#edit-parada-direccion",
+        "[name='input-parada-direccion']",
+        "[name='direccion']"
+    ],
+    telefono: [
+        "#input-parada-telefono",
+        "#modal-parada-telefono",
+        "#edit-parada-telefono",
+        "[name='input-parada-telefono']",
+        "[name='telefono']"
+    ],
     ssc: ["#input-parada-ssc", "#modal-parada-ssc", "#edit-parada-ssc", "[name='input-parada-ssc']", "[name='ssc']"],
-    cuotaModeradora: ["#input-parada-cuota", "#modal-parada-cuota", "#edit-parada-cuota", "[name='input-parada-cuota']", "[name='cuotaModeradora']"],
-    zona: ["#input-parada-zona", "#modal-parada-zona", "#edit-parada-zona", "[name='input-parada-zona']", "[name='zona']"],
-    observaciones: ["#input-parada-observaciones", "#modal-parada-observaciones", "[name='input-parada-observaciones']", "[name='observaciones']"]
+    cuotaModeradora: [
+        "#input-parada-cuota",
+        "#modal-parada-cuota",
+        "#edit-parada-cuota",
+        "[name='input-parada-cuota']",
+        "[name='cuotaModeradora']"
+    ],
+    zona: [
+        "#input-parada-zona",
+        "#modal-parada-zona",
+        "#edit-parada-zona",
+        "[name='input-parada-zona']",
+        "[name='zona']"
+    ],
+    observaciones: [
+        "#input-parada-observaciones",
+        "#modal-parada-observaciones",
+        "[name='input-parada-observaciones']",
+        "[name='observaciones']"
+    ]
 };
 
 function obtenerElementoModalParada() {
@@ -65,20 +105,22 @@ function esCoordenadaNumericaValida(coords) {
 }
 
 async function geocodificarConVariantesCali(direccionRaw) {
-    const limpia = String(direccionRaw || "").replace(/\s+/g, " ").trim();
+    const limpia = String(direccionRaw || "")
+        .replace(/\s+/g, " ")
+        .trim();
     if (!limpia) return null;
 
-    const sinBis = limpia.replace(/\b(t\s*)?bis\b/gi, "").replace(/\s+/g, " ").trim();
+    const sinBis = limpia
+        .replace(/\b(t\s*)?bis\b/gi, "")
+        .replace(/\s+/g, " ")
+        .trim();
     const conNumeral = limpia.replace(/\s+(\d{1,3})\s*-\s*(\d{1,3})\b/, " #$1-$2");
     const ejePrincipal = limpia.split(/#| - /)[0]?.trim();
 
     const candidatos = Array.from(
-        new Set([
-            limpia,
-            conNumeral,
-            sinBis,
-            ejePrincipal && ejePrincipal.length > 4 ? ejePrincipal : null
-        ].filter(Boolean))
+        new Set(
+            [limpia, conNumeral, sinBis, ejePrincipal && ejePrincipal.length > 4 ? ejePrincipal : null].filter(Boolean)
+        )
     );
 
     for (const candidato of candidatos) {
@@ -152,13 +194,33 @@ export function vincularHandlersModalesGlobales() {
         if (!paradaObj) return;
 
         escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.id, obtenerIdUnicoParada(paradaObj));
-        escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.destinatario, paradaObj.destinatario || paradaObj.cliente || "");
-        escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.direccion, paradaObj.direccion || paradaObj.dir || "");
-        escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.telefono, paradaObj.telefono || paradaObj.tel || "");
+        escribirCampoFormularioParada(
+            modal,
+            SELECTORES_CAMPOS_PARADA.destinatario,
+            paradaObj.destinatario || paradaObj.cliente || ""
+        );
+        escribirCampoFormularioParada(
+            modal,
+            SELECTORES_CAMPOS_PARADA.direccion,
+            paradaObj.direccion || paradaObj.dir || ""
+        );
+        escribirCampoFormularioParada(
+            modal,
+            SELECTORES_CAMPOS_PARADA.telefono,
+            paradaObj.telefono || paradaObj.tel || ""
+        );
         escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.ssc, paradaObj.ssc || paradaObj.scc || "");
-        escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.cuotaModeradora, paradaObj.cuotaModeradora || paradaObj.copago || "");
+        escribirCampoFormularioParada(
+            modal,
+            SELECTORES_CAMPOS_PARADA.cuotaModeradora,
+            paradaObj.cuotaModeradora || paradaObj.copago || ""
+        );
         escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.zona, paradaObj.zona || "");
-        escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.observaciones, paradaObj.observaciones || paradaObj.notas || "");
+        escribirCampoFormularioParada(
+            modal,
+            SELECTORES_CAMPOS_PARADA.observaciones,
+            paradaObj.observaciones || paradaObj.notas || ""
+        );
     };
 
     window.mostrarModalGestionParadaUI = async function (datosParada = null) {
@@ -269,14 +331,16 @@ export function vincularHandlersModalesGlobales() {
                         scc: ssc || p.scc || cleanId,
                         cuotaModeradora: cuotaModeradora || p.cuotaModeradora || "$0",
                         observaciones: observaciones || p.observaciones || "",
-                        lat: coords ? coords.lat : (dirCambio ? null : p.lat ?? null),
-                        lng: coords ? coords.lng : (dirCambio ? null : p.lng ?? null),
-                        zona: zonaCanon !== "GENERAL" ? zonaCanon : (p.zona || "GENERAL"),
+                        lat: coords ? coords.lat : dirCambio ? null : p.lat ?? null,
+                        lng: coords ? coords.lng : dirCambio ? null : p.lng ?? null,
+                        zona: zonaCanon !== "GENERAL" ? zonaCanon : p.zona || "GENERAL",
                         updated_at: new Date().toISOString()
                     };
                 });
             } else {
-                const nuevoId = obtenerIdUnicoParada(ssc) || `PNT-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+                const nuevoId =
+                    obtenerIdUnicoParada(ssc) ||
+                    `PNT-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
                 rutaActual.push({
                     id: nuevoId,
                     ssc: ssc || nuevoId,
@@ -306,7 +370,7 @@ export function vincularHandlersModalesGlobales() {
             window.paradasRutaActiva = structuredClone(rutaNormalizada);
             window.pedidosGlobales = structuredClone(rutaNormalizada);
 
-          window.cerrarModalGestionParadaUI();
+            window.cerrarModalGestionParadaUI();
 
             if (typeof window.inicializarRutaPayload === "function") {
                 await window.inicializarRutaPayload();
@@ -347,14 +411,19 @@ export function registrarHandlersGlobales() {
         const targetCanonico = estandarizarZonaCanonica(zonaNombre);
         const cleanTargetId = obtenerIdUnicoParada(paradaId);
 
-        const todasLasParadas = (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
+        const todasLasParadas =
+            (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
         if (!todasLasParadas || todasLasParadas.length === 0) return;
 
         const paradasZona = todasLasParadas
             .filter((p) => p && obtenerZonaParadaCanonica(p) === targetCanonico)
             .map((p) => structuredClone(p));
 
-        paradasZona.sort((a, b) => parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || 0, 10) - parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || 0, 10));
+        paradasZona.sort(
+            (a, b) =>
+                parseInt(a.consecutivoZona || a.secuenciaZona || a.secuencia || 0, 10) -
+                parseInt(b.consecutivoZona || b.secuenciaZona || b.secuencia || 0, 10)
+        );
 
         const idxActual = paradasZona.findIndex((p) => obtenerIdUnicoParada(p) === cleanTargetId);
         if (idxActual === -1) return;

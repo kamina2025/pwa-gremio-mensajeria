@@ -4,12 +4,6 @@
  * Arquitectura: Validación Geodésica / Multi-Schema Parser / Zero-Dependency
  */
 
-/**
- * Verifica que un par numérico (lat, lng) represente una coordenada terrestre válida y no nula.
- * @param {number} lat
- * @param {number} lng
- * @returns {boolean}
- */
 export function esCoordenadaValida(lat, lng) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
     if (lat === 0 && lng === 0) return false;
@@ -18,11 +12,6 @@ export function esCoordenadaValida(lat, lng) {
     return true;
 }
 
-/**
- * Convierte un valor crudo (número o string con coma decimal / caracteres residuales) a float.
- * @param {*} valor
- * @returns {number}
- */
 function parsearComponenteCoordenada(valor) {
     if (typeof valor === "number") return valor;
     if (typeof valor !== "string") return NaN;
@@ -39,11 +28,6 @@ function parsearComponenteCoordenada(valor) {
     return parseFloat(limpio);
 }
 
-/**
- * Extrae y valida coordenadas numéricas de un objeto parada soportando múltiples esquemas de datos.
- * @param {Object} parada
- * @returns {{lat: number, lng: number}|null}
- */
 export function obtenerCoordenadasValidasParada(parada) {
     if (!parada || typeof parada !== "object") return null;
 
@@ -67,6 +51,8 @@ export function obtenerCoordenadasValidasParada(parada) {
         parada.coords ||
         parada.position ||
         parada.location ||
+        parada.ubicacion ||
+        parada.punto ||
         parada.geometry?.coordinates ||
         null;
 

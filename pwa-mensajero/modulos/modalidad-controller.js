@@ -38,7 +38,7 @@ export function seleccionarModalidadOperativa(modo) {
             window.alternarVistaPestaña("pestana-en-pool", true);
             break;
         case "cliente":
-            window.location.href = "../pwa-cliente/remitente/index.html";
+            window.location.href = "../pwa-cliente/index.html";
             break;
         case "bodega":
             window.alternarVistaPestaña("pestana-ruta-crear", true);

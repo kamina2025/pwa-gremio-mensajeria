@@ -94,8 +94,10 @@ export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
             return res.text();
         })
         .then((html) => {
-            contenedorFooter.innerHTML = html;
-            contenedorFooter.dataset.componenteCargado = rutaComponente;
+            if (html && html.trim().length > 0) {
+                contenedorFooter.innerHTML = html;
+                contenedorFooter.dataset.componenteCargado = rutaComponente;
+            }
         })
         .catch((err) => {
             console.error("❌ [BARRA_INFERIOR]: Error al cargar componente de barra:", err);
@@ -128,7 +130,11 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
         saldo: "pestana-monedero-saldo",
         planillas: "pestana-notificaciones-planillas",
         reportes: "pestana-notificaciones-reportes",
-        conductor: "pestana-perfil-conductor"
+        conductor: "pestana-perfil-conductor",
+        "selector-modalidad": "pestana-selector-modalidad",
+        "pedido-actual": "pestana-pedido-actual",
+        "pedidos-en-pool": "pestana-en-pool",
+        "pedidos-finalizados": "pestana-finalizados"
     };
 
     if (mapaAliases[targetId]) {
@@ -186,6 +192,14 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
         cargarPlanillasReportadasUI();
     } else if (targetId === "pestana-perfil-conductor") {
         cargarPerfilUI();
+    } else if (targetId === "pestana-monedero-saldo" || targetId === "pestana-monedero-historial") {
+        if (typeof window.calcularYRenderizarLibro === "function") {
+            window.calcularYRenderizarLibro();
+        }
+    } else if (targetId === "pestana-en-pool") {
+        sincronizarYRenderizarPool();
+    } else if (targetId === "pestana-finalizados" || targetId === "pestana-pedido-actual") {
+        sincronizarYRenderizarTransito();
     } else if (esTransicionMapa) {
         const mapaLienzo = document.getElementById("mapa-lienzo") || document.querySelector(".mapa-lienzo");
         if (mapaLienzo) {
@@ -240,7 +254,7 @@ export function seleccionarModalidadOperativa(modo) {
     };
 
     if (modo === "cliente") {
-        window.location.href = "../pwa-cliente/remitente/index.html";
+        window.location.href = "../pwa-cliente/index.html";
         return;
     }
 
@@ -253,6 +267,7 @@ Object.assign(window, {
     alternarVistaPestaña,
     alternarVista: alternarVistaPestaña,
     navegarA: (rutaVista, forzar = true) => alternarVistaPestaña(rutaVista, forzar),
+    navegarVistaSidebar: (rutaVista) => alternarVistaPestaña(rutaVista, true),
     manejarNavegacionSidebar: (btnNav) =>
         manejarNavegacionSidebar(btnNav, (targetId) => alternarVistaPestaña(targetId, true)),
     manejarClicSubmenu,
@@ -291,7 +306,10 @@ async function inicializarConsolaYMenu() {
             ImportadorMasivoMensajero.vincularEscuchas();
         }
 
-        inicializarMapaMensajero();
+        if (vistaInicial !== "mapa-fullscreen-container") {
+            inicializarMapaMensajero();
+        }
+
         await inicializarRutaPayload();
 
         configurarEventosFormularioNovedad(
@@ -302,6 +320,7 @@ async function inicializarConsolaYMenu() {
 
         if (typeof sincronizarYRenderizarPool === "function") await sincronizarYRenderizarPool();
         if (typeof sincronizarYRenderizarTransito === "function") await sincronizarYRenderizarTransito();
+        if (typeof window.calcularYRenderizarLibro === "function") window.calcularYRenderizarLibro();
 
         alternarVistaPestaña(vistaInicial, true);
         console.log("✅ [PWA_INIT]: Inicialización completada.");
@@ -401,6 +420,45 @@ function notificarTactico(titulo, mensaje, estado = "info", duracion = 2500) {
     }
 }
 
+function sincronizarListaGlobalYRAM(paradas = []) {
+    const seguras = Array.isArray(paradas) ? paradas : [];
+    const lista = obtenerListaPedidosGlobal();
+    lista.length = 0;
+    lista.push(...seguras);
+
+    window.__CACHE_PARADAS_MACONDO__ = seguras;
+    window.paradasMemoriaLocal = seguras;
+    window.paradasRutaActiva = seguras;
+    window.pedidosGlobales = seguras;
+}
+
+function resolverClaveParada(parada) {
+    return String(parada?.id || parada?.ssc || parada?.scc || "").trim();
+}
+
+function obtenerDatosConductorLocal() {
+    let perfilObj = {};
+    try {
+        const raw = localStorage.getItem("perfil_conductor_macondo") || localStorage.getItem("MACONDO_PERFIL_CONDUCTOR");
+        if (raw) perfilObj = JSON.parse(raw);
+    } catch {
+        perfilObj = {};
+    }
+
+    return {
+        nombre:
+            perfilObj.nombreCompleto ||
+            perfilObj.nombre ||
+            localStorage.getItem("nombreMensajero") ||
+            "Mensajero Acreditado",
+        placa:
+            perfilObj.placa ||
+            perfilObj.placaVehiculo ||
+            localStorage.getItem("placaMensajero") ||
+            "MXX-000"
+    };
+}
+
 window.registrarIntentoLlamada = () => {
     registrarLlamadaFlujo(
         () => obtenerLlamadasRealizadas(),
@@ -411,23 +469,22 @@ window.registrarIntentoLlamada = () => {
 
 window.refrescarConsolaOperacionesUI = async (paradasOpcionales) => {
     const paradas = paradasOpcionales || (await obtenerParadasGuardadas());
-    const lista = obtenerListaPedidosGlobal();
-    lista.length = 0;
-    lista.push(...(Array.isArray(paradas) ? paradas : []));
+    sincronizarListaGlobalYRAM(paradas);
     await determinarSiguientePedidoActivo();
     refrescarUI();
 };
 
 window.prepararEdicionParadaUI = (idParada) => {
-    const parada = obtenerListaPedidosGlobal().find((p) => p.id === idParada);
+    const targetId = String(idParada || "").trim();
+    const parada = obtenerListaPedidosGlobal().find((p) => resolverClaveParada(p) === targetId);
     if (!parada) return;
 
     const campos = {
-        "edit-parada-id": parada.id,
+        "edit-parada-id": resolverClaveParada(parada),
         "edit-parada-destinatario": parada.destinatario || "",
         "edit-parada-direccion": parada.direccion || "",
         "edit-parada-telefono": parada.telefono || "",
-        "edit-parada-ssc": parada.ssc || "",
+        "edit-parada-ssc": parada.ssc || parada.scc || "",
         "edit-parada-cuota": parada.cuotaModeradora || ""
     };
 
@@ -478,17 +535,14 @@ window.agregarParadaLocal = async (nuevaParadaDatos) => {
 
     rutaActual.push(nuevaParada);
     await guardarRutaZonificada(rutaActual);
-
-    const lista = obtenerListaPedidosGlobal();
-    lista.length = 0;
-    lista.push(...rutaActual);
+    sincronizarListaGlobalYRAM(rutaActual);
 
     await determinarSiguientePedidoActivo();
     refrescarUI();
 };
 
 window.guardarParadaManualUI = async () => {
-    const id = document.getElementById("edit-parada-id")?.value;
+    const id = String(document.getElementById("edit-parada-id")?.value || "").trim();
     const destinatario = document.getElementById("edit-parada-destinatario")?.value.trim();
     const direccion = document.getElementById("edit-parada-direccion")?.value.trim();
     const telefono = document.getElementById("edit-parada-telefono")?.value.trim();
@@ -513,22 +567,21 @@ window.guardarParadaManualUI = async () => {
         if (id) {
             let rutaActual = (await obtenerParadasGuardadas()) || [];
             rutaActual = rutaActual.map((p) =>
-                p.id === id
+                resolverClaveParada(p) === id
                     ? {
                           ...p,
                           destinatario,
                           direccion,
                           telefono: telefono || "3000000000",
                           ssc: ssc || "N/A",
-                          cuotaModeradora: cuotaModeradora || "$0"
+                          cuotaModeradora: cuotaModeradora || "$0",
+                          updated_at: new Date().toISOString()
                       }
                     : p
             );
 
             await guardarRutaZonificada(rutaActual);
-            const lista = obtenerListaPedidosGlobal();
-            lista.length = 0;
-            lista.push(...rutaActual);
+            sincronizarListaGlobalYRAM(rutaActual);
 
             await determinarSiguientePedidoActivo();
             refrescarUI();
@@ -568,15 +621,19 @@ window.generarPlanillaDesdeRuta = async () => {
         progreso: 30
     });
 
+    const conductor = obtenerDatosConductorLocal();
+
     const nuevaPlanilla = {
-        scc: paradasActuales.map((p) => p.ssc || p.id).join(", "),
+        scc: paradasActuales.map((p) => p.ssc || p.scc || p.id).join(", "),
         fecha: new Date().toLocaleDateString("es-CO"),
-        nombreMensajero: localStorage.getItem("nombreMensajero") || "Mensajero Acreditado",
-        placaMensajero: localStorage.getItem("placaMensajero") || "MXX-000",
-        estadoScc: paradasActuales.every((p) => p.estado === "FINALIZADO") ? "Entregado" : "Devuelto",
+        nombreMensajero: conductor.nombre,
+        placaMensajero: conductor.placa,
+        estadoScc: paradasActuales.every((p) => p.estado === "FINALIZADO" || p.estado === "ENTREGADO")
+            ? "Entregado"
+            : "Devuelto",
         paradas: paradasActuales.map((p) => ({
             id: p.id,
-            ssc: p.ssc || p.id,
+            ssc: p.ssc || p.scc || p.id,
             destinatario: p.destinatario || "Cliente General",
             direccion: p.direccion || "Dirección no especificada",
             telefono: p.telefono || "N/A",

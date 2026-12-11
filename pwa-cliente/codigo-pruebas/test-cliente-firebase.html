@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Test E2E · pwa-cliente ↔ Firebase Spark</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #061511;
+      color: #eef7f2;
+      margin: 0;
+      padding: 24px;
+    }
+    .contenedor {
+      max-width: 780px;
+      margin: 0 auto;
+      background: #0c241d;
+      border: 1px solid #1d4a3c;
+      border-radius: 14px;
+      padding: 20px;
+    }
+    h1 { margin-top: 0; font-size: 1.25rem; color: #f6b93b; }
+    .resumen {
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: #071914;
+      border: 1px solid #265949;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { padding: 10px; border-bottom: 1px solid #1a3f33; text-align: left; }
+    .pass { color: #2ee59d; font-weight: 800; }
+    .fail { color: #ff6b6b; font-weight: 800; }
+    button {
+      background: #2ee59d;
+      color: #061511;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-bottom: 14px;
+    }
+    pre {
+      background: #040f0c;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      color: #9ec4b5;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="contenedor">
+    <h1>🌱 Auditoría de Conexión: pwa-cliente ↔ Firebase Realtime DB</h1>
+    <button id="btn-ejecutar" type="button">▶ Ejecutar Suite de Pruebas</button>
+    <div id="resumen-suite" class="resumen">Esperando ejecución...</div>
+    <table>
+      <thead>
+        <tr>
+          <th>Caso de Prueba</th>
+          <th>Estado</th>
+          <th>Detalle Técnico</th>
+        </tr>
+      </thead>
+      <tbody id="tabla-resultados"></tbody>
+    </table>
+    <pre id="consola-log"></pre>
+  </div>
+
+  <script type="module">
+    import { FIREBASE_DB_URL, STORAGE_KEYS } from "../modulos/cliente-config.js";
+    import {
+      publicarPedidoEnFirebase,
+      guardarPedidoEnPool,
+      obtenerEnviosLocales
+    } from "../modulos/cliente-persistencia.js";
+    import {
+      calcularLiquidacionTrayecto,
+      generarTokenDeterminista
+    } from "../modulos/cliente-tarifas-gps.js";
+
+    const tabla = document.getElementById("tabla-resultados");
+    const resumen = document.getElementById("resumen-suite");
+    const consola = document.getElementById("consola-log");
+
+    function log(msg) {
+      consola.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+    }
+
+    function registrarFila(nombre, ok, detalle) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${nombre}</td>
+        <td class="${ok ? "pass" : "fail"}">${ok ? "PASS" : "FAIL"}</td>
+        <td>${detalle}</td>
+      `;
+      tabla.appendChild(tr);
+      return ok;
+    }
+
+    async function ejecutarSuite() {
+      tabla.innerHTML = "";
+      consola.textContent = "";
+      let exitosas = 0;
+      const total = 5;
+
+      const idTest = `#SOL-E2E-${Math.floor(1000 + Math.random() * 9000)}`;
+      const claveSegura = idTest.replace(/[.#$\[\]\/]/g, "_");
+      const urlNodo = `${FIREBASE_DB_URL}/pool_pedidos/${claveSegura}.json`;
+
+      log(`Iniciando suite contra ${FIREBASE_DB_URL}`);
+
+      // PRUEBA 1: URL configurada correctamente
+      const urlValida = FIREBASE_DB_URL.includes("firebaseio.com");
+      if (registrarFila("1. Endpoint Firebase Configurado", urlValida, FIREBASE_DB_URL)) exitosas++;
+
+      // PRUEBA 2: Cálculo tarifario y generación de Token
+      const liq = calcularLiquidacionTrayecto(5.0, 0);
+      const token = generarTokenDeterminista(idTest);
+      const calculoOk = liq.tarifaServicioCop === 500 && token.startsWith("MCD-");
+      if (
+        registrarFila(
+          "2. Motor Tarifario y Llave Token",
+          calculoOk,
+          `Honorario: $${liq.honorarioMensajeroCop} | Red: $${liq.tarifaServicioCop} | Token: ${token}`
+        )
+      ) exitosas++;
+
+      // PRUEBA 3: Publicación real vía cliente-persistencia.js
+      const pedidoPrueba = {
+        id: idTest,
+        tokenCierre: token,
+        origenTipo: "TEST_MODULAR",
+        remitente: "Suite Diagnóstico",
+        puntoRecogida: "Comuna 8, Cali",
+        destinatario: "Destino Test",
+        direccion: "Barrio Obrero, Cali",
+        carga: "Caja Test E2E",
+        liquidacion: {
+          honorario_mensajero_cop: liq.honorarioMensajeroCop,
+          tarifa_servicio_cop: liq.tarifaServicioCop,
+          cobro_total_cliente_cop: liq.totalClienteCop
+        },
+        estado: "POOL_DISPONIBLE",
+        fechaCreacion: new Date().toISOString()
+      };
+
+      const publicado = await publicarPedidoEnFirebase(pedidoPrueba);
+      if (
+        registrarFila(
+          "3. Escritura en /pool_pedidos (publicarPedidoEnFirebase)",
+          publicado,
+          publicado ? `Nodo ${claveSegura} escrito correctamente` : "Fallo HTTP o sin conexión"
+        )
+      ) exitosas++;
+
+      // PRUEBA 4: Verificación de lectura remota (GET)
+      let lecturaOk = false;
+      try {
+        const resGet = await fetch(urlNodo, { cache: "no-store" });
+        const remoto = await resGet.json();
+        lecturaOk = Boolean(remoto && remoto.id === idTest && remoto.estado === "POOL_DISPONIBLE");
+        log(`Lectura remota: ${JSON.stringify(remoto)}`);
+      } catch (e) {
+        log(`Error en lectura remota: ${e.message}`);
+      }
+      if (
+        registrarFila(
+          "4. Lectura y Validación de Esquema en Nube",
+          lecturaOk,
+          lecturaOk ? "Estructura JSON íntegra en Realtime DB" : "No se encontró el nodo en Firebase"
+        )
+      ) exitosas++;
+
+      // PRUEBA 5: Persistencia Local + Limpieza total (Nube y localStorage)
+      guardarPedidoEnPool(pedidoPrueba, false);
+      const existeLocal = obtenerEnviosLocales().some((p) => p.id === idTest);
+
+      // Limpiar registro de prueba de localStorage y Firebase
+      const filtrados = obtenerEnviosLocales().filter((p) => p.id !== idTest);
+      localStorage.setItem(STORAGE_KEYS.POOL_PEDIDOS, JSON.stringify(filtrados));
+      const resDel = await fetch(urlNodo, { method: "DELETE" });
+
+      const limpiezaOk = existeLocal && resDel.ok;
+      if (
+        registrarFila(
+          "5. Persistencia Local y Autolimpieza de Prueba",
+          limpiezaOk,
+          limpiezaOk ? "Guardado local verificado y nodo de prueba purgado" : "Error limpiando datos de prueba"
+        )
+      ) exitosas++;
+
+      resumen.innerText = `RESULTADO: ${exitosas} / ${total} PRUEBAS EXITOSAS`;
+      resumen.style.borderColor = exitosas === total ? "#2ee59d" : "#ff6b6b";
+    }
+
+    document.getElementById("btn-ejecutar").addEventListener("click", ejecutarSuite);
+    ejecutarSuite();
+  </script>
+</body>
+</html>

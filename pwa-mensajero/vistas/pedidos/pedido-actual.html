@@ -1,4 +1,33 @@
-<div class=vista-header>
-    <h2>// PEDIDOS ACTUAL</h2>
-    <h3> Datos relevantes del pedido actual</h3>
+<div class="vista-header">
+    <h2>// PEDIDO ACTUAL EN CURSO</h2>
+    <h3>Control paso a paso del recorrido: Recogida (Inicio) → Entrega (Final)</h3>
 </div>
+
+<!-- VISOR DE VECTORES GPS INICIO Y FINAL -->
+<section class="panel-maquina" style="margin-bottom: 12px; border-color: var(--neon-blue, #00e5ff);">
+    <div class="header-status" style="margin-bottom: 6px;">
+        <span style="color: var(--neon-blue, #00e5ff); font-weight: bold;">[TELEMETRÍA_INICIO_FINAL]</span>
+        <button
+            type="button"
+            class="btn-terminal btn-crypto"
+            onclick="enfocarRecorridoContratoEnMapa()"
+            style="padding: 5px 10px; font-size: 0.75rem;"
+        >
+            🗺️ PROYECTAR EN MAPA
+        </button>
+    </div>
+    <div id="visor-coordenadas-contrato">
+        <span style="color: #aaa; font-family: monospace; font-size: 0.78rem;">
+            Cargando coordenadas de inicio y final del contrato activo...
+        </span>
+    </div>
+</section>
+
+<!-- TARJETA DINÁMICA DEL PASO ACTIVO (RENDERIZADA POR mensajero-ui.js) -->
+<section id="panel-pedido-activo" class="panel-consola-activa">
+    <div id="contenedor-tarjeta-activa">
+        <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
+            [ESPERANDO_CUSTODIA] Acepte un contrato en "Pedidos en Pool" para iniciar el recorrido.
+        </div>
+    </div>
+</section>

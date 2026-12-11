@@ -13,6 +13,15 @@ const ESTADOS_PARADA = {
     'no-entregado': { color: '#ff3366', glow: '#ff8080', tag: 'FAIL_ERR', path: '<path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" fill="currentColor"/>' }
 };
 
+function escaparXML(valor) {
+    return String(valor ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+}
+
 export function obtenerPaletaEstado(estado) {
     const est = String(estado || 'asignado').toLowerCase().trim();
     return ESTADOS_PARADA[est] || ESTADOS_PARADA['asignado'];
@@ -43,7 +52,7 @@ export function obtenerStringSVGParadaCyberpunk(params = {}) {
     
     const txtCausalLimpia = String(params.causal || params.motivo_fallo || '').trim().toUpperCase();
     const txtCausal = (estadoLimpio === 'no-entregado' && txtCausalLimpia.length > 0) 
-        ? txtCausalLimpia.substring(0, 8) 
+        ? escaparXML(txtCausalLimpia.substring(0, 8)) 
         : null;
 
     return `
@@ -54,21 +63,18 @@ export function obtenerStringSVGParadaCyberpunk(params = {}) {
                 <text x="27" y="7.5" fill="#ffffff" font-family="'Fira Code', 'Roboto Mono', monospace" font-weight="900" font-size="7.5" text-anchor="middle" dominant-baseline="central" letter-spacing="0.5">${txtCausal}</text>
             ` : ''}
 
-            <!-- Halo exterior ligero sin filtros feGaussianBlur costosos -->
             <polygon points="3,14 51,14 51,48 33,48 27,65 21,48 3,48" 
                      fill="none" 
                      stroke="${colorGlow}" 
                      stroke-width="1.2" 
                      opacity="0.45"/>
 
-            <!-- Pin Base Hexagonal Biselado Sci-Fi -->
             <polygon points="4,15 50,15 50,47 32,47 27,64 22,47 4,47" 
                      fill="#080c14" 
                      stroke="${colorFill}" 
                      stroke-width="2.5" 
                      stroke-linejoin="round"/>
 
-            <!-- Marco Interno Neón -->
             <polygon points="7,18 47,18 47,44 7,44" 
                      fill="none" 
                      stroke="${colorGlow}" 
@@ -76,18 +82,14 @@ export function obtenerStringSVGParadaCyberpunk(params = {}) {
                      stroke-dasharray="3 2" 
                      opacity="0.55"/>
 
-            <!-- Indicador Numérico de Secuencia Dinámico -->
             <text x="19" y="31" fill="#ffffff" font-family="'Fira Code', 'Roboto', sans-serif" font-weight="900" font-size="14" text-anchor="middle" dominant-baseline="central">${seqStr}</text>
 
-            <!-- Separador Vertical HUD -->
             <line x1="28" y1="23" x2="28" y2="39" stroke="${colorFill}" stroke-width="1.5" opacity="0.7"/>
 
-            <!-- Icono Vectorial SVG Técnico del Estado -->
             <g transform="translate(32, 23) scale(0.65)" fill="${colorFill}">
                 ${config.path}
             </g>
 
-            <!-- Anclaje Táctico Inferior -->
             <circle cx="27" cy="64" r="3.5" fill="#080c14" stroke="${colorFill}" stroke-width="1.5"/>
             <circle cx="27" cy="64" r="1.2" fill="${colorGlow}"/>
         </g>
@@ -110,11 +112,13 @@ export function crearIconoParadaCyberpunkSVG(params = {}) {
 }
 
 export function crearIconoParadaRadarSVG(colorFill = "#00e5ff", colorStroke = "#ffffff") {
+    const fillSeguro = escaparXML(colorFill);
+    const strokeSeguro = escaparXML(colorStroke);
     const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 100 100">
-        <rect x="5" y="5" width="90" height="90" fill="#080c14" fill-opacity="0.6" stroke="${colorFill}" stroke-width="6" rx="10"/>
-        <circle cx="50" cy="50" r="32" fill="none" stroke="${colorStroke}" stroke-width="5" stroke-dasharray="4 4"/>
-        <circle cx="50" cy="50" r="6" fill="${colorFill}"/>
+        <rect x="5" y="5" width="90" height="90" fill="#080c14" fill-opacity="0.6" stroke="${fillSeguro}" stroke-width="6" rx="10"/>
+        <circle cx="50" cy="50" r="32" fill="none" stroke="${strokeSeguro}" stroke-width="5" stroke-dasharray="4 4"/>
+        <circle cx="50" cy="50" r="6" fill="${fillSeguro}"/>
     </svg>`.trim();
     
     const encoded = encodeURIComponent(svg)

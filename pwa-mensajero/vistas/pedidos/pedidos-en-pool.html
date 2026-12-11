@@ -1,4 +1,30 @@
-<div class=vista-header>
-    <h2>// PEDIDOS EN LA POOL</h2>
-    <h3> Aqui estaran los pedidos en la pool de espera para autoasignarse</h3>
+<div class="vista-header">
+    <h2>// PEDIDOS EN POOL</h2>
+    <h3>Contratos ciudadanos y de comercios aliados disponibles para custodia</h3>
+</div>
+
+<section class="panel-maquina" style="margin-bottom: 12px;">
+    <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <div>
+            <span style="color: var(--crypto-secure, #00ff66); font-weight: bold;">[NODO_POOL: FIREBASE_LIVE]</span>
+            <span id="badge-pool-contador" style="margin-left: 8px; color: var(--neon-blue, #00e5ff); font-family: monospace;">
+                0 DISPONIBLES
+            </span>
+        </div>
+
+        <button
+            type="button"
+            class="btn-terminal btn-crypto"
+            onclick="sincronizarYRenderizarPool()"
+            style="padding: 6px 12px; font-size: 0.78rem;"
+        >
+            ↻ ACTUALIZAR_POOL
+        </button>
+    </div>
+</section>
+
+<div id="pool-pedidos-dinamico">
+    <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
+        [POOL_SYNC] Consultando ofertas abiertas en la red Macondo...
+    </div>
 </div>

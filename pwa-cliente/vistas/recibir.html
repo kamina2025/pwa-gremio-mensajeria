@@ -1,0 +1,76 @@
+<div class="banner-solarpunk">
+  <div class="banner-icono" aria-hidden="true">📬</div>
+  <div class="banner-contenido">
+    <strong>Estación Ciudadana de Recepción</strong>
+    <p>
+      Rastrea un paquete o domicilio que viene hacia ti y muestra tu Llave Token al mensajero para validar la entrega
+      física.
+    </p>
+  </div>
+</div>
+
+<article class="card-solar">
+  <div class="card-header-solar">
+    <h2><span>01</span> Monitoreo de Custodia Entrante</h2>
+  </div>
+  <p class="texto-suave mb-3">
+    Introduce el código de envío (ej. <strong>#SOL-4821</strong> o <strong>#ALI-3012</strong>) o selecciona uno de tus
+    pedidos recientes.
+  </p>
+
+  <form id="form-buscar-contrato" class="input-con-geo" novalidate>
+    <label for="id-contrato-buscar" class="sr-only">Código de contrato</label>
+    <input type="text" class="input-solar" id="id-contrato-buscar" placeholder="Ej: #SOL-4821" autocomplete="off" />
+    <button type="submit" class="btn-geo-solar">🔍 Rastrear</button>
+  </form>
+
+  <div id="chips-envios-recientes-receptor" class="chips-rapidos-row"></div>
+</article>
+
+<article class="card-solar card-recepcion-activa" id="panel-estado-entrega" style="display: none" aria-live="polite">
+  <div class="card-header-solar">
+    <h2><span>🛡️</span> Contrato Comprometido</h2>
+    <span class="badge-contrato" id="txt-id-activo">#SOL-0000</span>
+  </div>
+
+  <div class="telemetria-recepcion-box">
+    <div class="rec-fila">
+      <span class="rec-lbl">Estado de Custodia:</span>
+      <strong class="rec-val verde" id="rec-estado-texto">CUSTODIO_EN_RUTA</strong>
+    </div>
+    <div class="rec-fila">
+      <span class="rec-lbl">Origen / Comercio:</span>
+      <span class="rec-val" id="rec-origen-texto">Nodo Remitente</span>
+    </div>
+    <div class="rec-fila">
+      <span class="rec-lbl">Destino de Entrega:</span>
+      <span class="rec-val" id="rec-destino-texto">Dirección de entrega</span>
+    </div>
+    <div class="rec-fila">
+      <span class="rec-lbl">Contenido / Comanda:</span>
+      <span class="rec-val" id="rec-carga-texto">Paquete ciudadano</span>
+    </div>
+    <div class="rec-fila">
+      <span class="rec-lbl">Valor de Recaudo:</span>
+      <strong class="rec-val dorado" id="rec-recaudo-texto">$0 COP</strong>
+    </div>
+  </div>
+
+  <div class="bloque-token-solarpunk">
+    <span class="token-titulo">🔑 LLAVE DE CIERRE DE CONTRATO (Firma Token)</span>
+    <p class="texto-suave mt-1 mb-2">
+      Muestra este código al mensajero cuando tengas el pedido físicamente en tus manos para confirmar la recepción.
+    </p>
+    <div class="token-visor-solar" id="token-display">MCD-00000-SIG</div>
+  </div>
+
+  <div class="acciones-formulario mt-3">
+    <button
+      type="button"
+      class="btn-solar btn-solar-primario"
+      id="btn-confirmar-recepcion-fisica"
+      data-action="confirmar-recepcion">
+      ✅ Confirmar Pedido Recibido en Mano
+    </button>
+  </div>
+</article>

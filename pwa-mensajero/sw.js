@@ -4,7 +4,7 @@
  * Arquitectura: Precache Core Completo + Caché Dinámica ES6 + Bypass RTDB/OSRM
  */
 
-const CACHE_NAME = "pwa-mensajero-v2.6.0";
+const CACHE_NAME = "pwa-mensajero-v2.7.0";
 
 const CORE_ASSETS = [
     "./",

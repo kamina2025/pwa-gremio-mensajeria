@@ -42,8 +42,8 @@ function escaparAtributoHTML(valor) {
 }
 
 /**
- * Normaliza un contrato publicado por pwa-cliente para que sea 100% compatible
- * con las vistas y cálculos de pwa-mensajero sin perder ningún campo original.
+ * Normaliza un contrato publicado por pwa-cliente preservando con prioridad
+ * las coordenadas exactas verificadas en el mapa ciudadano.
  */
 export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
     const idCanonico = String(raw.id || keyFallback || "#SOL-0000").trim();
@@ -52,6 +52,17 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
     const honorarioMensajero = Number(raw.liquidacion?.honorario_mensajero_cop ?? raw.neto ?? raw.tarifa ?? 0);
     const tarifaRed = Number(raw.liquidacion?.tarifa_servicio_cop ?? raw.mutual ?? 0);
     const totalCliente = Number(raw.liquidacion?.cobro_total_cliente_cop ?? honorarioMensajero + tarifaRed);
+
+    // Extraer coordenadas de origen desde cualquier variante de esquema
+    const latOrig = Number(raw.latOrigen ?? raw.coordsOrigen?.lat ?? 0);
+    const lngOrig = Number(raw.lngOrigen ?? raw.coordsOrigen?.lng ?? raw.coordsOrigen?.lon ?? 0);
+
+    // Extraer coordenadas de destino desde cualquier variante de esquema
+    const latDest = Number(raw.lat ?? raw.coordsDestino?.lat ?? 0);
+    const lngDest = Number(raw.lng ?? raw.coordsDestino?.lng ?? raw.coordsDestino?.lon ?? 0);
+
+    const tieneOrigValido = Math.abs(latOrig) > 0.1 && Math.abs(lngOrig) > 0.1;
+    const tieneDestValido = Math.abs(latDest) > 0.1 && Math.abs(lngDest) > 0.1;
 
     return {
         ...raw,
@@ -67,6 +78,12 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         carga: raw.carga || "Paquete Estándar",
         masaTotal: raw.masaTotal || "1.5 kg",
         paradas: raw.paradas || (Array.isArray(raw.puntos) ? raw.puntos.length : 1),
+        latOrigen: tieneOrigValido ? latOrig : 0,
+        lngOrigen: tieneOrigValido ? lngOrig : 0,
+        coordsOrigen: tieneOrigValido ? { lat: latOrig, lng: lngOrig } : null,
+        lat: tieneDestValido ? latDest : 0,
+        lng: tieneDestValido ? lngDest : 0,
+        coordsDestino: tieneDestValido ? { lat: latDest, lng: lngDest } : null,
         liquidacion: {
             honorario_mensajero_cop: honorarioMensajero,
             tarifa_servicio_cop: tarifaRed,
@@ -77,7 +94,6 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         estado: raw.estado || "POOL_DISPONIBLE"
     };
 }
-
 // =============================================================================
 // 1. GESTIÓN Y PERSISTENCIA DE LA MÁQUINA DE ESTADOS LOCAL
 // =============================================================================
@@ -474,9 +490,21 @@ function buscarContratoEnDiccionario(diccionario, idBuscado) {
  * Desdobla un contrato aceptado de la Pool en 2 paradas operativas (Inicio Recogida -> Final Entrega)
  * y las persiste en la Ruta Activa (IndexedDB + localStorage) para Pedido Actual y el Mapa.
  */
+/**
+ * Desdobla un contrato aceptado de la Pool en 2 paradas operativas (Recogida -> Entrega)
+ * conservando las coordenadas exactas fijadas por el cliente.
+ */
 export function convertirContratoAParadasRuta(contratoRaw) {
     const c = normalizarContratoMacondo(contratoRaw);
     const zonaOperativa = c.zona || "ZONA_ACTIVA";
+
+    const latInicio = Number(c.latOrigen || c.coordsOrigen?.lat || 0);
+    const lngInicio = Number(c.lngOrigen || c.coordsOrigen?.lng || 0);
+    const origVerificado = Math.abs(latInicio) > 0.1 && Math.abs(lngInicio) > 0.1;
+
+    const latFinal = Number(c.lat || c.coordsDestino?.lat || 0);
+    const lngFinal = Number(c.lng || c.coordsDestino?.lng || 0);
+    const destVerificado = Math.abs(latFinal) > 0.1 && Math.abs(lngFinal) > 0.1;
 
     const paradaInicio = {
         id: `${c.id}-INICIO`,
@@ -490,8 +518,9 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         direccion: c.puntoRecogida,
         telefono: c.telefonoRemitente || c.telefono || "N/A",
         carga: `[RECOGER] ${c.carga}`,
-        lat: Number(c.coordsOrigen?.lat || 0),
-        lng: Number(c.coordsOrigen?.lng || 0),
+        lat: origVerificado ? latInicio : 0,
+        lng: origVerificado ? lngInicio : 0,
+        coordenadasVerificadasCliente: origVerificado,
         estado: "ASIGNADO",
         tokenCierre: ""
     };
@@ -508,8 +537,9 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         direccion: c.direccion,
         telefono: c.telefonoDestinatario || c.telefono || "N/A",
         carga: `[ENTREGAR] ${c.carga}`,
-        lat: Number(c.coordsDestino?.lat || c.lat || 0),
-        lng: Number(c.coordsDestino?.lng || c.lng || 0),
+        lat: destVerificado ? latFinal : 0,
+        lng: destVerificado ? lngFinal : 0,
+        coordenadasVerificadasCliente: destVerificado,
         estado: "ASIGNADO",
         tokenCierre: c.tokenCierre,
         liquidacion: c.liquidacion
@@ -517,7 +547,6 @@ export function convertirContratoAParadasRuta(contratoRaw) {
 
     return [paradaInicio, paradaFinal];
 }
-
 export async function inyectarContratoEnRutaActiva(contratoEnTransito) {
     const nuevasParadas = convertirContratoAParadasRuta(contratoEnTransito);
     const actuales = await obtenerParadasGuardadas();

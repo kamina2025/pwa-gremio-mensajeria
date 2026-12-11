@@ -22,6 +22,18 @@ if (typeof window !== "undefined") {
 
 let guardandoParadaManualEnCurso = false;
 
+const VIAS_ESTANDAR_MENSAJERO = [
+    { value: "Calle", label: "Calle (Cll)" },
+    { value: "Carrera", label: "Carrera (Cra)" },
+    { value: "Avenida", label: "Avenida (Av)" },
+    { value: "Avenida Calle", label: "Av. Calle (AC)" },
+    { value: "Avenida Carrera", label: "Av. Carrera (AK)" },
+    { value: "Transversal", label: "Transversal (Tv)" },
+    { value: "Diagonal", label: "Diagonal (Dg)" },
+    { value: "Autopista", label: "Autopista (Aut)" },
+    { value: "Circular", label: "Circular (Cir)" }
+];
+
 const SELECTORES_CAMPOS_PARADA = {
     id: ["#input-parada-id", "#modal-parada-id", "#edit-parada-id", "[name='input-parada-id']", "[name='id']"],
     destinatario: [
@@ -77,6 +89,14 @@ function obtenerElementoModalParada() {
     );
 }
 
+function obtenerInputDireccionModal(modal) {
+    for (const sel of SELECTORES_CAMPOS_PARADA.direccion) {
+        const el = (modal && modal.querySelector(sel)) || document.querySelector(sel);
+        if (el) return el;
+    }
+    return null;
+}
+
 function leerCampoFormularioParada(modal, selectores) {
     for (const sel of selectores) {
         const el = (modal && modal.querySelector(sel)) || document.querySelector(sel);
@@ -104,11 +124,217 @@ function esCoordenadaNumericaValida(coords) {
     return Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && lng !== 0;
 }
 
-async function geocodificarConVariantesCali(direccionRaw) {
+function inferirViaCruceMensajero(viaTipo) {
+    const t = String(viaTipo || "").toLowerCase();
+    if (t.includes("carrera") || t.includes("transversal")) return "Calle";
+    if (t.includes("calle") || t.includes("diagonal") || t.includes("autopista")) return "Carrera";
+    return "Calle";
+}
+
+function parsearDireccionModalCali(texto) {
+    const match = String(texto || "")
+        .trim()
+        .match(
+            /^(calle|cll|cl|carrera|cra|kr|cr|avenida\s+calle|ac|avenida\s+carrera|ak|avenida|av|transversal|tv|trv|diagonal|dg|diag|autopista|aut|circular|cir)\.?\s+([0-9a-zA-Z\s]+?)\s*(?:#|no\.?|n°)\s*([0-9a-zA-Z\s]+?)(?:\s*[-–]\s*([0-9a-zA-Z]+))?(?:,.*)?$/i
+        );
+    if (!match) return null;
+
+    const mapa = {
+        calle: "Calle",
+        cll: "Calle",
+        cl: "Calle",
+        carrera: "Carrera",
+        cra: "Carrera",
+        kr: "Carrera",
+        cr: "Carrera",
+        "avenida calle": "Avenida Calle",
+        ac: "Avenida Calle",
+        "avenida carrera": "Avenida Carrera",
+        ak: "Avenida Carrera",
+        avenida: "Avenida",
+        av: "Avenida",
+        transversal: "Transversal",
+        tv: "Transversal",
+        trv: "Transversal",
+        diagonal: "Diagonal",
+        dg: "Diagonal",
+        diag: "Diagonal",
+        autopista: "Autopista",
+        aut: "Autopista",
+        circular: "Circular",
+        cir: "Circular"
+    };
+    const viaTipo = mapa[match[1].toLowerCase().replace(/\./g, "").replace(/\s+/g, " ").trim()];
+    if (!viaTipo) return null;
+
+    return {
+        viaTipo,
+        viaNum: match[2].trim(),
+        cruceNum: match[3].trim(),
+        placa: (match[4] || "").trim()
+    };
+}
+
+function asegurarConstructorDireccionEnModal(modal) {
+    const inputDir = obtenerInputDireccionModal(modal);
+    if (!inputDir || inputDir.dataset.builderMounted === "1") return;
+    inputDir.dataset.builderMounted = "1";
+
+    const wrapper = document.createElement("div");
+    wrapper.id = "macondo-modal-dir-builder";
+    wrapper.style.cssText = "display:flex; flex-direction:column; gap:6px; margin-bottom:6px;";
+    wrapper.innerHTML = `
+        <div id="modal-dir-grid" style="display:grid; grid-template-columns:1.25fr 1fr auto 0.9fr auto 0.9fr; gap:5px; align-items:center;">
+            <select id="modal-dir-via" style="padding:8px 4px; border-radius:6px; border:1px solid #334155; background:#0f172a; color:#f8fafc; font-size:0.85rem;">
+                ${VIAS_ESTANDAR_MENSAJERO.map((v) => `<option value="${v.value}">${v.label}</option>`).join("")}
+            </select>
+            <input type="text" id="modal-dir-num1" placeholder="7T Bis" style="padding:8px 6px; border-radius:6px; border:1px solid #334155; background:#0f172a; color:#f8fafc; font-size:0.85rem; width:100%;" />
+            <span style="color:#94a3b8; font-weight:700;">#</span>
+            <input type="text" id="modal-dir-num2" placeholder="77" style="padding:8px 6px; border-radius:6px; border:1px solid #334155; background:#0f172a; color:#f8fafc; font-size:0.85rem; width:100%;" />
+            <span style="color:#94a3b8; font-weight:700;">-</span>
+            <input type="text" id="modal-dir-placa" placeholder="137" style="padding:8px 6px; border-radius:6px; border:1px solid #334155; background:#0f172a; color:#f8fafc; font-size:0.85rem; width:100%;" />
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <small id="modal-dir-preview" style="color:#38bdf8; font-family:monospace; font-size:0.75rem;">Nomenclatura estándar Cali</small>
+            <button type="button" id="modal-dir-toggle" style="background:none; border:none; color:#fbbf24; font-size:0.75rem; text-decoration:underline; cursor:pointer; padding:0;">
+                Escribir texto libre
+            </button>
+        </div>
+    `;
+
+    inputDir.parentNode.insertBefore(wrapper, inputDir);
+    inputDir.style.display = "none";
+
+    const selVia = wrapper.querySelector("#modal-dir-via");
+    const inpNum1 = wrapper.querySelector("#modal-dir-num1");
+    const inpNum2 = wrapper.querySelector("#modal-dir-num2");
+    const inpPlaca = wrapper.querySelector("#modal-dir-placa");
+    const preview = wrapper.querySelector("#modal-dir-preview");
+    const grid = wrapper.querySelector("#modal-dir-grid");
+    const btnToggle = wrapper.querySelector("#modal-dir-toggle");
+
+    const actualizarDesdeBuilder = () => {
+        const viaTipo = selVia.value.trim();
+        const viaNum = inpNum1.value.replace(/[#\-_,]/g, " ").trim();
+        const cruceNum = inpNum2.value.replace(/[#\-_,]/g, " ").trim();
+        const placa = inpPlaca.value.replace(/[#\-_,]/g, " ").trim();
+
+        let texto = viaNum ? `${viaTipo} ${viaNum}` : "";
+        if (texto && cruceNum) texto += ` # ${cruceNum}`;
+        if (texto && placa) texto += ` - ${placa}`;
+
+        inputDir.value = texto;
+        inputDir.dataset.viaTipo = viaTipo;
+        inputDir.dataset.viaNum = viaNum;
+        inputDir.dataset.cruceNum = cruceNum;
+        inputDir.dataset.placa = placa;
+        preview.textContent = texto ? `📍 ${texto}` : "Nomenclatura estándar Cali";
+    };
+
+    [selVia, inpNum1, inpNum2, inpPlaca].forEach((el) => {
+        el.addEventListener("input", actualizarDesdeBuilder);
+        el.addEventListener("change", actualizarDesdeBuilder);
+    });
+
+    btnToggle.addEventListener("click", () => {
+        const enLibre = grid.style.display === "none";
+        if (enLibre) {
+            grid.style.display = "grid";
+            preview.style.display = "block";
+            inputDir.style.display = "none";
+            btnToggle.textContent = "Escribir texto libre";
+            actualizarDesdeBuilder();
+        } else {
+            grid.style.display = "none";
+            preview.style.display = "none";
+            inputDir.style.display = "block";
+            inputDir.focus();
+            btnToggle.textContent = "Usar constructor (Cra/Cll)";
+            delete inputDir.dataset.viaTipo;
+        }
+    });
+}
+
+function sincronizarConstructorModal(modal, direccionTexto = "") {
+    asegurarConstructorDireccionEnModal(modal);
+    const inputDir = obtenerInputDireccionModal(modal);
+    const grid = document.getElementById("modal-dir-grid");
+    const preview = document.getElementById("modal-dir-preview");
+    const btnToggle = document.getElementById("modal-dir-toggle");
+    const selVia = document.getElementById("modal-dir-via");
+    const inpNum1 = document.getElementById("modal-dir-num1");
+    const inpNum2 = document.getElementById("modal-dir-num2");
+    const inpPlaca = document.getElementById("modal-dir-placa");
+
+    if (!inputDir || !grid) return;
+
+    const limpia = String(direccionTexto || "").trim();
+    if (!limpia) {
+        inpNum1.value = "";
+        inpNum2.value = "";
+        inpPlaca.value = "";
+        delete inputDir.dataset.viaTipo;
+        grid.style.display = "grid";
+        preview.style.display = "block";
+        preview.textContent = "Nomenclatura estándar Cali";
+        inputDir.style.display = "none";
+        btnToggle.textContent = "Escribir texto libre";
+        return;
+    }
+
+    const parsed = parsearDireccionModalCali(limpia);
+    if (parsed) {
+        selVia.value = parsed.viaTipo;
+        inpNum1.value = parsed.viaNum;
+        inpNum2.value = parsed.cruceNum;
+        inpPlaca.value = parsed.placa;
+        inputDir.dataset.viaTipo = parsed.viaTipo;
+        inputDir.dataset.viaNum = parsed.viaNum;
+        inputDir.dataset.cruceNum = parsed.cruceNum;
+        inputDir.dataset.placa = parsed.placa;
+        grid.style.display = "grid";
+        preview.style.display = "block";
+        preview.textContent = `📍 ${limpia}`;
+        inputDir.style.display = "none";
+        btnToggle.textContent = "Escribir texto libre";
+    } else {
+        delete inputDir.dataset.viaTipo;
+        grid.style.display = "none";
+        preview.style.display = "none";
+        inputDir.style.display = "block";
+        btnToggle.textContent = "Usar constructor (Cra/Cll)";
+    }
+}
+
+async function geocodificarConVariantesCali(direccionRaw, estructura = null) {
     const limpia = String(direccionRaw || "")
         .replace(/\s+/g, " ")
         .trim();
     if (!limpia) return null;
+
+    const candidatos = [];
+
+    if (estructura && estructura.viaTipo && estructura.viaNum && estructura.cruceNum) {
+        const { viaTipo, viaNum, cruceNum, placa } = estructura;
+        const viaCruce = inferirViaCruceMensajero(viaTipo);
+        if (placa) {
+            candidatos.push(`${viaTipo} ${viaNum} ${cruceNum}-${placa}`);
+        }
+        candidatos.push(`${viaTipo} ${viaNum} & ${viaCruce} ${cruceNum}`);
+        candidatos.push(`${viaTipo} ${viaNum} con ${viaCruce} ${cruceNum}`);
+
+        const numSimple = viaNum
+            .replace(/\b(bis|norte|sur|oeste|este)\b/gi, "")
+            .replace(/[a-z]+/gi, "")
+            .trim();
+        const cruceSimple = cruceNum
+            .replace(/\b(bis|norte|sur|oeste|este)\b/gi, "")
+            .replace(/[a-z]+/gi, "")
+            .trim();
+        if (numSimple && cruceSimple) {
+            candidatos.push(`${viaTipo} ${numSimple} & ${viaCruce} ${cruceSimple}`);
+        }
+    }
 
     const sinBis = limpia
         .replace(/\b(t\s*)?bis\b/gi, "")
@@ -117,13 +343,16 @@ async function geocodificarConVariantesCali(direccionRaw) {
     const conNumeral = limpia.replace(/\s+(\d{1,3})\s*-\s*(\d{1,3})\b/, " #$1-$2");
     const ejePrincipal = limpia.split(/#| - /)[0]?.trim();
 
-    const candidatos = Array.from(
-        new Set(
-            [limpia, conNumeral, sinBis, ejePrincipal && ejePrincipal.length > 4 ? ejePrincipal : null].filter(Boolean)
-        )
+    candidatos.push(
+        limpia,
+        conNumeral,
+        sinBis,
+        ejePrincipal && ejePrincipal.length > 4 ? ejePrincipal : null
     );
 
-    for (const candidato of candidatos) {
+    const unicos = Array.from(new Set(candidatos.filter(Boolean)));
+
+    for (const candidato of unicos) {
         try {
             const res = await geocodificarDireccionGratis(candidato, "Cali, Valle del Cauca, Colombia");
             if (esCoordenadaNumericaValida(res)) {
@@ -151,6 +380,7 @@ export function vincularHandlersModalesGlobales() {
         Object.values(SELECTORES_CAMPOS_PARADA).forEach((listaSelectores) => {
             escribirCampoFormularioParada(modal, listaSelectores, "");
         });
+        sincronizarConstructorModal(modal, "");
     };
 
     window.mostrarModalImportarRutaUI = function () {
@@ -193,17 +423,17 @@ export function vincularHandlersModalesGlobales() {
 
         if (!paradaObj) return;
 
+        const dirCargada = paradaObj.direccion || paradaObj.dir || "";
+
         escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.id, obtenerIdUnicoParada(paradaObj));
         escribirCampoFormularioParada(
             modal,
             SELECTORES_CAMPOS_PARADA.destinatario,
             paradaObj.destinatario || paradaObj.cliente || ""
         );
-        escribirCampoFormularioParada(
-            modal,
-            SELECTORES_CAMPOS_PARADA.direccion,
-            paradaObj.direccion || paradaObj.dir || ""
-        );
+        escribirCampoFormularioParada(modal, SELECTORES_CAMPOS_PARADA.direccion, dirCargada);
+        sincronizarConstructorModal(modal, dirCargada);
+
         escribirCampoFormularioParada(
             modal,
             SELECTORES_CAMPOS_PARADA.telefono,
@@ -229,6 +459,8 @@ export function vincularHandlersModalesGlobales() {
             console.warn("⚠️ [UI_MODAL]: No se encontró #modal-gestion-parada en el DOM.");
             return;
         }
+
+        asegurarConstructorDireccionEnModal(modal);
 
         if (!modal.dataset.escListenerBound) {
             modal.addEventListener("close", () => {
@@ -305,7 +537,17 @@ export function vincularHandlersModalesGlobales() {
             let rutaActual = (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || [];
             rutaActual = Array.isArray(rutaActual) ? structuredClone(rutaActual) : [];
 
-            const coords = await geocodificarConVariantesCali(direccion);
+            const inputDirEl = obtenerInputDireccionModal(modal);
+            const estructuraDir = inputDirEl?.dataset?.viaTipo
+                ? {
+                      viaTipo: inputDirEl.dataset.viaTipo,
+                      viaNum: inputDirEl.dataset.viaNum || "",
+                      cruceNum: inputDirEl.dataset.cruceNum || "",
+                      placa: inputDirEl.dataset.placa || ""
+                  }
+                : null;
+
+            const coords = await geocodificarConVariantesCali(direccion, estructuraDir);
             let zonaCanon = zonaInput ? estandarizarZonaCanonica(zonaInput) : "GENERAL";
 
             if (zonaCanon === "GENERAL" && coords) {

@@ -248,7 +248,15 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
     });
 
     try {
-        const coords = await capturarCoordenadasGPS().catch(() => null);
+       const coordsRaw = await capturarCoordenadasGPS().catch(() => null);
+        const gpsValido =
+            coordsRaw &&
+            Number.isFinite(Number(coordsRaw.lat)) &&
+            Number.isFinite(Number(coordsRaw.lng)) &&
+            Math.abs(Number(coordsRaw.lat)) > 0.1 &&
+            Math.abs(Number(coordsRaw.lng)) > 0.1
+                ? { lat: Number(Number(coordsRaw.lat).toFixed(6)), lng: Number(Number(coordsRaw.lng).toFixed(6)) }
+                : null;
         window.actualizarProgresoProceso?.(toastId, 70, "Guardando evidencia y sincronizando...");
 
         let paradaCerrada = null;
@@ -258,7 +266,7 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
                     ...p,
                     estado: "FINALIZADO",
                     status: "entregado",
-                    coordenadasEntrega: coords,
+                    coordenadasEntrega: gpsValido,
                     updated_at: new Date().toISOString()
                 };
                 return paradaCerrada;
@@ -268,12 +276,18 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
 
         await sincronizarAtomicamenteRAM(listaActualizada);
 
-        // Si se completó la parada ENTREGA de un contrato pwa-cliente, archivar contrato en finalizados_pedidos
         if (paradaCerrada?.contratoId) {
             if (esEntregaFinalCliente && typeof window.completarRedencionContrato === "function") {
                 await window.completarRedencionContrato(paradaCerrada.contratoId, true);
             } else {
-                await sincronizarEstadoContratoEnFirebase(paradaCerrada, "RECOGIDO_EN_RUTA", { gpsRecogida: coords });
+                const gpsRecogidaSeguro = gpsValido || (
+                    Number.isFinite(Number(paradaCerrada.lat)) && Number.isFinite(Number(paradaCerrada.lng))
+                        ? { lat: Number(paradaCerrada.lat), lng: Number(paradaCerrada.lng), fuente: "FALLBACK_ORIGEN" }
+                        : null
+                );
+                await sincronizarEstadoContratoEnFirebase(paradaCerrada, "RECOGIDO_EN_RUTA", {
+                    gpsRecogida: gpsRecogidaSeguro
+                });
             }
         }
 

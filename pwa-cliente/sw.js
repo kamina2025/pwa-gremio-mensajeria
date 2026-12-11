@@ -3,8 +3,8 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/sw.js
  * Estrategia: App Shell Precache + Stale-While-Revalidate + Fallback Deep-Link (?track=)
  */
-
-const CACHE_NAME = "macondo-cliente-solar-v2.1.0";
+const CACHE_NAME = "macondo-cliente-solar-v2.2.2";
+const ALLOWED_CDN_HOSTS = new Set(["unpkg.com"]);
 
 const CORE_ASSETS = [
   "./",
@@ -15,7 +15,8 @@ const CORE_ASSETS = [
   "./modulos/cliente-config.js",
   "./modulos/cliente-persistencia.js",
   "./modulos/cliente-tarifas-gps.js",
-  "./modulos/cliente-negocios.js"
+  "./modulos/cliente-negocios.js",
+  "./modulos/cliente-mapa-verificacion.js"
 ];
 // 1. Instalación y precaché tolerante del App Shell
 self.addEventListener("install", (event) => {
@@ -76,10 +77,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request).catch(
         () =>
-          new Response(
-            JSON.stringify({ status: "offline", message: "Nodo operando en modo local sin conexión." }),
-            { status: 503, headers: { "Content-Type": "application/json" } }
-          )
+          new Response(JSON.stringify({ status: "offline", message: "Nodo operando en modo local sin conexión." }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" }
+          })
       )
     );
     return;
@@ -113,9 +114,11 @@ self.addEventListener("fetch", (event) => {
   // Recursos estáticos (CSS, JS, fuentes): Stale-While-Revalidate
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
+      const esOrigenCacheable = url.origin === self.location.origin || ALLOWED_CDN_HOSTS.has(url.hostname);
+
       const fetchPromise = fetch(event.request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.ok && url.origin === self.location.origin) {
+          if (networkResponse && networkResponse.ok && esOrigenCacheable) {
             const responseClone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
           }
@@ -125,9 +128,7 @@ self.addEventListener("fetch", (event) => {
 
       return (
         cachedResponse ||
-        fetchPromise.then(
-          (res) => res || new Response("", { status: 503, statusText: "Offline Resource Unavailable" })
-        )
+        fetchPromise.then((res) => res || new Response("", { status: 503, statusText: "Offline Resource Unavailable" }))
       );
     })
   );

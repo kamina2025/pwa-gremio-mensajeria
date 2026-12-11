@@ -5,14 +5,20 @@
 
 import { FIREBASE_DB_URL, STORAGE_KEYS } from "./cliente-config.js";
 
-function sanitizarClaveFirebase(idContrato) {
+const BASE_RTDB_URL = String(
+    FIREBASE_DB_URL || "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com"
+)
+    .trim()
+    .replace(/\/+$/, "");
+
+export function sanitizarClaveFirebase(idContrato) {
     return encodeURIComponent(
         String(idContrato ?? "").trim().replace(/[.#$\[\]\/]/g, "_")
     );
 }
 
 // ============================================================================
-// FIREBASE REALTIME DATABASE (SINCRONIZACIÓN EN SEGUNDO PLANO)
+// FIREBASE REALTIME DATABASE (SINCRONIZACIÓN Y CONSULTA DE CONTRATOS)
 // ============================================================================
 export async function publicarPedidoEnFirebase(pedido) {
     if (!pedido || !pedido.id) {
@@ -27,23 +33,40 @@ export async function publicarPedidoEnFirebase(pedido) {
         publicadoPoolAt: new Date().toISOString()
     };
 
-    try {
-        const res = await fetch(`${FIREBASE_DB_URL}/pool_pedidos/${claveSegura}.json`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payloadPool)
-        });
+    const res = await fetch(`${BASE_RTDB_URL}/pool_pedidos/${claveSegura}.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payloadPool)
+    });
 
-        if (!res.ok) {
-            throw new Error(`HTTP ${res.status} al publicar en Firebase`);
-        }
-
-        console.log(`✅ [POOL_EMIT_OK]: Contrato ${pedido.id} publicado en /pool_pedidos/${claveSegura}`);
-        return true;
-    } catch (err) {
-        console.warn("⚠️ [POOL_EMIT_OFFLINE]: Pedido guardado solo localmente:", err.message);
-        return false;
+    if (!res.ok) {
+        throw new Error(`HTTP ${res.status} al publicar en Firebase`);
     }
+
+    console.log(`✅ [POOL_EMIT_OK]: Contrato ${pedido.id} publicado en /pool_pedidos/${claveSegura}`);
+    return true;
+}
+
+export async function consultarContratoEnFirebase(idContrato) {
+    if (!idContrato) return null;
+    const claveSegura = sanitizarClaveFirebase(idContrato);
+    const nodos = ["transito_pedidos", "pool_pedidos", "finalizados_pedidos"];
+
+    for (const nodo of nodos) {
+        try {
+            const res = await fetch(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, {
+                cache: "no-store"
+            });
+            if (!res.ok) continue;
+            const data = await res.json();
+            if (data && typeof data === "object" && (data.id || data.destino || data.direccion)) {
+                return { ...data, _nodoOrigen: nodo };
+            }
+        } catch {
+            // Continuar con siguiente nodo o fallback local
+        }
+    }
+    return null;
 }
 
 export async function notificarRecepcionEnFirebase(idContrato, fechaEntregaIso) {
@@ -51,15 +74,23 @@ export async function notificarRecepcionEnFirebase(idContrato, fechaEntregaIso) 
     const claveSegura = sanitizarClaveFirebase(idContrato);
 
     try {
-        const res = await fetch(`${FIREBASE_DB_URL}/transito_pedidos/${claveSegura}.json`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                confirmadoPorDestinatario: true,
-                fechaConfirmacionDestinatario: fechaEntregaIso
+        const [resTransito, resPool] = await Promise.all([
+            fetch(`${BASE_RTDB_URL}/transito_pedidos/${claveSegura}.json`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    estado: "ENTREGADO",
+                    estadoOperativo: "ENTREGADO",
+                    confirmadoPorDestinatario: true,
+                    fechaConfirmacionDestinatario: fechaEntregaIso
+                })
+            }),
+            fetch(`${BASE_RTDB_URL}/pool_pedidos/${claveSegura}.json`, {
+                method: "DELETE"
             })
-        });
-        return res.ok;
+        ]);
+
+        return resTransito.ok || resPool.ok;
     } catch (err) {
         console.warn("⚠️ [FIREBASE_CLIENTE]: Confirmación guardada localmente:", err);
         return false;
@@ -78,7 +109,7 @@ export function obtenerEnviosLocales() {
     }
 }
 
-export function guardarPedidoEnPool(pedido, sincronizarNube = true) {
+export async function guardarPedidoEnPool(pedido, sincronizarNube = true) {
     if (!pedido || !pedido.id) return false;
 
     try {
@@ -97,7 +128,7 @@ export function guardarPedidoEnPool(pedido, sincronizarNube = true) {
     }
 
     if (sincronizarNube && pedido.estado !== "ENTREGADO") {
-        publicarPedidoEnFirebase(pedido);
+        return await publicarPedidoEnFirebase(pedido);
     }
 
     return true;

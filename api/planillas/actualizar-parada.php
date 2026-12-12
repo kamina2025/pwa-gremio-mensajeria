@@ -1,7 +1,18 @@
 <?php
-// api/planillas/actualizar-parada.php
+/**
+ * PROTOCOLO MACONDO - ACTUALIZACIÓN DE COORDENADAS DE PARADA EN PLANILLA
+ * Ubicación: api/planillas/actualizar-parada.php
+ */
 
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
+header("Access-Control-Allow-Origin: *");
+header("Access-Control-Allow-Methods: POST, OPTIONS");
+header("Access-Control-Allow-Headers: Content-Type");
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(204);
+    exit;
+}
 
 $data = json_decode(file_get_contents('php://input'), true);
 
@@ -17,46 +28,67 @@ if (!isset($data['lat'], $data['lng']) && !isset($data['latitud'], $data['longit
     exit;
 }
 
-$paradaId  = $data['id'] ?? $data['ssc'];
-$ssc       = $data['ssc'] ?? $paradaId;
-$planillaId = $data['planilla_id'] ?? null;
-$latitud   = $data['lat'] ?? $data['latitud'];
-$longitud  = $data['lng'] ?? $data['longitud'];
+$paradaId  = trim((string)($data['id'] ?? $data['ssc']));
+$ssc       = trim((string)($data['ssc'] ?? $paradaId));
+$latitud   = (float)($data['lat'] ?? $data['latitud']);
+$longitud  = (float)($data['lng'] ?? $data['longitud']);
 $direccion = $data['direccion'] ?? null;
 
-try {
-    // Si se proporciona planilla_id, se filtra por ella; de lo contrario, por id/ssc
-    if ($planillaId) {
-        $stmt = $pdo->prepare("
-            UPDATE paradas_planilla 
-            SET latitud = :lat, longitud = :lng, direccion = COALESCE(:dir, direccion), updated_at = NOW() 
-            WHERE (id = :parada_id OR ssc = :ssc) AND planilla_id = :planilla_id
-        ");
-        $stmt->execute([
-            ':lat' => $latitud,
-            ':lng' => $longitud,
-            ':dir' => $direccion,
-            ':parada_id' => $paradaId,
-            ':ssc' => $ssc,
-            ':planilla_id' => $planillaId
-        ]);
-    } else {
-        $stmt = $pdo->prepare("
-            UPDATE paradas_planilla 
-            SET latitud = :lat, longitud = :lng, direccion = COALESCE(:dir, direccion), updated_at = NOW() 
-            WHERE id = :parada_id OR ssc = :ssc
-        ");
-        $stmt->execute([
-            ':lat' => $latitud,
-            ':lng' => $longitud,
-            ':dir' => $direccion,
-            ':parada_id' => $paradaId,
-            ':ssc' => $ssc
-        ]);
-    }
-
-    echo json_encode(['success' => true, 'message' => 'Ubicación de parada actualizada en el servidor']);
-} catch (PDOException $e) {
-    http_response_code(500);
-    echo json_encode(['error' => 'Error al actualizar en la base de datos: ' . $e->getMessage()]);
+$archivoTransito = dirname(__DIR__, 2) . '/backent/transito_pedidos.json';
+if (!is_dir(dirname($archivoTransito))) {
+    mkdir(dirname($archivoTransito), 0755, true);
 }
+
+$fp = fopen($archivoTransito, 'c+');
+if (!$fp || !flock($fp, LOCK_EX)) {
+    http_response_code(500);
+    echo json_encode(['error' => 'No se pudo bloquear el archivo de tránsito']);
+    exit;
+}
+
+$contenido = stream_get_contents($fp);
+$paradas = json_decode($contenido, true);
+if (!is_array($paradas)) $paradas = [];
+
+$actualizado = false;
+foreach ($paradas as $key => &$item) {
+    if (!is_array($item)) continue;
+    $idCur = trim((string)($item['id'] ?? ($item['ssc'] ?? $key)));
+    if ($idCur === $paradaId || $idCur === $ssc) {
+        $item['lat'] = $latitud;
+        $item['lng'] = $longitud;
+        $item['latitud'] = $latitud;
+        $item['longitud'] = $longitud;
+        if ($direccion !== null) $item['direccion'] = $direccion;
+        $item['updated_at'] = date('c');
+        $actualizado = true;
+        break;
+    }
+}
+unset($item);
+
+if (!$actualizado) {
+    $paradas[$paradaId] = [
+        'id' => $paradaId,
+        'ssc' => $ssc,
+        'lat' => $latitud,
+        'lng' => $longitud,
+        'latitud' => $latitud,
+        'longitud' => $longitud,
+        'direccion' => $direccion,
+        'updated_at' => date('c')
+    ];
+}
+
+$flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT;
+ftruncate($fp, 0);
+rewind($fp);
+fwrite($fp, json_encode($paradas, $flags));
+fflush($fp);
+flock($fp, LOCK_UN);
+fclose($fp);
+
+echo json_encode([
+    'success' => true,
+    'message' => 'Ubicación de parada actualizada en backent/transito_pedidos.json'
+]);

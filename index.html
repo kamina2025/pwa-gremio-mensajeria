@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0a0e14" />
+    <meta
+      name="description"
+      content="Ecosistema de mensajería cotidiana, domicilios exprés y logística cooperativa Local-First integrado en Macondo P2P."
+    />
+    <title>Macondo P2P — Logística y Mensajería Cotidiana</title>
+    <link rel="icon" type="image/png" href="./icon-pwa/icon-192x192.png" />
+    <style>
+      :root {
+        --bg-base: #0a0e14;
+        --bg-panel: #121822;
+        --bg-panel-hover: #182130;
+        --border-subtle: #233044;
+        --text-main: #e6edf3;
+        --text-muted: #8b9bb4;
+        --accent-solar: #00e676;
+        --accent-runner: #00e5ff;
+        --accent-shop: #ffab00;
+        --accent-bodega: #b388ff;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        background-color: var(--bg-base);
+        color: var(--text-main);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+        line-height: 1.5;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 24px 16px;
+      }
+
+      .container {
+        max-width: 1040px;
+        margin: 0 auto;
+        width: 100%;
+      }
+
+      header {
+        text-align: center;
+        padding: 24px 12px 32px;
+        border-bottom: 1px solid var(--border-subtle);
+        margin-bottom: 32px;
+      }
+
+      .badge-ecosistema {
+        display: inline-block;
+        font-family: monospace;
+        font-size: 0.8rem;
+        letter-spacing: 1px;
+        color: var(--accent-runner);
+        border: 1px solid rgba(0, 229, 255, 0.35);
+        background: rgba(0, 229, 255, 0.08);
+        padding: 4px 12px;
+        border-radius: 999px;
+        margin-bottom: 14px;
+      }
+
+      h1 {
+        font-size: clamp(1.6rem, 3.5vw, 2.3rem);
+        font-weight: 700;
+        letter-spacing: -0.5px;
+        margin-bottom: 10px;
+      }
+
+      .subtitulo {
+        color: var(--text-muted);
+        max-width: 680px;
+        margin: 0 auto;
+        font-size: 0.98rem;
+      }
+
+      .grid-terminales {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        gap: 18px;
+        margin-bottom: 32px;
+      }
+
+      .card-pwa {
+        background: var(--bg-panel);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 20px;
+        text-decoration: none;
+        color: inherit;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+      }
+
+      .card-pwa:hover {
+        transform: translateY(-3px);
+        background: var(--bg-panel-hover);
+      }
+
+      .card-cliente:hover { border-color: var(--accent-solar); }
+      .card-mensajero:hover { border-color: var(--accent-runner); }
+      .card-negocios:hover { border-color: var(--accent-shop); }
+      .card-bodega:hover { border-color: var(--accent-bodega); }
+
+      .card-tag {
+        font-family: monospace;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.8px;
+        margin-bottom: 8px;
+        display: block;
+      }
+
+      .card-cliente .card-tag { color: var(--accent-solar); }
+      .card-mensajero .card-tag { color: var(--accent-runner); }
+      .card-negocios .card-tag { color: var(--accent-shop); }
+      .card-bodega .card-tag { color: var(--accent-bodega); }
+
+      .card-pwa h2 {
+        font-size: 1.2rem;
+        margin-bottom: 8px;
+      }
+
+      .card-pwa p {
+        font-size: 0.88rem;
+        color: var(--text-muted);
+        margin-bottom: 18px;
+      }
+
+      .card-cta {
+        font-family: monospace;
+        font-size: 0.85rem;
+        font-weight: 600;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .card-cliente .card-cta { color: var(--accent-solar); }
+      .card-mensajero .card-cta { color: var(--accent-runner); }
+      .card-negocios .card-cta { color: var(--accent-shop); }
+      .card-bodega .card-cta { color: var(--accent-bodega); }
+
+      .reglas-bar {
+        background: var(--bg-panel);
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        padding: 16px 20px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        font-size: 0.85rem;
+      }
+
+      .regla-item strong {
+        display: block;
+        color: var(--text-main);
+        margin-bottom: 2px;
+      }
+
+      .regla-item span {
+        color: var(--text-muted);
+      }
+
+      footer {
+        text-align: center;
+        color: var(--text-muted);
+        font-size: 0.8rem;
+        margin-top: 32px;
+        padding-top: 16px;
+        border-top: 1px solid var(--border-subtle);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <span class="badge-ecosistema">ECOSISTEMA MACONDO P2P · LOCAL-FIRST</span>
+        <h1>Mensajería Cotidiana y Distribución Urbana</h1>
+        <p class="subtitulo">
+          Infraestructura abierta y cooperativa para domicilios de barrio, mandados exprés y
+          distribución por zonas sin intermediarios extractivos.
+        </p>
+      </header>
+
+      <main class="grid-terminales">
+        <a class="card-pwa card-cliente" href="./pwa-cliente/index.html">
+          <div>
+            <span class="card-tag">Terminal Ciudadana</span>
+            <h2>Clientes y Barrio</h2>
+            <p>
+              Solicita envíos punto a punto, pide a comercios aliados a precio real de mostrador y
+              valida entregas con token criptográfico.
+            </p>
+          </div>
+          <span class="card-cta">Abrir PWA Cliente &rarr;</span>
+        </a>
+
+        <a class="card-pwa card-mensajero" href="./pwa-mensajero/index2.html">
+          <div>
+            <span class="card-tag">Consola de Ruta</span>
+            <h2>Mensajeros (Runners)</h2>
+            <p>
+              Toma órdenes del pool comunitario, optimiza paradas en mapa offline y lleva tu libro
+              contable con 100% del honorario.
+            </p>
+          </div>
+          <span class="card-cta">Abrir PWA Mensajero &rarr;</span>
+        </a>
+
+        <a class="card-pwa card-negocios" href="./pwa-negocios/index.html">
+          <div>
+            <span class="card-tag">Comercio Aliado · 0% Comisión</span>
+            <h2>Negocios y Tiendas</h2>
+            <p>
+              Despacha domicilios exprés desde tu local hacia clientes cercanos con cálculo directo
+              por distancia y tiempo real.
+            </p>
+          </div>
+          <span class="card-cta">Abrir PWA Negocios &rarr;</span>
+        </a>
+
+        <a class="card-pwa card-bodega" href="./pwa-bodega/index.html">
+          <div>
+            <span class="card-tag">Distribución B2B · Créditos</span>
+            <h2>Bodegas y Acopio</h2>
+            <p>
+              Importa planillas masivas, zonifica lotes por sector y despacha múltiples puntos
+              operando bajo créditos (1 CR = $500 COP).
+            </p>
+          </div>
+          <span class="card-cta">Abrir PWA Bodega &rarr;</span>
+        </a>
+      </main>
+
+      <section class="reglas-bar" aria-label="Principios operativos">
+        <div class="regla-item">
+          <strong>0% Comisión a Comercios</strong>
+          <span>100% del trayecto va directo al mensajero; precios reales sin sobrecostos.</span>
+        </div>
+        <div class="regla-item">
+          <strong>Aporte Fijo de $500 COP</strong>
+          <span>50% ($250) para el arca común cooperativa y 50% ($250) para infraestructura abierta.</span>
+        </div>
+        <div class="regla-item">
+          <strong>Gobernanza Semestral</strong>
+          <span>Reputación operativa independiente y token de voto cada 6 meses por cumplimiento.</span>
+        </div>
+      </section>
+    </div>
+
+    <footer>
+      Protocolo Macondo P2P &middot; Arquitectura PWA Offline-First &middot; Código Abierto
+    </footer>
+  </body>
+</html>

@@ -5,6 +5,8 @@
 # --- PERSISTENCIA LOCAL Y BASE DE DATOS JSON ---
 # Archivos de datos locales dinámicos generados por la API PHP
 *.json
+backent/*
+!backent/.gitkeep
 
 # Excepciones: Conservar manifiestos PWA, plantillas base y capas estáticas del mapa
 !**/manifest.json
@@ -15,7 +17,7 @@
 !composer.lock
 !**/zonas*.json
 !**/*geojson*.json
-*.geojson
+!*.geojson
 
 # --- ARCHIVOS DE ENTORNO, CREDENCIALES Y LOGS ---
 .env
@@ -29,11 +31,15 @@ secrets.php
 error_log
 php_error.log
 
-# --- CARGAS DINÁMICAS Y EVIDENCIAS DE CAMPO (PRIVACIDAD) ---
+# --- CARGAS DINÁMICAS, EVIDENCIAS Y DATOS DE PRUEBA ---
 uploads/*
 !uploads/.gitkeep
 evidencias/*
 !evidencias/.gitkeep
+!**/.gitkeep
+basededatos.xlsx
+*.xlsx
+*.xls
 
 # --- DEPENDENCIAS ---
 node_modules/

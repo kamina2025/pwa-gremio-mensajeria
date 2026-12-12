@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Protocolo Macondo - Terminal Bodega</title>
+    <meta name="theme-color" content="#0c080f" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/png" href="../icon-pwa/icon-192x192.png" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="css/billetera-bodega.css" />
   </head>
@@ -57,53 +60,59 @@
     </main>
     <!-- DENTRO DEL SECCIÓN #paso-4-asignacion EN index.html -->
 
-<details style="background: #0c080f; border: 1px solid var(--neon-purple); padding: 12px; margin-bottom: 15px;">
-  <summary style="color: var(--neon-purple); font-weight: bold; cursor: pointer;">
-    [🚴] GESTIONAR MENSAJEROS Y FLOTA ACTIVA
-  </summary>
-  
-  <form id="form-agregar-mensajero" onsubmit="event.preventDefault(); const n=document.getElementById('m-nombre').value; const t=document.getElementById('m-tel').value; const v=document.getElementById('m-veh').value; const z=document.getElementById('m-zona').value; agregarMensajero(n,t,v,z); this.reset();" style="margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px;">
-    <input type="text" id="m-nombre" class="input-maquina" placeholder="Nombre Mensajero" required />
-    <input type="text" id="m-tel" class="input-maquina" placeholder="Teléfono (Ej: 3001234567)" required />
-    <input type="text" id="m-veh" class="input-maquina" placeholder="Vehículo / Placa" value="Moto" />
-    <select id="m-zona" class="input-maquina">
-      <option value="TODAS">Todas las Zonas</option>
-      <option value="ZONA NORTE 1">Zona Norte 1</option>
-      <option value="ZONA NORTE 2">Zona Norte 2</option>
-      <option value="ZONA CENTRO">Zona Centro</option>
-      <option value="ZONA OESTE">Zona Oeste</option>
-      <option value="ZONA SUR 1">Zona Sur 1</option>
-      <option value="ZONA SUR 2">Zona Sur 2</option>
-    </select>
-    <button type="submit" class="btn-terminal" style="border-color: var(--neon-green); color: var(--neon-green); grid-column: 1 / -1;">
-      [+] REGISTRAR MENSAJERO EN FLOTA
-    </button>
-  </form>
+    <details style="background: #0c080f; border: 1px solid var(--neon-purple); padding: 12px; margin-bottom: 15px">
+      <summary style="color: var(--neon-purple); font-weight: bold; cursor: pointer">
+        [🚴] GESTIONAR MENSAJEROS Y FLOTA ACTIVA
+      </summary>
 
-  <div style="margin-top: 12px; overflow-x: auto;">
-    <table class="tabla-maquina" style="font-size: 0.75rem;">
-      <thead>
-        <tr>
-          <th>ID</th>
-          <th>NOMBRE</th>
-          <th>TELÉFONO</th>
-          <th>VEHÍCULO</th>
-          <th>ACCIONES</th>
-        </tr>
-      </thead>
-      <tbody id="tabla-flota-body">
-        <!-- Renderizado dinámico desde flota-mensajeros.js -->
-      </tbody>
-    </table>
-  </div>
-</details>
+      <form
+        id="form-agregar-mensajero"
+        onsubmit="event.preventDefault(); const n=document.getElementById('m-nombre').value; const t=document.getElementById('m-tel').value; const v=document.getElementById('m-veh').value; const z=document.getElementById('m-zona').value; agregarMensajero(n,t,v,z); this.reset();"
+        style="margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px">
+        <input type="text" id="m-nombre" class="input-maquina" placeholder="Nombre Mensajero" required />
+        <input type="text" id="m-tel" class="input-maquina" placeholder="Teléfono (Ej: 3001234567)" required />
+        <input type="text" id="m-veh" class="input-maquina" placeholder="Vehículo / Placa" value="Moto" />
+        <select id="m-zona" class="input-maquina">
+          <option value="TODAS">Todas las Zonas</option>
+          <option value="ZONA NORTE 1">Zona Norte 1</option>
+          <option value="ZONA NORTE 2">Zona Norte 2</option>
+          <option value="ZONA CENTRO">Zona Centro</option>
+          <option value="ZONA OESTE">Zona Oeste</option>
+          <option value="ZONA SUR 1">Zona Sur 1</option>
+          <option value="ZONA SUR 2">Zona Sur 2</option>
+        </select>
+        <button
+          type="submit"
+          class="btn-terminal"
+          style="border-color: var(--neon-green); color: var(--neon-green); grid-column: 1 / -1">
+          [+] REGISTRAR MENSAJERO EN FLOTA
+        </button>
+      </form>
 
-<script type="module">
-  import { renderizarTablaFlotaUI } from './modulos/flota-mensajeros.js';
-  document.addEventListener("DOMContentLoaded", () => {
-    renderizarTablaFlotaUI();
-  });
-</script>
+      <div style="margin-top: 12px; overflow-x: auto">
+        <table class="tabla-maquina" style="font-size: 0.75rem">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>NOMBRE</th>
+              <th>TELÉFONO</th>
+              <th>VEHÍCULO</th>
+              <th>ACCIONES</th>
+            </tr>
+          </thead>
+          <tbody id="tabla-flota-body">
+            <!-- Renderizado dinámico desde flota-mensajeros.js -->
+          </tbody>
+        </table>
+      </div>
+    </details>
+
+    <script type="module">
+      import { renderizarTablaFlotaUI } from "./modulos/flota-mensajeros.js";
+      document.addEventListener("DOMContentLoaded", () => {
+        renderizarTablaFlotaUI();
+      });
+    </script>
 
     <footer class="barra-estado">
       <span id="txt-signature-footer">BODEGA_NODE_KEY: AUTH_PENDING</span>
@@ -155,6 +164,11 @@
         // 4. Validar Cédula y sesión
         verificarAccesoCedulaAlArranque();
       };
+    </script>
+    <script>
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      }
     </script>
   </body>
 </html>

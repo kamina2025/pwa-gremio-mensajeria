@@ -1,17 +1,35 @@
-# PROTOCOLO MACONDO - CONFIGURACIÓN APACHE / XAMPP API
+# PROTOCOLO MACONDO - SEGURIDAD DE SERVIDOR Y API REST
+Options -Indexes
+
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteBase /pwa-gremio-mensajeria/
 
-    # Excluir explicitamente la API REST PHP de las reglas de enrutamiento PWA
+    # Bloquear acceso directo a la carpeta de persistencia JSON
+    RewriteRule ^backent/ - [F,L]
+
+    # Excluir endpoints PHP de reescrituras frontend
     RewriteRule ^api\.php$ - [L]
+    RewriteRule ^save_pool\.php$ - [L]
     RewriteRule ^api/ - [L]
 </IfModule>
 
-# Forzar cabeceras CORS y prevenir cacheo de respuestas de la API REST
-<Files "api.php">
-    Header set Access-Control-Allow-Origin "*"
-    Header set Access-Control-Allow-Methods "GET, POST, OPTIONS, PUT, DELETE"
-    Header set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With"
-    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
-</Files>
+# Bloquear acceso HTTP a archivos sensibles, credenciales, logs y scripts
+<FilesMatch "^(\.env.*|\.git.*|\.htaccess|\.phcode\.json|.*\.ps1|.*\.log|.*\.bak|.*\.xlsx|composer\.(json|lock))$">
+    Require all denied
+</FilesMatch>
+
+# Bloquear lectura directa de bases de datos JSON en raíz
+<FilesMatch "^(pool_pedidos|transito_pedidos|finalizados_pedidos|historial_pedidos|cedulas_registro|bodega_puntos|billetera_transacciones)\.json$">
+    Require all denied
+</FilesMatch>
+
+# Cabeceras CORS y control de caché para endpoints PHP
+<FilesMatch "^(api|save_pool)\.php$">
+    <IfModule mod_headers.c>
+        Header always set Access-Control-Allow-Origin "*"
+        Header always set Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
+        Header always set Access-Control-Allow-Headers "Content-Type, Authorization, X-Requested-With, X-Target-File"
+        Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    </IfModule>
+</FilesMatch>

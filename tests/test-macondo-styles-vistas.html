@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Auditoría Styles, Vistas & Android UX - Protocolo Macondo</title>
+  <link rel="stylesheet" href="../style/style2.css" />
+  <style>
+    :root {
+      --test-bg: #070a0f;
+      --test-panel: #0e1420;
+      --test-border: #233146;
+      --test-cyan: #00e5ff;
+      --test-green: #00ff66;
+      --test-red: #ff3366;
+      --test-amber: #ffaa00;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--test-bg);
+      color: #e6edf3;
+      font-family: "Fira Code", Consolas, monospace;
+      font-size: 13px;
+      overflow-y: auto;
+      height: auto;
+    }
+    h1 {
+      color: var(--test-cyan);
+      font-size: 1.15rem;
+      margin: 0 0 6px;
+      letter-spacing: 1px;
+    }
+    .sub {
+      color: #9fb0c7;
+      margin-bottom: 14px;
+      font-size: 0.8rem;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .btn-suite {
+      min-height: 44px;
+      background: #132033;
+      color: var(--test-cyan);
+      border: 1px solid var(--test-cyan);
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      font-weight: bold;
+      touch-action: manipulation;
+    }
+    .btn-suite:hover {
+      background: var(--test-cyan);
+      color: #070a0f;
+    }
+    .grid-test {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 14px;
+    }
+    @media (max-width: 900px) {
+      .grid-test { grid-template-columns: 1fr; }
+    }
+    .panel-test {
+      background: var(--test-panel);
+      border: 1px solid var(--test-border);
+      border-radius: 8px;
+      padding: 12px;
+      min-width: 0;
+    }
+    .resumen-box {
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      border: 1px solid var(--test-border);
+      background: #121c2c;
+      font-size: 0.85rem;
+    }
+    .pass { color: var(--test-green); font-weight: bold; }
+    .fail { color: var(--test-red); font-weight: bold; }
+    .tabla-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      min-width: 460px;
+      border-collapse: collapse;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px;
+      border-bottom: 1px solid #1e2a3b;
+      vertical-align: top;
+      font-size: 12px;
+    }
+    th { color: var(--test-cyan); }
+    pre#bitacora-log {
+      margin: 0;
+      max-height: 360px;
+      overflow: auto;
+      background: #05080c;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #1d293a;
+      color: #b8c7dc;
+      font-size: 11px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    /* Sandbox de renderizado oculto pero medible en layout */
+    #sandbox-vistas-dom {
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      width: 360px;
+      height: 740px;
+      overflow: auto;
+      visibility: hidden;
+    }
+  </style>
+</head>
+<body>
+  <h1>SUITE DE VERIFICACIÓN — STYLES, VISTAS MODULARES & ANDROID UX</h1>
+  <div class="sub">
+    Valida cascada CSS (<code>style2.css</code> + <code>sidebar.css</code> + <code>cyber-pin.css</code>), aislamiento de IDs en las 12 vistas, modales <code>&lt;dialog&gt;</code>, áreas táctiles <code>44px</code> y precaché en <code>sw.js</code>.
+  </div>
+
+  <div class="toolbar">
+    <button type="button" class="btn-suite" id="btn-run-tests">▶ EJECUTAR AUDITORÍA COMPLETA</button>
+    <button type="button" class="btn-suite" id="btn-clear-log">🧹 LIMPIAR BITÁCORA</button>
+  </div>
+
+  <div class="grid-test">
+    <div class="panel-test">
+      <div id="resumen-suite" class="resumen-box">Preparando suite de pruebas...</div>
+      <div class="tabla-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 72px;">Estado</th>
+              <th style="width: 34%;">Prueba</th>
+              <th>Resultado / Diagnóstico</th>
+            </tr>
+          </thead>
+          <tbody id="tabla-resultados"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel-test">
+      <div style="color: var(--test-cyan); font-weight: bold; margin-bottom: 8px;">
+        Bitácora de Ejecución
+      </div>
+      <pre id="bitacora-log"></pre>
+    </div>
+  </div>
+
+  <!-- Contenedor Sandbox simulando un teléfono Android de 360x740dp -->
+  <div id="sandbox-vistas-dom" aria-hidden="true"></div>
+
+  <script>
+    const VISTAS_REQUERIDAS = [
+      "vistas/modalidad/selector-modalidad.html",
+      "vistas/monedero/saldo.html",
+      "vistas/monedero/historial.html",
+      "vistas/notificaciones/planillas.html",
+      "vistas/notificaciones/reportes.html",
+      "vistas/pedidos/pedido-actual.html",
+      "vistas/pedidos/pedidos-en-pool.html",
+      "vistas/pedidos/pedidos-finalizados.html",
+      "vistas/perfil/conductor.html",
+      "vistas/ruta/crear.html",
+      "vistas/ruta/ruta-activa.html",
+      "vistas/ruta/mapa-activa.html"
+    ];
+
+    const resultados = [];
+    const logEl = document.getElementById("bitacora-log");
+    const tbodyEl = document.getElementById("tabla-resultados");
+    const resumenEl = document.getElementById("resumen-suite");
+    const sandboxEl = document.getElementById("sandbox-vistas-dom");
+
+    function logMsg(msg) {
+      logEl.textContent += `${msg}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function assert(condicion, nombre, okMsg, failMsg) {
+      if (condicion) {
+        resultados.push({ ok: true, nombre, detalle: okMsg });
+        logMsg(`[PASS] ${nombre} -> ${okMsg}`);
+      } else {
+        resultados.push({ ok: false, nombre, detalle: failMsg });
+        logMsg(`[FAIL] ${nombre} -> ${failMsg}`);
+      }
+    }
+
+    function renderResultados() {
+      const total = resultados.length;
+      const okCount = resultados.filter((r) => r.ok).length;
+      const failCount = total - okCount;
+
+      resumenEl.innerHTML =
+        failCount === 0
+          ? `<span class="pass">✅ ${okCount} / ${total} VERIFICACIONES SUPERADAS (0 FALLOS)</span>`
+          : `<span class="fail">⚠️ ${okCount} / ${total} SUPERADAS (${failCount} CON OBSERVACIONES)</span>`;
+
+      tbodyEl.innerHTML = resultados
+        .map(
+          (r) => `
+          <tr>
+            <td class="${r.ok ? "pass" : "fail"}">${r.ok ? "PASS" : "FAIL"}</td>
+            <td><strong>${r.nombre}</strong></td>
+            <td>${r.detalle}</td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    async function fetchTexto(rutaRelativa) {
+      const res = await fetch(`../${rutaRelativa}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status} al cargar ../${rutaRelativa}`);
+      return await res.text();
+    }
+
+    async function ejecutarAuditoria() {
+      resultados.length = 0;
+      logEl.textContent = "";
+      sandboxEl.innerHTML = "";
+      logMsg("=== INICIANDO AUDITORÍA DE STYLES, VISTAS Y SW ===");
+
+      try {
+        // -------------------------------------------------------------------
+        // BLOQUE 1: AUDITORÍA DE ESTILOS (style2.css y sidebar.css)
+        // -------------------------------------------------------------------
+        const [cssStyle2, cssSidebar] = await Promise.all([
+          fetchTexto("style/style2.css"),
+          fetchTexto("style/sidebar.css")
+        ]);
+
+        const importsEsperados = [
+          "./layout.css",
+          "./sidebar.css",
+          "./barra-inferior.css",
+          "./formularios.css",
+          "./botones-contenedor.css",
+          "./ruta-activa.css",
+          "./mapa-activa.css",
+          "./mapa-marcadores.css",
+          "./cyber-pin.css",
+          "./planillas.css",
+          "./monedero-overlays.css"
+        ];
+        const faltantesCss = importsEsperados.filter((imp) => !cssStyle2.includes(imp));
+        assert(
+          faltantesCss.length === 0,
+          "1A. Orquestación completa en style/style2.css",
+          "Los 11 parciales CSS (incluido cyber-pin.css y monedero-overlays.css) están importados",
+          `Faltan imports en style2.css: ${faltantesCss.join(", ")}`
+        );
+
+        const tieneDrawerAndroid =
+          cssSidebar.includes("max-width: 767px") &&
+          cssSidebar.includes("100dvh") &&
+          cssSidebar.includes("env(safe-area-inset-bottom") &&
+          cssSidebar.includes("min-height: 44px");
+        assert(
+          tieneDrawerAndroid,
+          "1B. Drawer responsivo y safe-areas en style/sidebar.css",
+          "Reglas @media (max-width: 767px), 100dvh, safe-area-inset-bottom y min-height: 44px presentes",
+          "Faltan reglas táctiles o de drawer móvil en sidebar.css"
+        );
+
+        // Validar cómputo real de .nav-btn y .sub-nav-btn en el navegador
+        const navWrap = document.createElement("aside");
+        navWrap.className = "sidebar";
+        navWrap.innerHTML = `
+          <button type="button" class="nav-btn">RUTA</button>
+          <button type="button" class="sub-nav-btn">SUB</button>
+        `;
+        sandboxEl.appendChild(navWrap);
+        const navRect = navWrap.querySelector(".nav-btn").getBoundingClientRect();
+        const subRect = navWrap.querySelector(".sub-nav-btn").getBoundingClientRect();
+        assert(
+          navRect.height >= 44 && subRect.height >= 44,
+          "1C. Altura táctil computada >= 44px en sidebar",
+          `.nav-btn=${Math.round(navRect.height)}px, .sub-nav-btn=${Math.round(subRect.height)}px`,
+          `Altura insuficiente: .nav-btn=${navRect.height}px, .sub-nav-btn=${subRect.height}px`
+        );
+        navWrap.remove();
+
+        // -------------------------------------------------------------------
+        // BLOQUE 2: INYECCIÓN SIMULTÁNEA DE LAS 12 VISTAS Y COLISIÓN DE IDs
+        // -------------------------------------------------------------------
+        const contenidosVistas = await Promise.all(
+          VISTAS_REQUERIDAS.map(async (ruta) => ({
+            ruta,
+            html: await fetchTexto(ruta)
+          }))
+        );
+
+        assert(
+          contenidosVistas.length === 12,
+          "2A. Disponibilidad HTTP de las 12 vistas modulares",
+          "Las 12 vistas HTML respondieron 200 OK",
+          `Solo cargaron ${contenidosVistas.length}/12 vistas`
+        );
+
+        contenidosVistas.forEach(({ ruta, html }) => {
+          const sec = document.createElement("div");
+          sec.setAttribute("data-vista-ruta", ruta);
+          sec.innerHTML = html;
+          sandboxEl.appendChild(sec);
+        });
+
+        // Verificar que no existan IDs duplicados tras montar todas las vistas juntas
+        const mapaIds = new Map();
+        sandboxEl.querySelectorAll("[id]").forEach((el) => {
+          const id = el.id;
+          const vistaOrigen = el.closest("[data-vista-ruta]")?.getAttribute("data-vista-ruta") || "root";
+          if (!mapaIds.has(id)) mapaIds.set(id, []);
+          mapaIds.get(id).push(vistaOrigen);
+        });
+
+        const idsDuplicados = Array.from(mapaIds.entries()).filter(([, vistas]) => vistas.length > 1);
+        assert(
+          idsDuplicados.length === 0,
+          "2B. Aislamiento total de IDs en DOM simultáneo",
+          `0 colisiones entre ${mapaIds.size} IDs únicos registrados`,
+          `IDs duplicados detectados: ${idsDuplicados.map(([id, v]) => `#${id} (${v.join(" & ")})`).join("; ")}`
+        );
+
+        const linksIncrustados = sandboxEl.querySelectorAll("link[rel='stylesheet']");
+        assert(
+          linksIncrustados.length === 0,
+          "2C. Ausencia de <link rel='stylesheet'> redundantes en vistas",
+          "Ningún fragmento HTML duplica hojas de estilo ya cargadas por style2.css",
+          `Se encontraron ${linksIncrustados.length} etiquetas <link> dentro de las vistas`
+        );
+
+        // -------------------------------------------------------------------
+        // BLOQUE 3: VERIFICACIÓN ESPECÍFICA DE VISTAS DE RUTA
+        // -------------------------------------------------------------------
+        const inputFotos = sandboxEl.querySelector("#archivo-base-datos");
+        const sinCaptureForzado = inputFotos && !inputFotos.hasAttribute("capture");
+        const aceptaPdfEImagen =
+          inputFotos?.getAttribute("accept")?.includes("image/*") &&
+          inputFotos?.getAttribute("accept")?.includes("application/pdf") &&
+          inputFotos?.hasAttribute("multiple");
+        assert(
+          Boolean(sinCaptureForzado && aceptaPdfEImagen),
+          "3A. Selector híbrido Cámara/Galería/PDF en crear.html",
+          "Sin capture='environment' bloqueante; soporta múltiples imágenes y PDF",
+          "El input #archivo-base-datos aún fuerza capture o carece de accept/multiple"
+        );
+
+        const modalImportar = sandboxEl.querySelector("#modal-importar-ruta");
+        const modalParada = sandboxEl.querySelector("#modal-gestion-parada");
+        const txtModalUnico = sandboxEl.querySelector("#txt-payload-modal-ruta");
+        const modalesAndroidOk =
+          modalImportar?.tagName === "DIALOG" &&
+          modalParada?.tagName === "DIALOG" &&
+          modalParada.style.maxHeight.includes("dvh") &&
+          modalParada.style.overflowY === "auto" &&
+          modalParada.hasAttribute("oncancel") &&
+          Boolean(txtModalUnico);
+        assert(
+          modalesAndroidOk,
+          "3B. Modales <dialog> responsivos al teclado Android en ruta-activa.html",
+          "85dvh, overflow-y: auto, handler oncancel y #txt-payload-modal-ruta aislados",
+          "Falta configuración Android o aislamiento en los <dialog> de ruta-activa.html"
+        );
+
+        const anclasMapa = [
+          "#buscador-paradas-mapa",
+          "#btn-escanear-scc",
+          "#sugerencias-paradas-mapa",
+          "#contenedor-escanner-modal",
+          "#video-preview-escanner",
+          "#tarjeta-detalle-parada",
+          "#mapa-mensajero-view"
+        ];
+        const anclasFaltantesMapa = anclasMapa.filter((sel) => !sandboxEl.querySelector(sel));
+        assert(
+          anclasFaltantesMapa.length === 0,
+          "3C. Anclajes DOM del mapa y escáner SCC en mapa-activa.html",
+          "Buscador multimodal, escáner láser, controles y tarjeta de detalle verificados",
+          `Faltan selectores en mapa-activa.html: ${anclasFaltantesMapa.join(", ")}`
+        );
+
+        // -------------------------------------------------------------------
+        // BLOQUE 4: ACCESIBILIDAD, TABLAS Y TOUCH TARGETS EN RESTO DE VISTAS
+        // -------------------------------------------------------------------
+        const formConductor = sandboxEl.querySelector("#form-perfil-conductor");
+        const labelsConductor = Array.from(formConductor?.querySelectorAll("label") || []);
+        const labelsHuerfanos = labelsConductor.filter((lbl) => {
+          const targetId = lbl.getAttribute("for");
+          return !targetId || !formConductor.querySelector(`#${CSS.escape(targetId)}`);
+        });
+        const inputPlaca = formConductor?.querySelector("#perfil-placa");
+        assert(
+          labelsHuerfanos.length === 0 && inputPlaca?.getAttribute("autocapitalize") === "characters",
+          "4A. Accesibilidad <label for> y teclado móvil en perfil/conductor.html",
+          `${labelsConductor.length} etiquetas vinculadas y autocapitalize='characters' en placa`,
+          `Etiquetas sin vínculo válido: ${labelsHuerfanos.length}`
+        );
+
+        const tablasScroll = Array.from(
+          sandboxEl.querySelectorAll(".tabla-contenedor-scroll, .tabla-contenedor-cyber")
+        );
+        const tablasConScrollHorizontal = tablasScroll.filter((cont) => {
+          const ovX = cont.style.overflowX || cont.style.overflow;
+          const tabla = cont.querySelector("table");
+          return (ovX.includes("auto") || ovX.includes("scroll")) && Boolean(tabla?.style.minWidth);
+        });
+        assert(
+          tablasScroll.length >= 3 && tablasConScrollHorizontal.length === tablasScroll.length,
+          "4B. Scroll horizontal táctil en tablas de monedero y planillas",
+          `${tablasConScrollHorizontal.length}/${tablasScroll.length} tablas protegidas contra aplastamiento en 360dp`,
+          `Solo ${tablasConScrollHorizontal.length}/${tablasScroll.length} tablas tienen overflow-x y min-width`
+        );
+
+        const cardsModalidad = Array.from(sandboxEl.querySelectorAll(".card-modalidad"));
+        const reporteContenedor = sandboxEl.querySelector("#contenedor-reportes-dinamico");
+        const filtroFinalizados = sandboxEl.querySelector("#filtro-pedidos-finalizados");
+        const usaFiltradoLocal = filtroFinalizados?.getAttribute("oninput")?.includes("filtrarFinalizadosLocal");
+        assert(
+          cardsModalidad.length === 4 && Boolean(reporteContenedor) && Boolean(usaFiltradoLocal),
+          "4C. Modalidades 2x2, bandeja dinámica de reportes y filtro local en finalizados",
+          "4 tarjetas de modalidad, #contenedor-reportes-dinamico y filtrado local activos",
+          "Falta algún componente en modalidad, reportes o pedidos-finalizados"
+        );
+
+        // -------------------------------------------------------------------
+        // BLOQUE 5: VERIFICACIÓN DE PRECACHÉ EN SERVICE WORKER (sw.js)
+        // -------------------------------------------------------------------
+        const swTexto = await fetchTexto("sw.js");
+        const activosSwEsperados = [
+          "./style/cyber-pin.css",
+          "./style/monedero-overlays.css",
+          "./style/botones-contenedor.css",
+          ...VISTAS_REQUERIDAS.map((v) => `./${v}`)
+        ];
+        const faltantesSw = activosSwEsperados.filter((asset) => !swTexto.includes(asset));
+        assert(
+          faltantesSw.length === 0,
+          "5. Sincronización Offline-First en pwa-mensajero/sw.js",
+          "Todas las vistas refactorizadas y hojas CSS están en CORE_ASSETS",
+          `Activos ausentes en sw.js: ${faltantesSw.join(", ")}`
+        );
+      } catch (err) {
+        assert(false, "Error crítico ejecutando auditoría", "", err.message || String(err));
+      } finally {
+        renderResultados();
+        logMsg("=== AUDITORÍA FINALIZADA ===");
+      }
+    }
+
+    document.getElementById("btn-run-tests").addEventListener("click", ejecutarAuditoria);
+    document.getElementById("btn-clear-log").addEventListener("click", () => {
+      logEl.textContent = "";
+    });
+
+    ejecutarAuditoria();
+  </script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{
+  "id": "./index.html",
+  "short_name": "Macondo Bodega",
+  "name": "Macondo P2P — Terminal de Bodega y Acopio",
+  "description": "Consola operativa Local-First para despacho masivo por lotes, zonificación y gestión de créditos.",
+  "icons": [
+    {
+      "src": "../icon-pwa/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icon-pwa/icon-192x192-maskable.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "../icon-pwa/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "../icon-pwa/icon-512x512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "start_url": "./index.html",
+  "scope": "./",
+  "background_color": "#0c080f",
+  "theme_color": "#0c080f",
+  "display": "standalone",
+  "orientation": "any"
+}

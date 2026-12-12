@@ -16,58 +16,58 @@
     animation: spiral-flow 1.2s linear infinite;
 }
 
+/* Sin filter: drop-shadow en SVG animado para evitar re-rasterización en GPU Android */
 .poly-ruta-activa {
     stroke-dasharray: 10, 10;
     animation: spiral-flow 1.2s linear infinite;
-    filter: drop-shadow(0px 0px 8px var(--neon-cyan));
 }
 
 .poly-ruta-grupo-faltante {
     stroke-dasharray: 6, 6;
-    filter: drop-shadow(0px 0px 4px var(--neon-amber));
 }
 
 .poly-ruta-intergrupal {
     stroke-dasharray: 4, 4;
-    filter: drop-shadow(0px 0px 5px var(--neon-purple));
 }
 
 /* Indicador Superior de Guía Visual y Alertas por Voz */
 #panel-guia-conduccion {
     position: absolute;
-    top: calc(70px + env(safe-area-inset-top, 0px));
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 9999;
-    background: rgba(13, 17, 23, 0.92);
-    border: 1.5px solid var(--neon-cyan);
-    box-shadow: 0 0 18px rgba(0, 229, 255, 0.35);
+    top: calc(68px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    right: 72px; /* Reserva margen derecho para .cyber-map-controls */
+    margin: 0 auto;
+    max-width: 440px;
+    z-index: 900;
+    background: var(--bg-panel, rgba(13, 17, 23, 0.95));
+    border: 1.5px solid var(--neon-cyan, #00e5ff);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
     border-radius: 8px;
-    padding: 10px 16px;
-    color: #ffffff;
-    font-family: var(--cyber-font);
+    padding: 9px 14px;
+    color: var(--text-strong, #ffffff);
+    font-family: var(--cyber-font, 'Fira Code', monospace);
     font-size: 0.82rem;
     display: flex;
     align-items: center;
-    gap: 12px;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    transition: all 0.3s ease;
-    max-width: 90vw;
+    gap: 10px;
+    transition: opacity 0.25s ease, transform 0.25s ease;
     box-sizing: border-box;
+    pointer-events: none;
 }
 
 #panel-guia-conduccion .maniobra-icono {
-    font-size: 1.4rem;
-    color: var(--neon-cyan);
+    font-size: 1.35rem;
+    color: var(--neon-cyan, #00e5ff);
+    flex-shrink: 0;
 }
 
 #panel-guia-conduccion .maniobra-texto {
     display: flex;
     flex-direction: column;
+    min-width: 0;
 }
 
 #panel-guia-conduccion .maniobra-distancia {
-    color: var(--neon-amber);
+    color: var(--neon-amber, #ffb300);
     font-weight: bold;
 }

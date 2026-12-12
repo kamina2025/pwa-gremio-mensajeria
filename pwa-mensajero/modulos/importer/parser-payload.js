@@ -36,7 +36,7 @@ export function parsearTextoPlanoWhatsApp(texto) {
     const guardarActualSiValido = () => {
         if (actual && (actual.direccion || actual.destinatario || actual.telefono)) {
             paradas.push({
-                ssc: actual.ssc || `PNT-${1000 + paradas.length}`,
+                ssc: actual.ssc || "SIN_SSC",
                 destinatario: actual.destinatario || "Cliente General",
                 direccion: actual.direccion || "Dirección no especificada",
                 telefono: actual.telefono || "3000000000",
@@ -51,11 +51,17 @@ export function parsearTextoPlanoWhatsApp(texto) {
 
     lineas.forEach((linea) => {
         const l = linea.trim();
-        if (!l || l.startsWith("🚚") || l.startsWith("%") || l.startsWith("#")) return;
+        if (!l) {
+            // Línea en blanco separa bloques si el bloque actual ya tiene dirección y destinatario
+            if (actual && actual.direccion && actual.destinatario) {
+                guardarActualSiValido();
+            }
+            return;
+        }
+        if (l.startsWith("🚚") || l.startsWith("%") || l.startsWith("#")) return;
 
         const matchSsc = l.match(/SSC(?:\s*No\.?)?:?\s*([A-Z0-9-]+)/i);
         if (matchSsc) {
-            // Si ya había un registro acumulado con datos, cerrarlo antes de abrir el nuevo SSC
             if (actual && (actual.ssc || actual.direccion || actual.destinatario)) {
                 guardarActualSiValido();
             }
@@ -63,14 +69,24 @@ export function parsearTextoPlanoWhatsApp(texto) {
             actual.ssc = matchSsc[1].trim();
         }
 
-        const matchNombre = l.match(/(?:Afiliado|Nombre\s*Cliente|Usuario|Destinatario):?\s*([A-Za-zÁÉÍÓÚÑÜáéíóúñü\s.'-]+)/i);
-        if (matchNombre) {
+        const matchNombre = l.match(
+            /(?:Afiliado|Nombre\s*Cliente|Usuario|Destinatario):?\s*([A-Za-zÁÉÍÓÚÑÜáéíóúñü\s.'-]+?)(?=\s*(?:Direcci[oó]n|Dir\.?|Tel[eé]fono|Tel\.?|Celular|Cuota|Punto|SSC|$))/i
+        );
+        if (matchNombre && matchNombre[1].trim()) {
+            if (actual && actual.destinatario && actual.direccion) {
+                guardarActualSiValido();
+            }
             iniciarSiNoExiste();
-            actual.destinatario = matchNombre[1].trim();
+            actual.destinatario = matchNombre[1].replace(/[,;-]+$/, "").trim();
         }
 
-        const matchDireccion = l.match(/(?:Direcci[oó]n(?:\s*Entrega)?|Dir\.?):?\s*(.+?)(?=\s*(?:Tel[eé]fono|Tel\.?|Celular|Cuota|Punto|SSC|$))/i);
-        if (matchDireccion) {
+        const matchDireccion = l.match(
+            /(?:Direcci[oó]n(?:\s*Entrega)?|Dir\.?):?\s*(.+?)(?=\s*(?:Tel[eé]fono|Tel\.?|Celular|Cuota|Punto|SSC|$))/i
+        );
+        if (matchDireccion && matchDireccion[1].trim()) {
+            if (actual && actual.direccion) {
+                guardarActualSiValido();
+            }
             iniciarSiNoExiste();
             actual.direccion = matchDireccion[1].replace(/[,;-]+$/, "").trim();
         }
@@ -82,15 +98,15 @@ export function parsearTextoPlanoWhatsApp(texto) {
         }
 
         const matchOrigen = l.match(/(?:Punto\s*Origen|Punto\s*Disp\.?):?\s*([^,\n]+)/i);
-        if (matchOrigen) {
+        if (matchOrigen && matchOrigen[1].trim()) {
             iniciarSiNoExiste();
             actual.puntoOrigen = matchOrigen[1].trim();
         }
 
         const matchCuota = l.match(/(?:Cuota\s*Moderadora|CUOTA_M\.?|Copago):?\s*(\$?\s*[\d.,]+)/i);
-        if (matchCuota) {
+        if (matchCuota && matchCuota[1].trim()) {
             iniciarSiNoExiste();
-            actual.cuotaModeradora = matchCuota[1].trim();
+            actual.cuotaModeradora = matchCuota[1].replace(/[.,]+$/, "").trim();
         }
     });
 
@@ -100,7 +116,7 @@ export function parsearTextoPlanoWhatsApp(texto) {
 }
 
 export function parsearPayloadODocumento(entrada) {
-    if (!entrada || !entrada.trim()) return [];
+    if (!entrada || typeof entrada !== "string" || !entrada.trim()) return [];
     const entradaLimpia = entrada.trim();
     let listaParadas = [];
 
@@ -115,7 +131,7 @@ export function parsearPayloadODocumento(entrada) {
         }
 
         if (!Array.isArray(listaParadas)) listaParadas = [listaParadas];
-        return listaParadas;
+        return listaParadas.filter((item) => item && typeof item === "object");
     } catch (err) {
         return parsearTextoPlanoWhatsApp(entradaLimpia);
     }

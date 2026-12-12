@@ -11,21 +11,27 @@ export function obtenerClaseMenuRadialOverlay() {
 
     function normalizarLatLngLeaflet(posicion) {
         if (Array.isArray(posicion) && posicion.length >= 2) {
-            return { lat: Number(posicion[0]), lng: Number(posicion[1]) };
+            const lat = Number(posicion[0]);
+            const lng = Number(posicion[1]);
+            if (Number.isFinite(lat) && Number.isFinite(lng)) {
+                return { lat, lng, valida: true };
+            }
         }
         const rawLat = typeof posicion?.lat === "function" ? posicion.lat() : posicion?.lat;
         const rawLng = typeof posicion?.lng === "function" ? posicion.lng() : posicion?.lng;
         const lat = Number(rawLat);
         const lng = Number(rawLng);
         if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            return { lat, lng };
+            return { lat, lng, valida: true };
         }
-        return { lat: 3.4516, lng: -76.532 };
+        return { lat: 3.4516, lng: -76.532, valida: false };
     }
 
     class MenuRadialOverlay {
         constructor(posicion, handlers = {}) {
-            this.posicion = normalizarLatLngLeaflet(posicion);
+            const coords = normalizarLatLngLeaflet(posicion);
+            this.posicion = { lat: coords.lat, lng: coords.lng };
+            this.coordenadasValidas = coords.valida;
             this.handlers = handlers || {};
             this.container = null;
             this.mapa = null;
@@ -43,10 +49,11 @@ export function obtenerClaseMenuRadialOverlay() {
                     position: absolute;
                     width: 150px;
                     height: 150px;
-                    transform: translate(-50%, -50%);
+                    transform: translate3d(-50%, -50%, 0);
                     pointer-events: none;
                     z-index: 99999 !important;
                     touch-action: manipulation;
+                    will-change: left, top;
                 }
                 .orbital-ring-bg {
                     position: absolute;
@@ -54,21 +61,16 @@ export function obtenerClaseMenuRadialOverlay() {
                     left: 50%;
                     width: 116px;
                     height: 116px;
-                    transform: translate(-50%, -50%);
-                    border: 1px dashed rgba(0, 229, 255, 0.4);
+                    transform: translate3d(-50%, -50%, 0);
+                    border: 1px dashed rgba(0, 229, 255, 0.45);
                     border-radius: 50%;
                     pointer-events: none;
-                    box-shadow: 0 0 15px rgba(0, 229, 255, 0.15), inset 0 0 15px rgba(0, 229, 255, 0.15);
-                    animation: cyber-pulse-ring 3s infinite linear;
-                }
-                @keyframes cyber-pulse-ring {
-                    0% { transform: translate(-50%, -50%) rotate(0deg); }
-                    100% { transform: translate(-50%, -50%) rotate(360deg); }
+                    box-shadow: 0 0 12px rgba(0, 229, 255, 0.18), inset 0 0 12px rgba(0, 229, 255, 0.15);
                 }
                 .cyber-btn {
                     position: absolute;
-                    width: 36px;
-                    height: 36px;
+                    width: 38px;
+                    height: 38px;
                     background: #0d1117;
                     border: 2px solid var(--neon-cyan, #00e5ff);
                     color: var(--neon-cyan, #00e5ff);
@@ -81,56 +83,53 @@ export function obtenerClaseMenuRadialOverlay() {
                     font-weight: bold;
                     cursor: pointer;
                     pointer-events: auto;
-                    box-shadow: 0 0 8px var(--neon-cyan, #00e5ff), inset 0 0 4px var(--neon-cyan, #00e5ff);
-                    transition: transform 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+                    box-shadow: 0 0 8px rgba(0, 229, 255, 0.65);
+                    transition: transform 0.15s ease, background-color 0.15s ease;
                     touch-action: manipulation;
                     -webkit-tap-highlight-color: transparent;
                     user-select: none;
+                    box-sizing: border-box;
                 }
-                .cyber-btn:active, .cyber-btn:hover {
+                .cyber-btn:active {
                     background: var(--neon-cyan, #00e5ff);
                     color: #0d1117;
-                    box-shadow: 0 0 16px var(--neon-cyan, #00e5ff);
-                    transform: scale(1.18);
+                    transform: scale(1.12);
                 }
                 .cyber-btn.danger {
-                    border-color: #ff3366;
-                    color: #ff3366;
-                    box-shadow: 0 0 8px #ff3366, inset 0 0 4px #ff3366;
+                    border-color: var(--neon-magenta, #ff3366);
+                    color: var(--neon-magenta, #ff3366);
+                    box-shadow: 0 0 8px rgba(255, 51, 102, 0.65);
                 }
-                .cyber-btn.danger:active, .cyber-btn.danger:hover {
-                    background: #ff3366;
+                .cyber-btn.danger:active {
+                    background: var(--neon-magenta, #ff3366);
                     color: #0d1117;
-                    box-shadow: 0 0 16px #ff3366;
                 }
                 .cyber-btn.amber {
-                    border-color: #ffb300;
-                    color: #ffb300;
-                    box-shadow: 0 0 8px #ffb300, inset 0 0 4px #ffb300;
+                    border-color: var(--neon-amber, #ffb300);
+                    color: var(--neon-amber, #ffb300);
+                    box-shadow: 0 0 8px rgba(255, 179, 0, 0.65);
                 }
-                .cyber-btn.amber:active, .cyber-btn.amber:hover {
-                    background: #ffb300;
+                .cyber-btn.amber:active {
+                    background: var(--neon-amber, #ffb300);
                     color: #0d1117;
-                    box-shadow: 0 0 16px #ffb300;
                 }
                 .cyber-btn.green {
-                    border-color: #39ff14;
-                    color: #39ff14;
-                    box-shadow: 0 0 8px #39ff14, inset 0 0 4px #39ff14;
+                    border-color: var(--neon-green, #39ff14);
+                    color: var(--neon-green, #39ff14);
+                    box-shadow: 0 0 8px rgba(57, 255, 20, 0.65);
                 }
-                .cyber-btn.green:active, .cyber-btn.green:hover {
-                    background: #39ff14;
+                .cyber-btn.green:active {
+                    background: var(--neon-green, #39ff14);
                     color: #0d1117;
-                    box-shadow: 0 0 16px #39ff14;
                 }
-                .cyber-btn-norte    { top: 17px;  left: 57px; }
-                .cyber-btn-noreste  { top: 34px;  left: 98px; }
-                .cyber-btn-este     { top: 75px;  left: 115px; }
-                .cyber-btn-sudeste  { top: 116px; left: 98px; }
-                .cyber-btn-sur      { top: 133px; left: 57px; }
-                .cyber-btn-suroeste { top: 116px; left: 16px; }
-                .cyber-btn-oeste    { top: 75px;  left: -1px; }
-                .cyber-btn-noroeste { top: 34px;  left: 16px; }
+                .cyber-btn-norte    { top: 16px;  left: 56px; }
+                .cyber-btn-noreste  { top: 33px;  left: 97px; }
+                .cyber-btn-este     { top: 74px;  left: 114px; }
+                .cyber-btn-sudeste  { top: 115px; left: 97px; }
+                .cyber-btn-sur      { top: 132px; left: 56px; }
+                .cyber-btn-suroeste { top: 115px; left: 15px; }
+                .cyber-btn-oeste    { top: 74px;  left: -2px; }
+                .cyber-btn-noroeste { top: 33px;  left: 15px; }
             `;
             document.head.appendChild(style);
         }
@@ -240,10 +239,27 @@ export function obtenerClaseMenuRadialOverlay() {
         draw() {
             if (!this.mapa || !this.container || typeof this.mapa.latLngToLayerPoint !== "function") return;
             const point = this.mapa.latLngToLayerPoint([this.posicion.lat, this.posicion.lng]);
-            if (point) {
-                this.container.style.left = `${point.x}px`;
-                this.container.style.top = `${point.y}px`;
+            if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+
+            const margen = 84;
+            const size = typeof this.mapa.getSize === "function" ? this.mapa.getSize() : null;
+            let x = point.x;
+            let y = point.y;
+
+            if (size && typeof this.mapa.containerPointToLayerPoint === "function") {
+                const minC = this.mapa.containerPointToLayerPoint([margen, margen]);
+                const maxC = this.mapa.containerPointToLayerPoint([
+                    Math.max(margen, size.x - margen),
+                    Math.max(margen, size.y - margen)
+                ]);
+                if (minC && maxC) {
+                    x = Math.min(Math.max(x, minC.x), maxC.x);
+                    y = Math.min(Math.max(y, minC.y), maxC.y);
+                }
             }
+
+            this.container.style.left = `${x}px`;
+            this.container.style.top = `${y}px`;
         }
 
         cerrar() {

@@ -1,21 +1,30 @@
 /**
  * PROTOCOLO MACONDO - SUBSISTEMA MENSAJERO: FACHADA Y ORQUESTADOR DE IMPORTACIÓN
  * Ubicación: pwa-mensajero/modulos/mensajero-importer.js
+ * Arquitectura: Local-First Acumulativo / Preprocesamiento Único / Desacoplamiento Total
  */
 
 import { procesarArchivoTextoCSV } from "./procesamiento-datos/base-de-datos.js";
 import { procesarImagenConGemini } from "./procesamiento-datos/ia-gemini.js";
 import { fusionarYGuardarParadas } from "./importer/fusionador.js";
 import { parsearTextoPlanoWhatsApp, parsearPayloadODocumento } from "./importer/parser-payload.js";
+import { normalizarParadaTirilla, normalizarColeccionTirillas } from "./importer/normalizador.js";
+import { procesarCargaManualEnlace } from "./importer/carga-manual-handler.js";
 import { optimizarImagenParaGemini } from "./image-processor.js";
-import { 
-    dispararRefrescoUI, 
-    actualizarEstadoIngestionUI, 
-    notificarResultadoImportacion 
+import {
+    dispararRefrescoUI,
+    actualizarEstadoIngestionUI,
+    notificarResultadoImportacion
 } from "./importer/ui-bridge.js";
 
-// Re-exportar para retrocompatibilidad
-export { parsearTextoPlanoWhatsApp, parsearPayloadODocumento };
+// Re-exportar utilidades de la fachada para retrocompatibilidad ES6
+export {
+    parsearTextoPlanoWhatsApp,
+    parsearPayloadODocumento,
+    normalizarParadaTirilla,
+    normalizarColeccionTirillas,
+    procesarCargaManualEnlace
+};
 
 // Buffer local en memoria para acumular fotos del Modo 1
 let loteFotosAcumuladas = [];
@@ -26,13 +35,15 @@ const mapaUrlsBinarias = new Map();
  * Emitir vibración háptica en dispositivos móviles
  */
 function emitirHaptico(pattern = 30) {
-    if ('vibrate' in navigator) {
-        try { navigator.vibrate(pattern); } catch (e) {}
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        try {
+            navigator.vibrate(pattern);
+        } catch (e) {}
     }
 }
 
 /**
- * Carga e importa paradas desde un enlace o texto plano.
+ * Carga e importa paradas desde un enlace, JSON o texto plano.
  */
 export async function cargarRutaDesdeTextoOEnlace(textoEntrada, callbackRefresco) {
     if (!textoEntrada || !textoEntrada.trim()) {
@@ -50,9 +61,13 @@ export async function cargarRutaDesdeTextoOEnlace(textoEntrada, callbackRefresco
 
         // 1. Refrescar UI y cerrar toasts de progreso primero
         dispararRefrescoUI(paradasAcumuladas, callbackRefresco);
-        // 2. Notificar solo si no hubo callback externo que ya maneje su propio toast
+
+        // 2. Notificar solo si no hubo callback externo que maneje su propio toast
         if (typeof callbackRefresco !== "function") {
-            notificarResultadoImportacion("RUTA ACTUALIZADA EXITOSAMENTE", `Total de paradas en Hoja de Ruta: ${paradasAcumuladas.length}`);
+            notificarResultadoImportacion(
+                "RUTA ACTUALIZADA EXITOSAMENTE",
+                `Total de paradas en Hoja de Ruta: ${paradasAcumuladas.length}`
+            );
         }
         return true;
     } catch (error) {
@@ -66,9 +81,10 @@ export async function cargarRutaDesdeTextoOEnlace(textoEntrada, callbackRefresco
  */
 export class ImportadorMasivoMensajero {
     constructor() {
-        this.isProcessing = false; // Flag de control para evitar ejecuciones duplicadas
+        this.isProcessing = false;
         this._onProcesarIAClick = null;
         this._onProcesarLocalClick = null;
+        this._onCargaManualClick = null;
         this._onFotoChange = null;
         console.log(">>> [IMPORTADOR_MENSAJERO_INIT]: Instanciando subsistema de ingestión masiva Acumulativa...");
     }
@@ -79,9 +95,11 @@ export class ImportadorMasivoMensajero {
     toggleEstadoBotonesUI(bloquear) {
         const btnIaCloud = document.getElementById("btn-procesar-archivo-masivo");
         const btnLocal = document.getElementById("btn-procesar-archivo-masivo-local");
+        const btnManual = document.getElementById("btn-cargar-payload-manual");
 
         if (btnIaCloud) btnIaCloud.disabled = bloquear;
         if (btnLocal) btnLocal.disabled = bloquear;
+        if (btnManual) btnManual.disabled = bloquear;
     }
 
     vincularEscuchas() {
@@ -95,7 +113,7 @@ export class ImportadorMasivoMensajero {
                 this.ejecutarImportacionArchivo(null, true);
             };
             btnProcesarIA.addEventListener("click", this._onProcesarIAClick);
-            console.log(">>> [IMPORTADOR_LISTENERS]: Botón #btn-procesar-archivo-masivo (IA Cloud) enlazado de forma segura.");
+            console.log(">>> [IMPORTADOR_LISTENERS]: Botón #btn-procesar-archivo-masivo (IA Cloud) enlazado.");
         }
 
         const btnProcesarLocal = document.getElementById("btn-procesar-archivo-masivo-local");
@@ -108,10 +126,22 @@ export class ImportadorMasivoMensajero {
                 this.ejecutarImportacionArchivoLocal();
             };
             btnProcesarLocal.addEventListener("click", this._onProcesarLocalClick);
-            console.log(">>> [IMPORTADOR_LISTENERS]: Botón #btn-procesar-archivo-masivo-local (Sin IA) enlazado de forma segura.");
+            console.log(">>> [IMPORTADOR_LISTENERS]: Botón #btn-procesar-archivo-masivo-local (Sin IA) enlazado.");
         }
 
-        // Vincular el acumulador multifoto
+        const btnCargaManual = document.getElementById("btn-cargar-payload-manual");
+        if (btnCargaManual) {
+            if (this._onCargaManualClick) {
+                btnCargaManual.removeEventListener("click", this._onCargaManualClick);
+            }
+            this._onCargaManualClick = (e) => {
+                if (e) e.preventDefault();
+                procesarCargaManualEnlace();
+            };
+            btnCargaManual.addEventListener("click", this._onCargaManualClick);
+        }
+
+        // Vincular el acumulador multifoto del Modo 1
         this.inicializarGestorLoteFotos();
     }
 
@@ -131,12 +161,10 @@ export class ImportadorMasivoMensajero {
             if (archivosNuevos.length === 0) return;
 
             console.log(`📸 [LOTE_FOTOS]: Agregando ${archivosNuevos.length} archivo(s) al lote actual (${loteFotosAcumuladas.length}).`);
+            archivosNuevos.forEach((archivo) => loteFotosAcumuladas.push(archivo));
 
-            archivosNuevos.forEach(archivo => loteFotosAcumuladas.push(archivo));
-
-            // Resetear el valor del input para permitir tomar otra foto con la cámara inmediatamente
+            // Resetear el input para permitir capturar otra fotografía inmediatamente
             inputFoto.value = "";
-
             this.renderizarGaleriaLote();
         };
 
@@ -165,9 +193,10 @@ export class ImportadorMasivoMensajero {
 
         loteFotosAcumuladas.forEach((file, index) => {
             const thumbDiv = document.createElement("div");
-            thumbDiv.style.cssText = "position: relative; width: 55px; height: 55px; min-width: 55px; border: 1px solid #00f3ff; border-radius: 4px; overflow: hidden; background: #000;";
+            thumbDiv.style.cssText =
+                "position: relative; width: 55px; height: 55px; min-width: 55px; border: 1px solid #00f3ff; border-radius: 4px; overflow: hidden; background: #000;";
 
-            if (file.type.startsWith("image/")) {
+            if (file.type && file.type.startsWith("image/")) {
                 let urlVisual = mapaUrlsBinarias.get(file);
                 if (!urlVisual) {
                     urlVisual = URL.createObjectURL(file);
@@ -179,12 +208,18 @@ export class ImportadorMasivoMensajero {
                 img.style.cssText = "width: 100%; height: 100%; object-fit: cover;";
                 thumbDiv.appendChild(img);
             } else {
-                thumbDiv.innerHTML = `<div style="display:flex; align-items:center; justify-content:center; height:100%; font-size:0.6rem; color:#00f3ff; text-align:center; padding:2px;">${file.name.substring(0, 8)}...</div>`;
+                const label = document.createElement("div");
+                label.style.cssText =
+                    "display:flex; align-items:center; justify-content:center; height:100%; font-size:0.6rem; color:#00f3ff; text-align:center; padding:2px;";
+                label.textContent = `${String(file.name || "DOC").substring(0, 8)}...`;
+                thumbDiv.appendChild(label);
             }
 
             const btnDelete = document.createElement("button");
-            btnDelete.innerHTML = "×";
-            btnDelete.style.cssText = "position: absolute; top: 0; right: 0; background: rgba(255,51,102,0.85); color: #fff; border: none; font-size: 10px; width: 16px; height: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center;";
+            btnDelete.type = "button";
+            btnDelete.textContent = "×";
+            btnDelete.style.cssText =
+                "position: absolute; top: 0; right: 0; background: rgba(255,51,102,0.85); color: #fff; border: none; font-size: 10px; width: 16px; height: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center;";
             btnDelete.onclick = (e) => {
                 e.stopPropagation();
                 this.eliminarFotoDelLote(index);
@@ -198,7 +233,7 @@ export class ImportadorMasivoMensajero {
     eliminarFotoDelLote(index) {
         console.log(`🗑️ [LOTE_FOTOS]: Eliminando foto índice ${index}`);
         const archivoEliminado = loteFotosAcumuladas[index];
-        
+
         if (archivoEliminado && mapaUrlsBinarias.has(archivoEliminado)) {
             URL.revokeObjectURL(mapaUrlsBinarias.get(archivoEliminado));
             mapaUrlsBinarias.delete(archivoEliminado);
@@ -217,29 +252,34 @@ export class ImportadorMasivoMensajero {
     }
 
     /**
-     * MODO 3: Extracción heurística local sin IA (CSV, Excel, TXT)
+     * MODO 3: Extracción heurística/OCR local sin IA (CSV, Excel, TXT, PDF)
+     * Aislado del buffer de fotos acumuladas del Modo 1.
      */
     async ejecutarImportacionArchivoLocal(callbackRefresco) {
         if (this.isProcessing) {
-            console.warn("⚠️ [IMPORTADOR_LOCAL]: Procesamiento en curso. Solicitud omitida para prevenir duplicación.");
-            return;
+            console.warn("⚠️ [IMPORTADOR_LOCAL]: Procesamiento en curso. Solicitud omitida.");
+            return false;
         }
 
         console.log(">>> [IMPORTADOR_EXEC_LOCAL]: Disparando extracción local MODO 3...");
         emitirHaptico(30);
 
-        const inputArchivo = document.getElementById("archivo-base-datos-local") || document.getElementById("archivo-base-datos");
-        let listaArchivos = [];
+        const inputArchivo =
+            document.getElementById("archivo-base-datos-local") ||
+            document.getElementById("archivo-base-datos");
 
-        if (loteFotosAcumuladas.length > 0) {
-            listaArchivos = loteFotosAcumuladas;
-        } else if (inputArchivo && inputArchivo.files && inputArchivo.files.length > 0) {
-            listaArchivos = Array.from(inputArchivo.files);
-        }
+        const listaArchivos =
+            inputArchivo && inputArchivo.files && inputArchivo.files.length > 0
+                ? Array.from(inputArchivo.files)
+                : [];
 
         if (listaArchivos.length === 0) {
-            notificarResultadoImportacion("ALERTA MENSAJERO", "Seleccione uno o varios archivos para la extracción local.", true);
-            return;
+            notificarResultadoImportacion(
+                "ALERTA MENSAJERO",
+                "Seleccione uno o varios archivos (CSV, XLSX, TXT o PDF) para la extracción local.",
+                true
+            );
+            return false;
         }
 
         this.isProcessing = true;
@@ -248,22 +288,32 @@ export class ImportadorMasivoMensajero {
         const todasLasParadasNuevas = [];
 
         if (window.visorAnimaciones && typeof window.visorAnimaciones.mostrarModal === "function") {
-            window.visorAnimaciones.mostrarModal("EXTRAYENDO DATOS LOCALMENTE", `Procesando ${listaArchivos.length} archivo(s)...`);
+            window.visorAnimaciones.mostrarModal(
+                "EXTRAYENDO DATOS LOCALMENTE",
+                `Procesando ${listaArchivos.length} archivo(s)...`
+            );
         }
 
-        actualizarEstadoIngestionUI(`>>> EXTRAYENDO DATOS LOCALMENTE (0/${listaArchivos.length})...`, "var(--neon-green, #3eb84a)");
+        actualizarEstadoIngestionUI(
+            `>>> EXTRAYENDO DATOS LOCALMENTE (0/${listaArchivos.length})...`,
+            "var(--neon-green, #3eb84a)"
+        );
 
         try {
             for (let i = 0; i < listaArchivos.length; i++) {
                 const archivo = listaArchivos[i];
 
                 if (window.visorAnimaciones && typeof window.visorAnimaciones.actualizarProgreso === "function") {
-                    window.visorAnimaciones.actualizarProgreso(i + 1, listaArchivos.length, `Analizando: ${archivo.name}`);
+                    window.visorAnimaciones.actualizarProgreso(
+                        i + 1,
+                        listaArchivos.length,
+                        `Analizando: ${archivo.name}`
+                    );
                 }
 
                 try {
                     const puntosExtraidos = await procesarArchivoTextoCSV(archivo);
-                    if (puntosExtraidos && puntosExtraidos.length > 0) {
+                    if (Array.isArray(puntosExtraidos) && puntosExtraidos.length > 0) {
                         puntosExtraidos.forEach((p) => todasLasParadasNuevas.push(p));
                     }
                 } catch (errArchivo) {
@@ -278,25 +328,35 @@ export class ImportadorMasivoMensajero {
 
             const listaTotal = await fusionarYGuardarParadas(todasLasParadasNuevas);
 
-            actualizarEstadoIngestionUI(`>>> ÉXITO LOCAL: ${listaTotal.length} PARADAS EN HOJA DE RUTA`, "var(--neon-green, #00ff66)");
+            actualizarEstadoIngestionUI(
+                `>>> ÉXITO LOCAL: ${listaTotal.length} PARADAS EN HOJA DE RUTA`,
+                "var(--neon-green, #00ff66)"
+            );
 
             if (inputArchivo) inputArchivo.value = "";
-            this.limpiarLoteFotos();
+
+            if (window.visorAnimaciones && typeof window.visorAnimaciones.ocultarModal === "function") {
+                window.visorAnimaciones.ocultarModal();
+            }
 
             emitirHaptico(50);
             dispararRefrescoUI(listaTotal, callbackRefresco);
 
-            notificarResultadoImportacion("EXTRACCIÓN COMPLETA", `Se agregaron paradas localmente. Total en ruta: ${listaTotal.length}`);
-
+            notificarResultadoImportacion(
+                "EXTRACCIÓN COMPLETA",
+                `Se agregaron ${todasLasParadasNuevas.length} paradas localmente. Total en ruta: ${listaTotal.length}`
+            );
+            return true;
         } catch (error) {
             console.error(">>> [IMPORTADOR_LOCAL_FAIL]:", error);
-            notificarResultadoImportacion("ERROR PROCESANDO ARCHIVOS LOCALES", error.message, true);
-        } finally {
-            this.isProcessing = false;
-            this.toggleEstadoBotonesUI(false);
             if (window.visorAnimaciones && typeof window.visorAnimaciones.ocultarModal === "function") {
                 window.visorAnimaciones.ocultarModal();
             }
+            notificarResultadoImportacion("ERROR PROCESANDO ARCHIVOS LOCALES", error.message, true);
+            return false;
+        } finally {
+            this.isProcessing = false;
+            this.toggleEstadoBotonesUI(false);
         }
     }
 
@@ -305,26 +365,32 @@ export class ImportadorMasivoMensajero {
      */
     async ejecutarImportacionArchivo(callbackRefresco, forzarIA = true) {
         if (this.isProcessing) {
-            console.warn("⚠️ [IMPORTADOR_IA]: Procesamiento en curso. Solicitud omitida para prevenir duplicación.");
-            return;
+            console.warn("⚠️ [IMPORTADOR_IA]: Procesamiento en curso. Solicitud omitida.");
+            return false;
         }
 
         console.log(">>> [IMPORTADOR_EXEC_IA]: Disparando proceso acumulativo MODO 1 (IA Cloud con Preprocesamiento)...");
         emitirHaptico(30);
 
-        const inputArchivo = document.getElementById("archivo-base-datos") || document.getElementById("archivo-base-datos-local");
+        const inputArchivo =
+            document.getElementById("archivo-base-datos") ||
+            document.getElementById("archivo-base-datos-local");
         let listaArchivos = [];
 
         if (loteFotosAcumuladas.length > 0) {
-            listaArchivos = loteFotosAcumuladas;
+            listaArchivos = [...loteFotosAcumuladas];
             console.log(`📸 [IMPORTADOR_IA]: Procesando lote acumulado de ${listaArchivos.length} foto(s).`);
         } else if (inputArchivo && inputArchivo.files && inputArchivo.files.length > 0) {
             listaArchivos = Array.from(inputArchivo.files);
         }
 
         if (listaArchivos.length === 0) {
-            notificarResultadoImportacion("ALERTA MENSAJERO", "Seleccione o tome al menos una fotografía de la tirilla.", true);
-            return;
+            notificarResultadoImportacion(
+                "ALERTA MENSAJERO",
+                "Seleccione o tome al menos una fotografía de la tirilla.",
+                true
+            );
+            return false;
         }
 
         this.isProcessing = true;
@@ -333,7 +399,10 @@ export class ImportadorMasivoMensajero {
         const paradasNuevasLote = [];
 
         if (window.visorAnimaciones && typeof window.visorAnimaciones.mostrarModal === "function") {
-            window.visorAnimaciones.mostrarModal("EXTRAYENDO CON IA CLOUD", `Analizando lote de ${listaArchivos.length} foto(s)...`);
+            window.visorAnimaciones.mostrarModal(
+                "EXTRAYENDO CON IA CLOUD",
+                `Analizando lote de ${listaArchivos.length} foto(s)...`
+            );
         }
 
         try {
@@ -341,13 +410,17 @@ export class ImportadorMasivoMensajero {
                 const archivo = listaArchivos[i];
 
                 if (window.visorAnimaciones && typeof window.visorAnimaciones.actualizarProgreso === "function") {
-                    window.visorAnimaciones.actualizarProgreso(i, listaArchivos.length, `Procesando tirilla ${i + 1} de ${listaArchivos.length}: ${archivo.name}`);
+                    window.visorAnimaciones.actualizarProgreso(
+                        i + 1,
+                        listaArchivos.length,
+                        `Procesando tirilla ${i + 1} de ${listaArchivos.length}: ${archivo.name}`
+                    );
                 }
 
                 try {
                     let puntosExtraidos = [];
                     const esPDF = archivo.type === "application/pdf" || archivo.name.toLowerCase().endsWith(".pdf");
-                    const esImagen = archivo.type.startsWith("image/");
+                    const esImagen = Boolean(archivo.type && archivo.type.startsWith("image/"));
 
                     if (!esPDF && !esImagen && !forzarIA) {
                         puntosExtraidos = await procesarArchivoTextoCSV(archivo);
@@ -355,23 +428,30 @@ export class ImportadorMasivoMensajero {
 
                     if (!puntosExtraidos || puntosExtraidos.length === 0) {
                         let archivoAProcesar = archivo;
+                        let yaOptimizada = false;
 
-                        // Preprocesar fotos a escala de grises / alto contraste tipo escáner antes del envío a Gemini
                         if (esImagen) {
                             console.log(`📷 [IMPORTER_PREPROC]: Binarizando imagen "${archivo.name}" a escala de grises...`);
                             try {
                                 const blobOptimizada = await optimizarImagenParaGemini(archivo, {
-                                    maxDimension: 1024,
-                                    contraste: 1.4
+                                    maxDimension: 1536,
+                                    contraste: 1.35
                                 });
                                 archivoAProcesar = new File([blobOptimizada], archivo.name, { type: "image/jpeg" });
-                                console.log(`✅ [IMPORTER_PREPROC_OK]: Imagen optimizada. Tamaño: ${(archivoAProcesar.size / 1024).toFixed(1)} KB`);
+                                archivoAProcesar._preprocesadoMacondo = true;
+                                yaOptimizada = true;
+                                console.log(
+                                    `✅ [IMPORTER_PREPROC_OK]: Imagen optimizada. Tamaño: ${(archivoAProcesar.size / 1024).toFixed(1)} KB`
+                                );
                             } catch (errPreproc) {
-                                console.warn(`⚠️ [IMPORTER_PREPROC_WARN]: Falló preprocesamiento visual. Enviando original:`, errPreproc);
+                                console.warn(
+                                    `⚠️ [IMPORTER_PREPROC_WARN]: Falló preprocesamiento visual. Enviando original:`,
+                                    errPreproc
+                                );
                             }
                         }
 
-                        puntosExtraidos = await procesarImagenConGemini(archivoAProcesar);
+                        puntosExtraidos = await procesarImagenConGemini(archivoAProcesar, { yaOptimizada });
                     }
 
                     if (Array.isArray(puntosExtraidos) && puntosExtraidos.length > 0) {
@@ -386,32 +466,39 @@ export class ImportadorMasivoMensajero {
                 throw new Error("No se lograron extraer datos válidos de las fotografías seleccionadas.");
             }
 
-            if (window.visorAnimaciones && typeof window.visorAnimaciones.actualizarProgreso === "function") {
-                window.visorAnimaciones.actualizarProgreso(listaArchivos.length, listaArchivos.length, "Fusionando paradas en la Hoja de Ruta...");
-            }
-
             const listaTotalActualizada = await fusionarYGuardarParadas(paradasNuevasLote);
 
-            actualizarEstadoIngestionUI(`>>> ÉXITO: ${listaTotalActualizada.length} PARADA(S) EN HOJA DE RUTA`, "var(--neon-green, #00ff66)");
+            actualizarEstadoIngestionUI(
+                `>>> ÉXITO: ${listaTotalActualizada.length} PARADA(S) EN HOJA DE RUTA`,
+                "var(--neon-green, #00ff66)"
+            );
 
             if (inputArchivo) inputArchivo.value = "";
             this.limpiarLoteFotos();
 
-            emitirHaptico([40, 30, 40]);
-            dispararRefrescoUI(listaTotalActualizada, callbackRefresco);
-
-            notificarResultadoImportacion("PROCESO DE IA COMPLETADO", `Se extrajeron ${paradasNuevasLote.length} datos. Total en ruta: ${listaTotalActualizada.length}`);
-
-        } catch (error) {
-            console.error(">>> [IMPORTADOR_FAIL]: Error en importación acumulativa:", error);
-            actualizarEstadoIngestionUI(`>>> ERROR: ${error.message}`, "#ff3366");
-            notificarResultadoImportacion("ERROR AGREGANDO PARADAS", error.message, true);
-        } finally {
-            this.isProcessing = false;
-            this.toggleEstadoBotonesUI(false);
             if (window.visorAnimaciones && typeof window.visorAnimaciones.ocultarModal === "function") {
                 window.visorAnimaciones.ocultarModal();
             }
+
+            emitirHaptico([40, 30, 40]);
+            dispararRefrescoUI(listaTotalActualizada, callbackRefresco);
+
+            notificarResultadoImportacion(
+                "PROCESO DE IA COMPLETADO",
+                `Se extrajeron ${paradasNuevasLote.length} datos. Total en ruta: ${listaTotalActualizada.length}`
+            );
+            return true;
+        } catch (error) {
+            console.error(">>> [IMPORTADOR_FAIL]: Error en importación acumulativa:", error);
+            if (window.visorAnimaciones && typeof window.visorAnimaciones.ocultarModal === "function") {
+                window.visorAnimaciones.ocultarModal();
+            }
+            actualizarEstadoIngestionUI(`>>> ERROR: ${error.message}`, "#ff3366");
+            notificarResultadoImportacion("ERROR AGREGANDO PARADAS", error.message, true);
+            return false;
+        } finally {
+            this.isProcessing = false;
+            this.toggleEstadoBotonesUI(false);
         }
     }
 }
@@ -424,9 +511,17 @@ if (typeof window !== "undefined") {
     window.cargarRutaDesdeTextoOEnlace = cargarRutaDesdeTextoOEnlace;
     window.parsearTextoPlanoWhatsApp = parsearTextoPlanoWhatsApp;
     window.parsearPayloadODocumento = parsearPayloadODocumento;
+    window.procesarCargaManualEnlace = procesarCargaManualEnlace;
     window.ImportadorMasivoMensajero = importadorMensajero;
     window.ejecutarProcesamientoIaCloud = (cb) => importadorMensajero.ejecutarImportacionArchivo(cb, true);
     window.ejecutarProcesamientoLocalSinIa = (cb) => importadorMensajero.ejecutarImportacionArchivoLocal(cb);
     window.limpiarLoteFotos = () => importadorMensajero.limpiarLoteFotos();
     window.obtenerLoteFotosActual = () => loteFotosAcumuladas;
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", () => importadorMensajero.vincularEscuchas());
+    } else {
+        importadorMensajero.vincularEscuchas();
+    }
+    document.addEventListener("modulosCargados", () => importadorMensajero.vincularEscuchas());
 }

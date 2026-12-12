@@ -8,6 +8,9 @@ export function dispararRefrescoUI(listaParadasActualizada, callbackRefresco) {
 
     if (typeof callbackRefresco === "function") {
         callbackRefresco(listaParadasActualizada);
+        if (window.actualizarPuntosEnMapa && Array.isArray(listaParadasActualizada)) {
+            window.actualizarPuntosEnMapa(listaParadasActualizada);
+        }
         return;
     }
 
@@ -50,5 +53,8 @@ export function notificarResultadoImportacion(titulo, detalle, esError = false) 
         return;
     }
 
-    alert(`>>> ${titulo}:\n\n${detalle}`);
+    actualizarEstadoIngestionUI(
+        `${esError ? "ERROR" : "OK"}: ${titulo} — ${detalle}`,
+        esError ? "#ff3b5c" : "var(--neon-green, #00ff66)"
+    );
 }

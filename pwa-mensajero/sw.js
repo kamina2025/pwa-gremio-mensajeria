@@ -4,7 +4,8 @@
  * Arquitectura: Precache Core Completo + Leaflet Offline + Caché Dinámica ES6 + Bypass RTDB/OSRM
  */
 
-const CACHE_NAME = "pwa-mensajero-v2.8.0";
+const CACHE_NAME = "pwa-mensajero-v2.8.1";
+const PRECACHE_TIMEOUT_MS = 8000;
 
 const CORE_ASSETS = [
     "./",
@@ -20,6 +21,7 @@ const CORE_ASSETS = [
     "./modulos/libro-contable.js",
     "./modulos/mensajero-ui.js",
     "./modulos/mensajero-rutas.js",
+    "./modulos/mensajero-pwa.js",
     "./modulos/db/indexed-store.js",
     "./modulos/rutas/puente-contrato-mapa.js",
     "./modulos/ui/avisos/visor-animaciones.js",
@@ -79,7 +81,9 @@ const HOSTS_NETWORK_ONLY = [
     "firebaseio.com",
     "firebasedatabase.app",
     "project-osrm.org",
-    "openstreetmap.org"
+    "openstreetmap.org",
+    "overpass-api.de",
+    "nominatim"
 ];
 
 const CDNS_CACHEABLES = [
@@ -87,16 +91,30 @@ const CDNS_CACHEABLES = [
     "cdn.jsdelivr.net"
 ];
 
+async function fetchConTimeout(url, init = {}, timeoutMs = PRECACHE_TIMEOUT_MS) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        return await fetch(url, {
+            ...init,
+            signal: controller ? controller.signal : undefined
+        });
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
 self.addEventListener("install", (event) => {
     console.log(`⚙️ [SW]: Instalando Service Worker ${CACHE_NAME}...`);
-    self.skipWaiting();
 
     event.waitUntil(
         caches.open(CACHE_NAME).then(async (cache) => {
             const resultados = await Promise.allSettled(
                 CORE_ASSETS.map(async (url) => {
-                    const response = await fetch(url, { cache: "reload" });
-                    if (!response.ok) throw new Error(`HTTP ${response.status} en ${url}`);
+                    const response = await fetchConTimeout(url, { cache: "reload" });
+                    if (!response || !response.ok) {
+                        throw new Error(`HTTP ${response ? response.status : "NO_RES"} en ${url}`);
+                    }
                     await cache.put(url, response);
                 })
             );
@@ -106,6 +124,8 @@ self.addEventListener("install", (event) => {
                     console.warn(`⚠️ [SW_PRECACHE_WARN]: No se cacheó ${CORE_ASSETS[i]}:`, res.reason);
                 }
             });
+
+            await self.skipWaiting();
         })
     );
 });
@@ -122,6 +142,7 @@ self.addEventListener("activate", (event) => {
                             console.log(`🗑️ [SW]: Eliminando caché obsoleta -> ${key}`);
                             return caches.delete(key);
                         }
+                        return Promise.resolve(false);
                     })
                 )
             )
@@ -141,7 +162,7 @@ self.addEventListener("fetch", (event) => {
     const url = new URL(event.request.url);
     if (!url.protocol.startsWith("http")) return;
 
-    // 1. Bypass estricto (Network-Only) para Firebase RTDB, Tiles/Nominatim OSM, OSRM y Backend PHP
+    // 1. Bypass estricto (Network-Only) para Firebase RTDB, Tiles/Nominatim/Overpass OSM, OSRM y Backend PHP
     const esHostDinamico = HOSTS_NETWORK_ONLY.some((host) => url.hostname.includes(host));
     const esEndpointBackend =
         url.pathname.endsWith(".php") ||
@@ -206,7 +227,13 @@ self.addEventListener("fetch", (event) => {
             return (
                 cachedResponse ||
                 fetchPromise.then(
-                    (res) => res || new Response("", { status: 503, statusText: "Offline Resource Unavailable" })
+                    (res) =>
+                        res ||
+                        new Response("Offline Resource Unavailable", {
+                            status: 503,
+                            statusText: "Offline Resource Unavailable",
+                            headers: { "Content-Type": "text/plain; charset=utf-8" }
+                        })
                 )
             );
         })

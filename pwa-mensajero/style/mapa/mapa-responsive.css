@@ -5,43 +5,42 @@
 
 /* Botón Táctico de Navegación "VIAJAR" en Menú Orbital */
 .btn-orbital-viajar {
-    background: rgba(13, 17, 23, 0.95);
+    background: var(--bg-panel, rgba(13, 17, 23, 0.96));
     border: 1.5px solid var(--neon-cyan, #00e5ff);
     color: var(--neon-cyan, #00e5ff);
-    box-shadow: 0 0 12px rgba(0, 229, 255, 0.4);
-    transition: all 0.2s ease-in-out;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
 .btn-orbital-viajar:active {
-    transform: scale(1.1);
+    transform: scale(1.08);
     background: var(--neon-cyan, #00e5ff);
     color: #0d1117;
-    box-shadow: 0 0 20px var(--neon-cyan, #00e5ff);
 }
 
-.btn-orbital-viajar svg {
-    filter: drop-shadow(0 0 4px var(--neon-cyan, #00e5ff));
-}
-
-/* Adaptabilidad Móvil */
+/* Adaptabilidad Móvil Android (360dp - 480dp) */
 @media screen and (max-width: 480px) {
     .cyber-search-wrapper,
     .cyber-search-container,
     .contenedor-busqueda-mapa {
         top: calc(10px + env(safe-area-inset-top, 0px));
         left: 10px;
-        width: calc(100% - 74px);
+        width: calc(100% - 72px);
     }
 
     .cyber-map-controls {
         right: 10px;
-        padding: 6px;
-        gap: 8px;
+        padding: 5px;
+        gap: 6px;
     }
 
     .cyber-btn-map {
         width: 44px;
         height: 44px;
+        min-width: 44px;
+        min-height: 44px;
         font-size: 1.1rem;
     }
 
@@ -50,17 +49,26 @@
         left: 10px;
         right: 10px;
         padding: 6px;
+        gap: 6px;
+    }
+
+    .panel-inferior-mapa .btn-terminal {
+        min-height: 44px;
+        font-size: 0.74rem;
+        padding: 6px 4px;
     }
 
     .cyber-stop-card {
-        bottom: calc(105px + env(safe-area-inset-bottom, 0px));
+        bottom: calc(74px + env(safe-area-inset-bottom, 0px));
         width: calc(100% - 20px);
         padding: 10px;
     }
 
     #panel-guia-conduccion {
-        top: calc(62px + env(safe-area-inset-top, 0px));
-        padding: 8px 12px;
-        font-size: 0.78rem;
+        top: calc(64px + env(safe-area-inset-top, 0px));
+        left: 10px;
+        right: 66px;
+        padding: 8px 10px;
+        font-size: 0.76rem;
     }
 }

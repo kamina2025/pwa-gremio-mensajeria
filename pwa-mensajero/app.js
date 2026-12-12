@@ -33,6 +33,15 @@ if ("serviceWorker" in navigator && window.location.protocol.startsWith("http"))
 // --- 2. CARGADOR MODULAR DESACOPLADO Y RECURSIVO ---
 let promesaCargaModulos = null;
 
+function esRutaRelativaSegura(archivo) {
+    if (!archivo || typeof archivo !== "string") return false;
+    const limpia = archivo.trim();
+    if (!limpia || limpia.startsWith("//") || /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(limpia)) {
+        return false;
+    }
+    return true;
+}
+
 /**
  * Procesa dinámicamente todos los elementos con [data-include],
  * inyectando fragmentos HTML de forma recursiva con protección anti-bucles.
@@ -46,6 +55,11 @@ async function cargarModulos() {
         console.group("🚀 [APP_LOADER]: Procesando inyección de componentes dinámicos...");
 
         try {
+            if (!document.body) {
+                console.warn("⚠️ [APP_LOADER]: document.body no disponible aún.");
+                return;
+            }
+
             let profundidadMax = 5;
             let elementos = Array.from(document.querySelectorAll("[data-include]"));
 
@@ -57,10 +71,14 @@ async function cargarModulos() {
                 console.log(`🔄 [APP_LOADER]: Procesando nivel de inyección (${elementos.length} componentes encontrados)`);
 
                 const tareasInyeccion = elementos.map(async (el) => {
-                    const archivo = el.getAttribute("data-include")?.trim();
+                    const archivo = el.getAttribute("data-include")?.trim() || "";
                     el.removeAttribute("data-include");
 
-                    if (!archivo) return;
+                    if (!esRutaRelativaSegura(archivo)) {
+                        console.error(`🛑 [APP_LOADER_GUARD]: Ruta no permitida o vacía para [data-include]: '${archivo}'`);
+                        el.innerHTML = `<div class="cyber-alert error-modulo">[ERROR DE RUTA]: Fragmento no válido</div>`;
+                        return;
+                    }
 
                     try {
                         const respuesta = await fetch(archivo);
@@ -116,7 +134,6 @@ if (typeof window !== "undefined") {
     window.cargarModulos = cargarModulos;
 }
 
-// Inicialización resiliente al estado de carga del documento
 if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", cargarModulos, { once: true });
 } else {

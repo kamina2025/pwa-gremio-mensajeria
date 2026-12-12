@@ -1,7 +1,7 @@
 /* ==========================================================================
    PROTOCOLO MACONDO - BUSCADOR FLOTANTE, SUGERENCIAS & ESCÁNER SCC
    Ubicación: pwa-mensajero/style/mapa/mapa-buscador.css
-   Arquitectura: Cyberpunk Dark Mode / Safe-Areas / Hardware Accelerated
+   Arquitectura: Android GPU Friendly / Dynamic Viewport / Safe-Areas
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -11,10 +11,10 @@
 .cyber-search-container,
 .contenedor-busqueda-mapa {
     position: absolute;
-    top: calc(14px + env(safe-area-inset-top, 0px));
-    left: 14px;
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: 12px;
     z-index: 1000;
-    width: calc(100% - 78px);
+    width: calc(100% - 76px);
     max-width: 440px;
     box-sizing: border-box;
 }
@@ -24,29 +24,29 @@
 .cyber-search-input-wrapper {
     display: flex;
     align-items: center;
-    background: rgba(13, 17, 23, 0.95);
+    min-height: 46px;
+    background: var(--bg-panel, rgba(13, 17, 23, 0.96));
     border: 1.5px solid var(--neon-cyan, #00e5ff);
     border-radius: 8px;
-    padding: 6px 10px;
-    box-shadow: 0 0 15px rgba(0, 229, 255, 0.35), inset 0 0 8px rgba(0, 229, 255, 0.1);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    padding: 4px 8px 4px 10px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    box-sizing: border-box;
 }
 
 .cyber-search-input-box:focus-within,
 .cyber-search-input-wrapper:focus-within {
     border-color: var(--neon-green, #39ff14);
-    box-shadow: 0 0 20px rgba(57, 255, 20, 0.45), inset 0 0 10px rgba(57, 255, 20, 0.18);
+    box-shadow: 0 0 14px rgba(57, 255, 20, 0.35);
 }
 
 .cyber-search-icon {
     color: var(--neon-cyan, #00e5ff);
     font-size: 1.05rem;
     margin-right: 8px;
-    filter: drop-shadow(0 0 4px var(--neon-cyan, #00e5ff));
     display: flex;
     align-items: center;
+    flex-shrink: 0;
 }
 
 #buscador-paradas-mapa,
@@ -57,12 +57,14 @@
     background: transparent !important;
     border: none !important;
     outline: none !important;
-    color: #ffffff !important;
+    color: var(--text-strong, #ffffff) !important;
     font-family: var(--cyber-font, 'Fira Code', monospace);
-    font-size: 0.88rem;
+    font-size: 16px; /* Evita auto-zoom en WebViews móviles */
     font-weight: 700;
-    padding: 4px 0;
+    padding: 6px 0;
     min-width: 0;
+    -webkit-user-select: text;
+    user-select: text;
 }
 
 #buscador-paradas-mapa::placeholder,
@@ -70,18 +72,21 @@
 #input-mapa-buscar-dir::placeholder,
 #input-filtrar-paradas::placeholder {
     color: var(--text-color, #c3ccdb);
-    opacity: 0.65;
+    opacity: 0.7;
     font-weight: 400;
+    font-size: 0.85rem;
 }
 
-/* Botón Táctico de Escáner SCC */
+/* Botón Táctico de Escáner SCC (Área táctil mínima 40x38px) */
 .cyber-scan-btn {
-    background: rgba(0, 229, 255, 0.08);
+    min-width: 40px;
+    min-height: 38px;
+    background: rgba(0, 229, 255, 0.12);
     border: 1px solid var(--neon-cyan, #00e5ff);
     color: var(--neon-cyan, #00e5ff);
-    padding: 5px 9px;
+    padding: 6px 10px;
     font-family: var(--cyber-font, 'Fira Code', monospace);
-    font-size: 0.88rem;
+    font-size: 0.85rem;
     font-weight: bold;
     border-radius: 6px;
     cursor: pointer;
@@ -89,30 +94,34 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex-shrink: 0;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    transition: all 0.2s ease;
-    box-shadow: inset 0 0 6px rgba(0, 229, 255, 0.2);
+    transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
-.cyber-scan-btn:hover,
 .cyber-scan-btn:active {
     background: var(--neon-cyan, #00e5ff);
     color: #0d1117;
-    box-shadow: 0 0 14px var(--neon-cyan, #00e5ff);
-    transform: scale(1.05);
+    transform: scale(0.95);
 }
 
-/* Botón de Limpieza del Input */
+/* Botón de Limpieza del Input (Área táctil ampliada para Android) */
 .cyber-btn-clear,
 .cyber-search-clear {
+    min-width: 38px;
+    min-height: 38px;
     background: transparent;
     border: none;
     color: var(--neon-magenta, #ff3366);
     font-weight: bold;
     cursor: pointer;
-    padding: 4px 8px;
-    font-size: 1.1rem;
+    padding: 6px;
+    font-size: 1.15rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     transition: transform 0.15s ease;
@@ -120,7 +129,7 @@
 
 .cyber-btn-clear:active,
 .cyber-search-clear:active {
-    transform: scale(0.85);
+    transform: scale(0.88);
 }
 
 /* --------------------------------------------------------------------------
@@ -129,16 +138,16 @@
 .cyber-sugerencias-lista,
 .lista-resultados-scroll {
     list-style: none;
-    margin: 8px 0 0 0;
+    margin: 6px 0 0 0;
     padding: 4px 0;
-    background: rgba(13, 17, 23, 0.98) !important;
+    background: var(--bg-panel, rgba(13, 17, 23, 0.98)) !important;
     border: 1.5px solid var(--neon-cyan, #00e5ff) !important;
     border-radius: 8px;
-    max-height: calc(60vh - env(safe-area-inset-bottom, 0px));
+    max-height: calc(48dvh - env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.95), 0 0 18px rgba(0, 229, 255, 0.3) !important;
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.75) !important;
     position: absolute;
     width: 100%;
     left: 0;
@@ -149,12 +158,12 @@
 
 .cyber-sugerencias-lista::-webkit-scrollbar,
 .lista-resultados-scroll::-webkit-scrollbar {
-    width: 6px;
+    width: 5px;
 }
 
 .cyber-sugerencias-lista::-webkit-scrollbar-track,
 .lista-resultados-scroll::-webkit-scrollbar-track {
-    background: #080c14;
+    background: transparent;
 }
 
 .cyber-sugerencias-lista::-webkit-scrollbar-thumb,
@@ -168,14 +177,16 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 10px 14px;
-    border-bottom: 1px solid rgba(48, 54, 61, 0.7);
-    background: #161b22;
+    min-height: 48px;
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+    background: var(--bg-card, #161b22);
     border-left: 4px solid var(--neon-cyan, #00e5ff);
     cursor: pointer;
-    transition: all 0.2s ease-in-out;
+    transition: background-color 0.15s ease;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+    box-sizing: border-box;
 }
 
 .cyber-sugerencia-item:last-child,
@@ -183,19 +194,17 @@
     border-bottom: none;
 }
 
-.cyber-sugerencia-item:hover,
 .cyber-sugerencia-item:active,
-.item-busqueda-card-cyberpunk:hover {
-    background: #21262d !important;
-    box-shadow: 0 0 12px rgba(0, 229, 255, 0.3);
-    transform: translateX(4px);
+.item-busqueda-card-cyberpunk:active {
+    background: rgba(0, 229, 255, 0.16) !important;
 }
 
 .header-card-busqueda {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     align-items: center;
-    margin-bottom: 4px;
+    flex-wrap: wrap;
+    margin-bottom: 2px;
 }
 
 /* Badges Cyberpunk Unificadas */
@@ -204,10 +213,9 @@
     color: #ffffff !important;
     font-weight: 800;
     font-size: 11px;
-    padding: 2px 8px;
+    padding: 2px 7px;
     border-radius: 3px;
-    letter-spacing: 0.5px;
-    box-shadow: 0 0 6px rgba(255, 51, 102, 0.5);
+    letter-spacing: 0.4px;
     font-family: var(--cyber-font, 'Fira Code', monospace);
 }
 
@@ -216,9 +224,9 @@
     color: #0d1117 !important;
     font-weight: 900;
     font-size: 11px;
-    padding: 2px 8px;
+    padding: 2px 7px;
     border-radius: 3px;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.4px;
     font-family: var(--cyber-font, 'Fira Code', monospace);
 }
 
@@ -232,47 +240,42 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.4px;
     text-transform: uppercase;
 }
 
 .cyber-sug-badge.badge-stop {
     background: var(--neon-cyan, #00e5ff) !important;
     color: #030308 !important;
-    box-shadow: 0 0 10px rgba(0, 229, 255, 0.6);
 }
 
 .cyber-sug-badge.badge-grupo {
     background: rgba(255, 179, 0, 0.2) !important;
     color: var(--neon-amber, #ffb300) !important;
     border: 1px solid var(--neon-amber, #ffb300) !important;
-    box-shadow: 0 0 8px rgba(255, 179, 0, 0.4);
 }
 
 .cyber-sug-badge.badge-subgrupo {
     background: rgba(210, 168, 255, 0.2) !important;
     color: var(--neon-purple, #d2a8ff) !important;
     border: 1px solid var(--neon-purple, #d2a8ff) !important;
-    box-shadow: 0 0 8px rgba(210, 168, 255, 0.4);
 }
 
 .cyber-sug-badge.badge-cliente {
     background: rgba(255, 51, 102, 0.2) !important;
     color: var(--neon-magenta, #ff3366) !important;
     border: 1px solid var(--neon-magenta, #ff3366) !important;
-    box-shadow: 0 0 10px rgba(255, 51, 102, 0.5);
 }
 
 .cyber-sug-badge.badge-dir {
     background: var(--neon-green, #39ff14) !important;
     color: #030308 !important;
-    box-shadow: 0 0 10px rgba(57, 255, 20, 0.6);
 }
 
 .destinatario-busqueda,
 .cyber-sug-info strong {
-    font-weight: 600;
-    color: #f0f6fc !important;
+    font-weight: 700;
+    color: var(--text-strong, #f0f6fc) !important;
     font-size: 0.88rem;
     font-family: var(--cyber-font, 'Fira Code', monospace);
     white-space: nowrap;
@@ -289,25 +292,25 @@
     overflow: hidden;
     text-overflow: ellipsis;
     margin-top: 2px;
-    opacity: 0.85;
+    opacity: 0.9;
 }
 
 /* --------------------------------------------------------------------------
-   3. MODAL OVERLAY Y ESCÁNER DE CÁMARA
+   3. MODAL OVERLAY Y ESCÁNER DE CÁMARA (100dvh ANDROID SAFE)
    -------------------------------------------------------------------------- */
 .modal-cyberpunk-overlay {
     display: none;
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    background: rgba(13, 17, 23, 0.88);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    background: rgba(3, 3, 8, 0.9);
     z-index: 9999;
     justify-content: center;
     align-items: center;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)) 16px;
+    box-sizing: border-box;
+    overscroll-behavior: contain;
 }
 
 .modal-cyberpunk-overlay.active {
@@ -315,20 +318,22 @@
 }
 
 .modal-cyberpunk-container {
-    width: 90%;
+    width: 100%;
     max-width: 520px;
-    background: #0d1117;
-    border: 1px solid var(--neon-cyan, #00e5ff);
-    box-shadow: 0 0 18px rgba(0, 229, 255, 0.35);
-    border-radius: 8px;
-    overflow: hidden;
-    color: #ffffff;
+    max-height: 88dvh;
+    overflow-y: auto;
+    background: var(--bg-dark, #0d1117);
+    border: 1.5px solid var(--neon-cyan, #00e5ff);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+    border-radius: 10px;
+    color: var(--text-strong, #ffffff);
+    box-sizing: border-box;
 }
 
 .modal-cyberpunk-header {
     padding: 12px 16px;
-    background: #161b22;
-    border-bottom: 1px solid rgba(0, 229, 255, 0.25);
+    background: var(--bg-card, #161b22);
+    border-bottom: 1px solid var(--border-subtle, rgba(0, 229, 255, 0.25));
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -336,23 +341,22 @@
 
 .neon-cyan {
     color: var(--neon-cyan, #00e5ff);
-    text-shadow: 0 0 6px rgba(0, 229, 255, 0.7);
 }
 
 /* Modal del Escáner SCC de Cámara */
 .cyber-scanner-modal {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    background: rgba(3, 3, 8, 0.94);
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    background: rgba(3, 3, 8, 0.95);
     z-index: 100000;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px)) 16px;
     box-sizing: border-box;
+    overscroll-behavior: contain;
 }
 
 .cyber-scanner-overlay {
@@ -362,7 +366,7 @@
     border: 2px solid var(--neon-cyan, #00e5ff);
     border-radius: 12px;
     padding: 16px;
-    box-shadow: 0 0 28px rgba(0, 229, 255, 0.45);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.85);
     box-sizing: border-box;
 }
 
@@ -377,23 +381,30 @@
 }
 
 .btn-close-scanner {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: transparent;
     border: none;
     color: var(--neon-magenta, #ff3366);
-    font-size: 1.3rem;
+    font-size: 1.35rem;
     font-weight: bold;
     cursor: pointer;
     touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
 }
 
 .cyber-scanner-viewport {
     position: relative;
     width: 100%;
-    height: 250px;
+    height: 240px;
     background: #000000;
     overflow: hidden;
     border-radius: 8px;
     border: 1px solid rgba(0, 229, 255, 0.35);
+    transform: translateZ(0);
 }
 
 .cyber-scanner-viewport video {
@@ -410,27 +421,27 @@
     width: 100%;
     height: 2.5px;
     background: var(--neon-magenta, #ff3366);
-    box-shadow: 0 0 15px var(--neon-magenta, #ff3366);
+    box-shadow: 0 0 10px var(--neon-magenta, #ff3366);
     will-change: transform;
     animation: scanLaserGpu 2s infinite ease-in-out;
 }
 
 @keyframes scanLaserGpu {
     0% {
-        transform: translateY(12px);
+        transform: translate3d(0, 12px, 0);
     }
     50% {
-        transform: translateY(238px);
+        transform: translate3d(0, 228px, 0);
     }
     100% {
-        transform: translateY(12px);
+        transform: translate3d(0, 12px, 0);
     }
 }
 
 .cyber-scanner-footer {
     margin-top: 12px;
     text-align: center;
-    color: var(--text-color, #c3ccdb);
+    color: #c3ccdb;
     font-family: var(--cyber-font, 'Fira Code', monospace);
     font-size: 0.8rem;
 }

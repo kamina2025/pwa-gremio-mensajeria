@@ -6,13 +6,8 @@
 
 import { estandarizarZonaCanonica } from "../mapa/zonificacion/estandar-zonas.js";
 
-/**
- * Sanitiza y valida el nombre del destinatario eliminando ruido estructural de planillas o PDFs.
- *
- * @param {string} nombreRaw
- * @param {number} idx
- * @returns {string} Nombre limpio normalizado
- */
+const TOKENS_INVALIDOS_SSC = new Set(["", "N/A", "NA", "S/N", "SN", "SIN_SSC", "NULL", "UNDEFINED"]);
+
 function sanitizarNombreDestinatario(nombreRaw, idx = 0) {
     if (!nombreRaw || typeof nombreRaw !== "string") {
         return `Cliente ${idx + 1}`;
@@ -20,7 +15,6 @@ function sanitizarNombreDestinatario(nombreRaw, idx = 0) {
 
     const candidato = nombreRaw.trim();
 
-    // Filtro defensivo contra fragmentos de encabezado, pie de página o trazabilidad
     const esRuido =
         /^(DEVUELTO|ENTREGADO|PENDIENTE|CANCELADO|EN RUTA|ASIGNADO)$/i.test(candidato) ||
         /\d{1,2}\/\d{1,2}\/\d{2,4}/.test(candidato) ||
@@ -35,12 +29,6 @@ function sanitizarNombreDestinatario(nombreRaw, idx = 0) {
     return candidato;
 }
 
-/**
- * Extrae coordenadas numéricas válidas de cualquier alias posible en el objeto crudo.
- *
- * @param {Object} p
- * @returns {{lat: number|null, lng: number|null}}
- */
 function extraerCoordenadasNumericas(p) {
     if (!p) return { lat: null, lng: null };
 
@@ -56,12 +44,36 @@ function extraerCoordenadasNumericas(p) {
     return { lat: latValida, lng: lngValida };
 }
 
+function resolverIdentificadoresParada(p, secuenciaCalculada) {
+    const candidatos = [p.ssc, p.scc, p.ssc_no, p.id];
+    let sscReal = "";
+
+    for (const cand of candidatos) {
+        if (cand === undefined || cand === null) continue;
+        const limpio = String(cand).replace(/^(?:#|PNT-)+/i, "").trim();
+        if (limpio && !TOKENS_INVALIDOS_SSC.has(limpio.toUpperCase())) {
+            sscReal = limpio;
+            break;
+        }
+    }
+
+    if (sscReal) {
+        return { idUnico: sscReal, sscFinal: sscReal };
+    }
+
+    const sufijoUnico = `${Date.now().toString(36).toUpperCase()}-${secuenciaCalculada}`;
+    return {
+        idUnico: `PNT-${sufijoUnico}`,
+        sscFinal: "SIN_SSC"
+    };
+}
+
 /**
  * Estructura, valida y normaliza los campos requeridos para la tirilla y hoja de ruta.
  *
  * @param {Object} p - Objeto de parada crudo
  * @param {number} [idx=0] - Índice de secuencia en la colección
- * @returns {Object} Parada completamente normalizada
+ * @returns {Object|null} Parada completamente normalizada
  */
 export function normalizarParadaTirilla(p, idx = 0) {
     if (!p || typeof p !== "object") return null;
@@ -69,10 +81,8 @@ export function normalizarParadaTirilla(p, idx = 0) {
     console.log(`>>> [NORMALIZADOR_EVAL]: Evaluando objeto crudo en índice [${idx}]...`, p);
 
     const secuenciaCalculada = parseInt(p.consecutivoZona || p.secuenciaZona || p.orden || p.secuencia || idx + 1, 10);
-    const sscRaw = String(p.ssc || p.scc || p.ssc_no || p.id || `PNT-${secuenciaCalculada}`).trim();
-    const sscLimpio = sscRaw.replace(/^(?:#|PNT-)+/i, "").trim() || `PNT-${secuenciaCalculada}`;
-    const idUnico = sscLimpio;
-    
+    const { idUnico, sscFinal } = resolverIdentificadoresParada(p, secuenciaCalculada);
+
     const nombreCliente = sanitizarNombreDestinatario(p.destinatario || p.cliente || p.nombre || p.afiliado, idx);
     const direccionTexto = String(p.direccion || p.dir || p.direccion_entrega || "Dirección no especificada").trim();
     const telefonoTexto = String(p.telefono || p.tel || p.celular || "3000000000").trim();
@@ -80,19 +90,15 @@ export function normalizarParadaTirilla(p, idx = 0) {
     const cuotaValor = String(p.cuotaModeradora || p.cuota_moderadora || p.copago || p.cuota || "$0").trim();
     const cargaTexto = String(p.carga || "Medicamentos Dispensación").trim();
 
-    // Preservar estado mutado o asignar PENDIENTE/ASIGNADO por defecto
     const estadoBruto = p.estado || p.status || p.causal || "ASIGNADO";
     const estadoUpper = String(estadoBruto).toUpperCase();
     const statusLower = String(estadoBruto).toLowerCase();
 
-    // Extraer coordenadas GPS
     const { lat, lng } = extraerCoordenadasNumericas(p);
 
-    // Estandarizar Zona
     const zonaRaw = p.zonaKey || p.nombreZona || p.zona || p.zonaNombre;
     const claveCanonica = estandarizarZonaCanonica(zonaRaw);
 
-    // Clúster por bloques de 4
     const TAMANO_CLUSTER = 4;
     const numGrupo = Math.ceil(secuenciaCalculada / TAMANO_CLUSTER);
     const grupoId = p.grupoId || `GRUPO-${numGrupo.toString().padStart(2, "0")}`;
@@ -100,8 +106,8 @@ export function normalizarParadaTirilla(p, idx = 0) {
     const paradaNormalizada = {
         ...p,
         id: idUnico,
-        ssc: sscLimpio,
-        scc: sscLimpio,
+        ssc: sscFinal,
+        scc: sscFinal,
         destinatario: nombreCliente,
         cliente: nombreCliente,
         nombre_cliente: nombreCliente,
@@ -120,23 +126,25 @@ export function normalizarParadaTirilla(p, idx = 0) {
         lng: lng,
         latitud: lat,
         longitud: lng,
+        coordenadas: lat !== null && lng !== null ? { lat, lng } : null,
         zona: claveCanonica,
         zonaCanonica: claveCanonica,
         zonaKey: claveCanonica.toLowerCase(),
         nombreZona: `ZONA ${claveCanonica}`,
         zonaNombre: `ZONA ${claveCanonica}`,
-        consecutivoZona: secuenciaCalculada,
-        secuenciaZona: secuenciaCalculada,
+        consecutivoZona: parseInt(p.consecutivoZona || p.secuenciaZona || secuenciaCalculada, 10),
+        secuenciaZona: parseInt(p.secuenciaZona || p.consecutivoZona || secuenciaCalculada, 10),
         secuencia: secuenciaCalculada,
         orden: secuenciaCalculada,
         grupoId: grupoId,
         colorZona: p.colorZona || p.color || "#FFE600",
         registroOperaciones: p.registroOperaciones || {},
+        created_at: p.created_at || new Date().toISOString(),
         updated_at: p.updated_at || new Date().toISOString()
     };
 
     console.log(
-        `>>> [NORMALIZADOR_TIRILLA]: Parada adaptada -> SSC: ${paradaNormalizada.ssc} | Cliente: ${paradaNormalizada.destinatario}`
+        `>>> [NORMALIZADOR_TIRILLA]: Parada adaptada -> ID: ${paradaNormalizada.id} | SSC: ${paradaNormalizada.ssc} | Cliente: ${paradaNormalizada.destinatario}`
     );
     return paradaNormalizada;
 }
@@ -152,7 +160,6 @@ export function normalizarColeccionTirillas(coleccion) {
     return coleccion.filter((p) => p && typeof p === "object").map((p, idx) => normalizarParadaTirilla(p, idx));
 }
 
-// Bindings globales para interoperabilidad desacoplada
 if (typeof window !== "undefined") {
     window.normalizarParadaTirilla = normalizarParadaTirilla;
     window.normalizarColeccionTirillas = normalizarColeccionTirillas;

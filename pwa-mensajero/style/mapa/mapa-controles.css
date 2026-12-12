@@ -1,33 +1,34 @@
 /* ==========================================================================
-   PROTOCOLO MACONDO - CONTROLES LATERALES FLOTANTES
+   PROTOCOLO MACONDO - CONTROLES LATERALES FLOTANTES (ANDROID OPTIMIZED)
    Ubicación: pwa-mensajero/style/mapa/mapa-controles.css
    ========================================================================== */
 
 .cyber-map-controls {
     position: absolute;
     top: 50%;
-    right: 14px;
-    transform: translateY(-50%);
+    right: 12px;
+    transform: translate3d(0, -50%, 0);
     z-index: 200;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    background: rgba(13, 17, 23, 0.88);
-    padding: 8px;
+    gap: 8px;
+    background: var(--bg-panel, rgba(13, 17, 23, 0.94));
+    padding: 7px;
     border-radius: 10px;
-    border: 1px solid var(--neon-cyan);
-    box-shadow: 0 0 15px rgba(0, 229, 255, 0.3);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    border: 1.5px solid var(--neon-cyan, #00e5ff);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    box-sizing: border-box;
 }
 
 .cyber-btn-map {
     width: 48px;
     height: 48px;
-    background: #0d1117;
-    border: 1px solid var(--neon-cyan);
+    min-width: 48px;
+    min-height: 48px;
+    background: var(--bg-dark, #0d1117);
+    border: 1px solid var(--neon-cyan, #00e5ff);
     border-radius: 8px;
-    color: var(--neon-cyan);
+    color: var(--neon-cyan, #00e5ff);
     font-size: 1.2rem;
     display: flex;
     align-items: center;
@@ -35,59 +36,53 @@
     cursor: pointer;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    transition: all 0.2s ease-in-out;
+    transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
 .cyber-btn-map:active {
     transform: scale(0.92);
-    background: var(--neon-cyan);
+    background: var(--neon-cyan, #00e5ff);
     color: #0d1117;
-    box-shadow: 0 0 12px var(--neon-cyan);
 }
 
 /* Autoenfoque */
 .cyber-btn-map.btn-enfocar-parada {
-    border-color: var(--neon-amber);
-    color: var(--neon-amber);
-    box-shadow: inset 0 0 6px rgba(255, 179, 0, 0.2);
+    border-color: var(--neon-amber, #ffb300);
+    color: var(--neon-amber, #ffb300);
 }
 
-.cyber-btn-map.btn-enfocar-parada:active,
-.cyber-btn-map.btn-enfocar-parada:hover {
-    background: var(--neon-amber);
+.cyber-btn-map.btn-enfocar-parada:active {
+    background: var(--neon-amber, #ffb300);
     color: #0d1117;
-    box-shadow: 0 0 15px var(--neon-amber);
 }
 
 .cyber-btn-map[data-locked="true"] {
-    border-color: var(--neon-magenta);
-    color: var(--neon-magenta);
-    box-shadow: 0 0 12px rgba(255, 51, 102, 0.4);
+    border-color: var(--neon-magenta, #ff3366);
+    color: var(--neon-magenta, #ff3366);
+    background: rgba(255, 51, 102, 0.12);
 }
 
 /* Botón Refresco */
 .cyber-btn-map.cyber-btn-refresh {
-    border-color: var(--neon-amber);
-    color: var(--neon-amber);
-    box-shadow: inset 0 0 6px rgba(255, 179, 0, 0.2);
+    border-color: var(--neon-amber, #ffb300);
+    color: var(--neon-amber, #ffb300);
 }
 
-.cyber-btn-map.cyber-btn-refresh:hover,
 .cyber-btn-map.cyber-btn-refresh:active {
-    background: var(--neon-amber);
+    background: var(--neon-amber, #ffb300);
     color: #0d1117;
-    box-shadow: 0 0 15px var(--neon-amber);
 }
 
 .cyber-btn-map.spinning .refresh-icon {
     display: inline-block;
     animation: cyberSpin 0.8s infinite linear;
+    will-change: transform;
 }
 
 .cyber-btn-map:disabled {
-    opacity: 0.55;
+    opacity: 0.45;
     cursor: not-allowed;
-    border-color: #555555;
+    border-color: #666666;
     color: #888888;
 }
 
@@ -95,28 +90,30 @@
     0% { transform: rotate(0deg); }
     100% { transform: rotate(360deg); }
 }
+
 /* Botón Conmutador de Tema Día / Noche */
 .cyber-btn-map.btn-tema-mapa {
     border-color: var(--neon-amber, #ffb300);
     color: var(--neon-amber, #ffb300);
-    box-shadow: inset 0 0 6px rgba(255, 179, 0, 0.2);
 }
 
-.cyber-btn-map.btn-tema-mapa:active,
-.cyber-btn-map.btn-tema-mapa:hover {
+.cyber-btn-map.btn-tema-mapa:active {
     background: var(--neon-amber, #ffb300);
     color: #0d1117;
-    box-shadow: 0 0 15px var(--neon-amber, #ffb300);
 }
 
 /* Ajuste para modo día (Tema Claro) */
 body.mapa-tema-dia .cyber-map-controls {
-    background: rgba(255, 255, 255, 0.9);
-    border-color: #007acc;
-    box-shadow: 0 0 15px rgba(0, 122, 204, 0.3);
+    background: rgba(255, 255, 255, 0.96);
+    border-color: #0066cc;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.2);
+}
+
+body.mapa-tema-dia .cyber-btn-map {
+    background: #ffffff;
 }
 
 body.mapa-tema-dia .cyber-btn-map.btn-tema-mapa {
-    border-color: #ff8c00;
-    color: #ff8c00;
+    border-color: #d97706;
+    color: #d97706;
 }

@@ -6,7 +6,8 @@
 
 let mediaStreamCamara = null;
 let animFrameScanner = null;
-let listenerVisibilidadRegistrado = false;
+let listenersGlobalesRegistrados = false;
+let sesionEscanerToken = 0;
 
 export const mapaEscanner = {
     inicializar(callbackCodigoDetectado) {
@@ -27,13 +28,20 @@ export const mapaEscanner = {
             };
         }
 
-        if (!listenerVisibilidadRegistrado && typeof document !== "undefined") {
+        if (!listenersGlobalesRegistrados && typeof document !== "undefined") {
             document.addEventListener("visibilitychange", () => {
-                if (document.hidden && mediaStreamCamara) {
+                if (document.hidden && (mediaStreamCamara || animFrameScanner !== null)) {
                     this.detenerEscanerCamaraSCC();
                 }
             });
-            listenerVisibilidadRegistrado = true;
+
+            if (typeof window !== "undefined") {
+                window.addEventListener("pagehide", () => {
+                    this.detenerEscanerCamaraSCC();
+                });
+            }
+
+            listenersGlobalesRegistrados = true;
         }
     },
 
@@ -44,8 +52,9 @@ export const mapaEscanner = {
 
         if (!modal || !video) return;
 
-        // Asegurar limpieza previa si había una sesión abierta
+        // Invalidar cualquier sesión previa y abrir el modal limpio
         this.detenerEscanerCamaraSCC();
+        const tokenActual = ++sesionEscanerToken;
         modal.style.display = "flex";
 
         const esContextoSeguro =
@@ -79,12 +88,21 @@ export const mapaEscanner = {
         let ultimoError = null;
 
         for (const constraints of perfilesCamara) {
+            if (tokenActual !== sesionEscanerToken) return;
             try {
                 streamObtenido = await navigator.mediaDevices.getUserMedia(constraints);
                 if (streamObtenido) break;
             } catch (err) {
                 ultimoError = err;
             }
+        }
+
+        // Si el usuario cerró el modal mientras getUserMedia pedía permisos, liberar de inmediato
+        if (tokenActual !== sesionEscanerToken) {
+            if (streamObtenido) {
+                streamObtenido.getTracks().forEach((track) => track.stop());
+            }
+            return;
         }
 
         if (!streamObtenido) {
@@ -105,20 +123,38 @@ export const mapaEscanner = {
             console.warn("⚠️ [ESCÁNER_SCC]: Error iniciando reproducción de video:", errPlay);
         }
 
+        if (tokenActual !== sesionEscanerToken) {
+            this.detenerEscanerCamaraSCC();
+            return;
+        }
+
         if (txtStatus) txtStatus.textContent = "🔍 Apunte la cámara hacia el código de barras o QR...";
 
         if ("BarcodeDetector" in window) {
             try {
-                const detector = new window.BarcodeDetector({
-                    formats: ["code_128", "qr_code", "ean_13", "code_39"]
-                });
+                const formatosDeseados = ["code_128", "qr_code", "ean_13", "code_39"];
+                let opcionesDetector = { formats: formatosDeseados };
+
+                if (typeof window.BarcodeDetector.getSupportedFormats === "function") {
+                    const soportados = await window.BarcodeDetector.getSupportedFormats().catch(() => formatosDeseados);
+                    const filtrados = formatosDeseados.filter((f) => soportados.includes(f));
+                    if (filtrados.length > 0) {
+                        opcionesDetector = { formats: filtrados };
+                    }
+                }
+
+                const detector = new window.BarcodeDetector(opcionesDetector);
 
                 const escaneoLoop = async () => {
-                    if (!mediaStreamCamara) return;
+                    if (tokenActual !== sesionEscanerToken || !mediaStreamCamara || modal.style.display === "none") {
+                        return;
+                    }
 
                     if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
                         try {
                             const barcodes = await detector.detect(video);
+                            if (tokenActual !== sesionEscanerToken) return;
+
                             if (barcodes && barcodes.length > 0 && barcodes[0].rawValue) {
                                 const codigoEscaneado = String(barcodes[0].rawValue).trim();
                                 console.log("📷 [ESCÁNER_SCC_OK]: Código capturado:", codigoEscaneado);
@@ -135,7 +171,9 @@ export const mapaEscanner = {
                         }
                     }
 
-                    animFrameScanner = requestAnimationFrame(escaneoLoop);
+                    if (tokenActual === sesionEscanerToken && mediaStreamCamara) {
+                        animFrameScanner = requestAnimationFrame(escaneoLoop);
+                    }
                 };
 
                 animFrameScanner = requestAnimationFrame(escaneoLoop);
@@ -151,6 +189,8 @@ export const mapaEscanner = {
     },
 
     detenerEscanerCamaraSCC() {
+        sesionEscanerToken++;
+
         const modal = document.getElementById("contenedor-escanner-modal");
         const video = document.getElementById("video-preview-escanner");
 

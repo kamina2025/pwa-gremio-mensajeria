@@ -89,10 +89,18 @@ async function registrarOperacionPendienteDefensivo(accion, payload) {
             await dbStore.registrarOperacionPendiente(accion, payload);
             console.log(`💾 [OFFLINE_QUEUE]: Operación '${accion}' guardada en IndexedDB.`);
         } else {
+            const payloadLigero = { ...payload };
+            if (payloadLigero.evidencias) {
+                payloadLigero.evidencias = Object.fromEntries(
+                    Object.entries(payloadLigero.evidencias).map(([k, v]) => [
+                        k,
+                        v ? { nombre: v.nombre, tipo: v.tipo, guardadoEnIndexedDB: true } : null
+                    ])
+                );
+            }
             const colaExistente = JSON.parse(localStorage.getItem(KEY_COLA_OFFLINE) || "[]");
-            colaExistente.push({ accion, payload, timestamp: new Date().toISOString() });
+            colaExistente.push({ accion, payload: payloadLigero, timestamp: new Date().toISOString() });
             localStorage.setItem(KEY_COLA_OFFLINE, JSON.stringify(colaExistente));
-            console.log(`💾 [OFFLINE_QUEUE_FALLBACK]: Operación '${accion}' guardada en localStorage.`);
         }
     } catch (err) {
         console.warn("⚠️ [OFFLINE_QUEUE]: No se pudo guardar la operación en la cola offline:", err);

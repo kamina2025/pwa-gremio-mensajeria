@@ -1,7 +1,7 @@
 /**
- * PROTOCOLO MACONDO - SUBSISTEMA MAPA: SERVICIO DE TRAZADO, MINIRUTAS Y NAVEGACIÓN GPS INTRAMURAL
+ * PROTOCOLO MACONDO - SUBSISTEMA MAPA: TRAZADO, MINIRUTAS Y NAVEGACIÓN GPS (LEAFLET + OSRM)
  * Ubicación: pwa-mensajero/modulos/mapa/mapa-rutas.js
- * Arquitectura: Google Maps JavaScript API / OSRM Routing Client / Local-First / $0.00 COP
+ * Arquitectura: Leaflet / OSRM Routing Client / Local-First / $0.00 COP
  */
 
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "./zonificacion/estandar-zonas.js";
@@ -26,7 +26,7 @@ let animacionPasoId = null;
 let offsetBarberPoleActual = 0;
 let osrmAbortController = null;
 
-let polilineasCache = {
+const polilineasCache = {
     tramoActivo: null,
     tramosFaltantes: [],
     tramosIntergrupales: []
@@ -40,14 +40,9 @@ let navegadorActivoPrevio = false;
 let watchdogEjecutando = false;
 
 if (typeof window !== "undefined") {
-    window.directionsRendererPWA = window.directionsRendererPWA || null;
-    window.directionsServicePWA = window.directionsServicePWA || null;
     window.paradaObjetivoNavegacion = window.paradaObjetivoNavegacion || null;
     window.rutaNavegacionPuntosActiva = window.rutaNavegacionPuntosActiva || [];
-
-    if (!window.__POLILINEAS_CLUSTERS__) {
-        window.__POLILINEAS_CLUSTERS__ = [];
-    }
+    window.__POLILINEAS_CLUSTERS__ = window.__POLILINEAS_CLUSTERS__ || [];
 }
 
 function obtenerInstanciaMapaActiva(mapaExplicito = null) {
@@ -58,9 +53,7 @@ function obtenerInstanciaMapaActiva(mapaExplicito = null) {
         window.mapaMensajero ||
         window.mapaInstanciaGlobal ||
         window.mapaInstancia ||
-        (window.renderRutasMensajero && typeof window.renderRutasMensajero.getMap === "function"
-            ? window.renderRutasMensajero.getMap()
-            : null)
+        null
     );
 }
 
@@ -69,7 +62,6 @@ const esParadaPendiente = (p) => {
     if (p.completada === true || p.completada === "true" || p.completada === 1 || p.completada === "1") {
         return false;
     }
-
     const estadoActual = String(p.estado || p.status || "").toLowerCase().trim();
     return !ESTADOS_CERRADOS.has(estadoActual);
 };
@@ -123,7 +115,7 @@ function iniciarAnimacionBarberPole(polyline) {
     let ultimoTimestamp = performance.now();
 
     function pasoAnimacion(ahora) {
-        if (!polyline || typeof polyline.getMap !== "function" || !polyline.getMap()) {
+        if (!polyline || !polyline._map) {
             animacionPasoId = null;
             return;
         }
@@ -131,12 +123,9 @@ function iniciarAnimacionBarberPole(polyline) {
         const deltaMs = ahora - ultimoTimestamp;
         if (deltaMs >= 33) {
             ultimoTimestamp = ahora;
-            offsetBarberPoleActual = (offsetBarberPoleActual + (deltaMs * 0.018)) % 100;
-
-            const icons = polyline.get("icons");
-            if (icons && icons[0]) {
-                icons[0].offset = `${offsetBarberPoleActual.toFixed(1)}%`;
-                polyline.set("icons", icons);
+            offsetBarberPoleActual = (offsetBarberPoleActual - deltaMs * 0.04) % 48;
+            if (polyline._path) {
+                polyline._path.style.strokeDashoffset = `${offsetBarberPoleActual.toFixed(1)}px`;
             }
         }
 
@@ -146,17 +135,13 @@ function iniciarAnimacionBarberPole(polyline) {
     animacionPasoId = requestAnimationFrame(pasoAnimacion);
 }
 
-function extraerLatLngValido(punto) {
-    if (!punto || typeof google === "undefined" || !google.maps) return null;
-    if (punto instanceof google.maps.LatLng) {
-        return esCoordenadaValida(punto.lat(), punto.lng()) ? punto : null;
+function extraerCoordenadaValida(punto) {
+    if (!punto) return null;
+    if (Array.isArray(punto) && punto.length >= 2) {
+        return esCoordenadaValida(punto[0], punto[1]) ? { lat: Number(punto[0]), lng: Number(punto[1]) } : null;
     }
-
-    const candidato = punto.ubicacion ? punto.ubicacion : (punto.centroide ? punto.centroide : punto);
-    const coords = obtenerCoordenadasValidasParada(candidato);
-    if (!coords) return null;
-
-    return new google.maps.LatLng(coords.lat, coords.lng);
+    const candidato = punto.ubicacion ? punto.ubicacion : punto.centroide ? punto.centroide : punto;
+    return obtenerCoordenadasValidasParada(candidato);
 }
 
 function decodificarPolylineOSRM(str, precision = 5) {
@@ -178,7 +163,7 @@ function decodificarPolylineOSRM(str, precision = 5) {
             result |= (byte & 0x1f) << shift;
             shift += 5;
         } while (byte >= 0x20);
-        lat += (result & 1) ? ~(result >> 1) : (result >> 1);
+        lat += result & 1 ? ~(result >> 1) : result >> 1;
 
         shift = 0;
         result = 0;
@@ -187,23 +172,17 @@ function decodificarPolylineOSRM(str, precision = 5) {
             result |= (byte & 0x1f) << shift;
             shift += 5;
         } while (byte >= 0x20);
-        lng += (result & 1) ? ~(result >> 1) : (result >> 1);
+        lng += result & 1 ? ~(result >> 1) : result >> 1;
 
-        if (typeof google !== "undefined" && google.maps) {
-            coordinates.push(new google.maps.LatLng(lat / factor, lng / factor));
-        }
+        coordinates.push({ lat: lat / factor, lng: lng / factor });
     }
     return coordinates;
 }
+
 async function obtenerPuntosRutaCalle(origen, destino) {
     if (!origen || !destino) return [];
 
-    const latA = origen.lat();
-    const lngA = origen.lng();
-    const latB = destino.lat();
-    const lngB = destino.lng();
-
-    if (Math.abs(latA - latB) < 0.00005 && Math.abs(lngA - lngB) < 0.00005) {
+    if (Math.abs(origen.lat - destino.lat) < 0.00005 && Math.abs(origen.lng - destino.lng) < 0.00005) {
         return [origen, destino];
     }
 
@@ -220,7 +199,7 @@ async function obtenerPuntosRutaCalle(origen, destino) {
     }, OSRM_TIMEOUT_MS);
 
     try {
-        const url = `https://router.project-osrm.org/route/v1/driving/${lngA},${latA};${lngB},${latB}?overview=full&geometries=polyline`;
+        const url = `https://router.project-osrm.org/route/v1/driving/${origen.lng},${origen.lat};${destino.lng},${destino.lat}?overview=full&geometries=polyline`;
         const resp = await fetch(url, { signal: controllerActual.signal });
         if (!resp.ok) throw new Error(`HTTP Error OSRM: ${resp.status}`);
 
@@ -243,6 +222,13 @@ async function obtenerPuntosRutaCalle(origen, destino) {
 
     return [origen, destino];
 }
+
+function removerCapaLeaflet(capa) {
+    if (capa && typeof capa.remove === "function") {
+        capa.remove();
+    }
+}
+
 export function limpiarRutaNavegacionGPS() {
     if (osrmAbortController) {
         osrmAbortController.abort();
@@ -252,42 +238,30 @@ export function limpiarRutaNavegacionGPS() {
     window.paradaObjetivoNavegacion = null;
     window.rutaNavegacionPuntosActiva = [];
 
-    if (polylineVialNavegacion) {
-        if (typeof polylineVialNavegacion.setMap === "function") polylineVialNavegacion.setMap(null);
-        polylineVialNavegacion = null;
-    }
+    removerCapaLeaflet(polylineVialNavegacion);
+    polylineVialNavegacion = null;
 
     const btnLimpiar = document.getElementById("btn-limpiar-navegacion-pwa");
     if (btnLimpiar) btnLimpiar.remove();
 }
 
 export function limpiarRutaTrazada() {
-    if (polilineasCache.tramoActivo) {
-        if (typeof polilineasCache.tramoActivo.setMap === "function") polilineasCache.tramoActivo.setMap(null);
-        polilineasCache.tramoActivo = null;
-    }
+    removerCapaLeaflet(polilineasCache.tramoActivo);
+    polilineasCache.tramoActivo = null;
 
-    polilineasCache.tramosFaltantes.forEach((p) => {
-        if (p && typeof p.setMap === "function") p.setMap(null);
-    });
+    polilineasCache.tramosFaltantes.forEach(removerCapaLeaflet);
     polilineasCache.tramosFaltantes = [];
 
-    polilineasCache.tramosIntergrupales.forEach((p) => {
-        if (p && typeof p.setMap === "function") p.setMap(null);
-    });
+    polilineasCache.tramosIntergrupales.forEach(removerCapaLeaflet);
     polilineasCache.tramosIntergrupales = [];
 
     if (Array.isArray(coleccionPolilineasActivas)) {
-        coleccionPolilineasActivas.forEach((poly) => {
-            if (poly && typeof poly.setMap === "function") poly.setMap(null);
-        });
+        coleccionPolilineasActivas.forEach(removerCapaLeaflet);
         coleccionPolilineasActivas = [];
     }
 
     if (typeof window !== "undefined" && Array.isArray(window.__POLILINEAS_CLUSTERS__)) {
-        window.__POLILINEAS_CLUSTERS__.forEach((poly) => {
-            if (poly && typeof poly.setMap === "function") poly.setMap(null);
-        });
+        window.__POLILINEAS_CLUSTERS__.forEach(removerCapaLeaflet);
         window.__POLILINEAS_CLUSTERS__ = [];
     }
 
@@ -298,9 +272,9 @@ export function limpiarRutaTrazada() {
     }
 }
 
-export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMensajero, listaGruposParadas = [], paradaSeleccionada = null) {
+export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMensajero, listaGruposParadas = []) {
     const mapa = obtenerInstanciaMapaActiva(mapaInstancia);
-    if (!mapa || typeof google === "undefined" || !google.maps) return;
+    if (!mapa || typeof L === "undefined") return;
 
     if (Array.isArray(listaGruposParadas) && listaGruposParadas.length > 0) {
         ultimaMapaInstancia = mapa;
@@ -332,7 +306,7 @@ export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMen
         const coordsMensajero = obtenerCoordenadasValidasParada(posUbicacionMensajero);
 
         if (coordsMensajero) {
-            anclaOrigen = new google.maps.LatLng(coordsMensajero.lat, coordsMensajero.lng);
+            anclaOrigen = coordsMensajero;
         } else {
             let ultimaCompletada = null;
             for (let gIdx = listaGruposParadas.length - 1; gIdx >= 0; gIdx--) {
@@ -346,15 +320,15 @@ export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMen
                 if (ultimaCompletada) break;
             }
             if (ultimaCompletada) {
-                anclaOrigen = extraerLatLngValido(ultimaCompletada);
+                anclaOrigen = extraerCoordenadaValida(ultimaCompletada);
             }
         }
 
         if (anclaOrigen) {
-            const latLngPrimerNodo = extraerLatLngValido(nodosPendientesLineales[0].parada);
-            if (latLngPrimerNodo) {
-                const diffLat = Math.abs(anclaOrigen.lat() - latLngPrimerNodo.lat());
-                const diffLng = Math.abs(anclaOrigen.lng() - latLngPrimerNodo.lng());
+            const coordPrimerNodo = extraerCoordenadaValida(nodosPendientesLineales[0].parada);
+            if (coordPrimerNodo) {
+                const diffLat = Math.abs(anclaOrigen.lat - coordPrimerNodo.lat);
+                const diffLng = Math.abs(anclaOrigen.lng - coordPrimerNodo.lng);
 
                 if (diffLat > 0.0001 || diffLng > 0.0001) {
                     nodosPendientesLineales.unshift({
@@ -370,36 +344,25 @@ export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMen
         const nodoOrigen = nodosPendientesLineales[i];
         const nodoDestino = nodosPendientesLineales[i + 1];
 
-        const latLngA = extraerLatLngValido(nodoOrigen.parada);
-        const latLngB = extraerLatLngValido(nodoDestino.parada);
+        const coordA = extraerCoordenadaValida(nodoOrigen.parada);
+        const coordB = extraerCoordenadaValida(nodoDestino.parada);
 
-        if (latLngA && latLngB) {
+        if (coordA && coordB) {
             const esMismoGrupo = nodoOrigen.grupoIndex === nodoDestino.grupoIndex;
             const colorTramo = esMismoGrupo ? "#ffb300" : COLOR_CONECTOR_INTERGRUPAL;
-            const opacidadTramo = esMismoGrupo ? 0.35 : 0.45;
 
-            const simboloBarberPoleEstatico = {
-                path: "M -3,-6 L 3,6",
-                strokeColor: colorTramo,
-                strokeOpacity: 0.8,
-                strokeWeight: 3,
-                scale: 1.4
-            };
-
-            const polyTramo = new google.maps.Polyline({
-                path: [latLngA, latLngB],
-                geodesic: true,
-                strokeColor: colorTramo,
-                strokeOpacity: opacidadTramo,
-                strokeWeight: 5,
-                icons: [{
-                    icon: simboloBarberPoleEstatico,
-                    offset: "0",
-                    repeat: "12px"
-                }],
-                zIndex: esMismoGrupo ? 900 : 950,
-                map: mapa
-            });
+            const polyTramo = L.polyline(
+                [
+                    [coordA.lat, coordA.lng],
+                    [coordB.lat, coordB.lng]
+                ],
+                {
+                    color: colorTramo,
+                    opacity: esMismoGrupo ? 0.65 : 0.75,
+                    weight: 4,
+                    dashArray: "10, 8"
+                }
+            ).addTo(mapa);
 
             if (esMismoGrupo) {
                 polilineasCache.tramosFaltantes.push(polyTramo);
@@ -418,7 +381,7 @@ export async function trazarPolilineaRuta(listaPedidos, zonaFoco = null, mapaIns
         limpiarRutaTrazada();
         return;
     }
-    if (!mapaTarget || typeof google === "undefined" || !google.maps) return;
+    if (!mapaTarget || typeof L === "undefined") return;
 
     const targetCanonico = zonaFoco && zonaFoco !== "TODAS" ? estandarizarZonaCanonica(zonaFoco) : null;
     ultimaZonaFocoCache = targetCanonico;
@@ -434,30 +397,33 @@ export async function trazarPolilineaRuta(listaPedidos, zonaFoco = null, mapaIns
 
     const listaGruposOrdenados = agruparParadasPorCluster(paradasFiltradas);
     const posMensajero = window.posicionActualMensajero || null;
-    const paradaTarget = window.paradaObjetivoNavegacion || paradasFiltradas.find(esParadaPendiente) || paradasFiltradas[0];
 
-    await dibujarTrazadosSecuenciales(mapaTarget, posMensajero, listaGruposOrdenados, paradaTarget);
+    await dibujarTrazadosSecuenciales(mapaTarget, posMensajero, listaGruposOrdenados);
 }
 
 export async function trazarRutaNavegacionInternaGPS(paradaDestino = null, centrarVista = true) {
     const mapa = obtenerInstanciaMapaActiva();
-    if (!mapa || typeof google === "undefined" || !google.maps) return;
+    if (!mapa || typeof L === "undefined") return;
 
     const objetivo = paradaDestino || window.paradaObjetivoNavegacion;
     if (!objetivo) return;
 
-    const destLatLng = extraerLatLngValido(objetivo);
-    if (!destLatLng) return;
+    const destCoord = extraerCoordenadaValida(objetivo);
+    if (!destCoord) return;
+
+    window.paradaObjetivoNavegacion = objetivo;
 
     const origenCoords = obtenerCoordenadasValidasParada(window.posicionActualMensajero);
     if (!origenCoords) {
         if (typeof navigator !== "undefined" && "geolocation" in navigator) {
             navigator.geolocation.getCurrentPosition(
                 (pos) => {
+                    if (!window.paradaObjetivoNavegacion) return;
                     window.posicionActualMensajero = { lat: pos.coords.latitude, lng: pos.coords.longitude };
                     trazarRutaNavegacionInternaGPS(objetivo, centrarVista);
                 },
                 () => {
+                    if (!window.paradaObjetivoNavegacion) return;
                     window.posicionActualMensajero = { lat: 3.4516467, lng: -76.5319854 };
                     trazarRutaNavegacionInternaGPS(objetivo, centrarVista);
                 },
@@ -470,44 +436,28 @@ export async function trazarRutaNavegacionInternaGPS(paradaDestino = null, centr
         return;
     }
 
-    window.paradaObjetivoNavegacion = objetivo;
     limpiarRutaTrazada();
 
-    const origenLatLng = new google.maps.LatLng(origenCoords.lat, origenCoords.lng);
-    const pathVial = await obtenerPuntosRutaCalle(origenLatLng, destLatLng);
-
+    const pathVial = await obtenerPuntosRutaCalle(origenCoords, destCoord);
     if (!pathVial || !window.paradaObjetivoNavegacion) return;
 
     if (pathVial.length > 0) {
-        window.rutaNavegacionPuntosActiva = pathVial.map((pt) => ({ lat: pt.lat(), lng: pt.lng() }));
+        window.rutaNavegacionPuntosActiva = pathVial.map((pt) => ({ lat: pt.lat, lng: pt.lng }));
+        const latLngsLeaflet = pathVial.map((pt) => [pt.lat, pt.lng]);
 
-        if (polylineVialNavegacion) polylineVialNavegacion.setMap(null);
+        removerCapaLeaflet(polylineVialNavegacion);
 
-        const simboloBarberPoleAnimado = {
-            path: "M -3,-6 L 3,6",
-            strokeColor: "#00e5ff",
-            strokeOpacity: 1,
-            strokeWeight: 4,
-            scale: 1.5
-        };
-
-        polylineVialNavegacion = new google.maps.Polyline({
-            path: pathVial,
-            geodesic: true,
-            strokeColor: "#00e5ff",
-            strokeOpacity: 0.9,
-            strokeWeight: 7,
-            icons: [{ icon: simboloBarberPoleAnimado, offset: "0%", repeat: "12px" }],
-            zIndex: 99999,
-            map: mapa
-        });
+        polylineVialNavegacion = L.polyline(latLngsLeaflet, {
+            color: "#00e5ff",
+            opacity: 0.92,
+            weight: 6,
+            dashArray: "14, 10"
+        }).addTo(mapa);
 
         iniciarAnimacionBarberPole(polylineVialNavegacion);
 
         if (centrarVista) {
-            const bounds = new google.maps.LatLngBounds();
-            pathVial.forEach((pt) => bounds.extend(pt));
-            mapa.fitBounds(bounds);
+            mapa.fitBounds(L.latLngBounds(latLngsLeaflet), { padding: [45, 45] });
         }
     }
 }
@@ -548,17 +498,11 @@ if (typeof window !== "undefined") {
             watchdogEjecutando = false;
         }
     }, 1500);
-}
 
-export async function trazarRutaPorZonaAislada(paradasZona, zonaFoco = null) {
-    return trazarPolilineaRuta(paradasZona, zonaFoco);
-}
-
-if (typeof window !== "undefined") {
     window.dibujarTrazadosSecuenciales = dibujarTrazadosSecuenciales;
     window.limpiarPolilineasRuta = limpiarRutaTrazada;
     window.trazarPolilineaRuta = trazarPolilineaRuta;
-    window.trazarRutaPorZonaAislada = trazarRutaPorZonaAislada;
+    window.trazarRutaPorZonaAislada = trazarPolilineaRuta;
     window.trazarRutaNavegacionInternaGPS = trazarRutaNavegacionInternaGPS;
     window.limpiarRutaNavegacionGPS = limpiarRutaNavegacionGPS;
     window.limpiarRutaTrazada = limpiarRutaTrazada;

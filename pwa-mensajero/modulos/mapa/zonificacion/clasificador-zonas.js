@@ -50,8 +50,7 @@ export function clasificarParadasPorZona(listaParadas) {
     contadoresZona[zonaKey] = (contadoresZona[zonaKey] || 0) + 1;
     const consecutivo = contadoresZona[zonaKey];
 
-    const idParadaUnico = String(parada.id || parada.ssc || parada.idParada || `parada_${idx}`).trim();
-
+const idParadaUnico = String(parada.id || parada.ssc || parada.scc || parada.idParada || `parada_${idx}`).trim();
     return {
       ...parada,
       ...(coords ? { lat: coords.lat, lng: coords.lng } : {}),

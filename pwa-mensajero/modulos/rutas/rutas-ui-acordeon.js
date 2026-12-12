@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - MÓDULO DE RENDERIZADO DE UI ACORDEONES Y DRAG & DROP
  * Ubicación: pwa-mensajero/modulos/rutas/rutas-ui-acordeon.js
- * Arquitectura: Async Local-First / Cyberpunk UI / Multi-Zone Mapping
+ * Arquitectura: Async Local-First / Cyberpunk UI / Multi-Zone Mapping (OSM + Leaflet)
  */
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../mensajero-persistencia.js";
@@ -12,6 +12,10 @@ let itemArrastrado = null;
 let touchElementoInicial = null;
 let renderEnCurso = false;
 let listaPendienteRender = null;
+let esperandoMontajeDom = false;
+let listaDiferidaPorDom = null;
+let ultimaFirmaRender = "";
+let ultimoTimestampRender = 0;
 
 function escaparHTML(valor) {
     return String(valor ?? "")
@@ -28,10 +32,18 @@ function clonarListaSegura(lista) {
 }
 
 function sincronizarCachesRAM(lista) {
-    window.__CACHE_PARADAS_MACONDO__ = clonarListaSegura(lista);
-    window.paradasMemoriaLocal = clonarListaSegura(lista);
-    window.paradasRutaActiva = clonarListaSegura(lista);
-    window.pedidosGlobales = clonarListaSegura(lista);
+    const base = clonarListaSegura(lista);
+    window.__CACHE_PARADAS_MACONDO__ = base;
+    window.paradasMemoriaLocal = base.map((item) => ({ ...item }));
+    window.paradasRutaActiva = base.map((item) => ({ ...item }));
+    window.pedidosGlobales = base.map((item) => ({ ...item }));
+}
+
+function calcularFirmaLista(lista) {
+    if (!Array.isArray(lista) || lista.length === 0) return "EMPTY";
+    return lista
+        .map((p) => `${obtenerIdUnicoParada(p)}:${p.consecutivoZona || p.secuencia || 0}:${p.estado || ""}:${p.esInicioZona ? 1 : 0}${p.esFinZona ? 1 : 0}`)
+        .join("|");
 }
 
 function ejecutarNavegacionTransicion(targetContainer) {
@@ -88,13 +100,13 @@ function ejecutarCentradoConRetry(paramsTarget, maxIntentos = 12, intervaloMs = 
         const mapaInstancia =
             window.mapaInstanciaGlobal ||
             window.mapaMensajero ||
+            window.mapaLeaflet ||
             window.mapaInstancia ||
-            window.mapaGoogle ||
             window.mapaLienzo;
 
         if (mapaInstancia) {
             clearInterval(timer);
-            console.log(`🎯 [RUTAS_UI_RETRY]: Visor de mapa detectado al intento #${intentos}. Ejecutando centrado de parada...`);
+            console.log(`🎯 [RUTAS_UI_RETRY]: Visor Leaflet detectado al intento #${intentos}. Ejecutando centrado de parada...`);
 
             if (typeof window.centrarMapaEnParadaPorClave === "function") {
                 window.centrarMapaEnParadaPorClave(paramsTarget);
@@ -159,6 +171,7 @@ async function actualizarPuntoFijoZona(zonaCanonica, tipoPunto, idSeleccionado) 
 
         await guardarRutaZonificada(actualizadas);
         sincronizarCachesRAM(actualizadas);
+        ultimaFirmaRender = calcularFirmaLista(actualizadas);
         console.log(`📌 [RUTAS_UI]: Punto fijo '${tipoPunto}' actualizado para zona ${targetZona} -> ${idLimpio || "AUTOMÁTICO"}`);
     } catch (err) {
         console.error(`❌ [RUTAS_UI]: Error persistiendo punto fijo '${tipoPunto}' en zona ${zonaCanonica}:`, err);
@@ -174,14 +187,27 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
     renderEnCurso = true;
 
     try {
-        console.log(">>> [RUTAS_UI]: Ejecutando renderizarParadasZonificadasUI con sincronización reactiva...");
-
         const contenedor =
             document.getElementById("lista-paradas-zonificadas") ||
             document.getElementById("contenedor-acordeones-zonas");
+
         if (!contenedor) {
             listaPendienteRender = null;
-            console.warn(">>> [RUTAS_WARN]: Contenedor de acordeones no hallado en el DOM.");
+            listaDiferidaPorDom = listaPedidosParam;
+
+            if (!esperandoMontajeDom && typeof document !== "undefined") {
+                esperandoMontajeDom = true;
+                document.addEventListener(
+                    "modulosCargados",
+                    () => {
+                        esperandoMontajeDom = false;
+                        const payloadPendiente = listaDiferidaPorDom || [];
+                        listaDiferidaPorDom = null;
+                        renderizarParadasZonificadasUI(payloadPendiente);
+                    },
+                    { once: true }
+                );
+            }
             return;
         }
 
@@ -190,6 +216,29 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
         if (!Array.isArray(listaPedidos) || listaPedidos.length === 0) {
             listaPedidos = (await obtenerParadasGuardadas()) || [];
         }
+
+        // Evita repintados idénticos disparados en ráfaga (< 60ms) por refrescarUI()
+        const firmaActual = calcularFirmaLista(listaPedidos);
+        const ahora = Date.now();
+        if (
+            contenedor.children.length > 0 &&
+            firmaActual === ultimaFirmaRender &&
+            ahora - ultimoTimestampRender < 60
+        ) {
+            return;
+        }
+        ultimaFirmaRender = firmaActual;
+        ultimoTimestampRender = ahora;
+
+        console.log(">>> [RUTAS_UI]: Ejecutando renderizarParadasZonificadasUI con sincronización reactiva...");
+
+        // Preservar estado abierto/colapsado de acordeones existentes
+        const estadoAcordeonesPrevio = new Map();
+        contenedor.querySelectorAll("details.cyber-accordion").forEach((det) => {
+            if (det.dataset.zona) {
+                estadoAcordeonesPrevio.set(det.dataset.zona, det.open);
+            }
+        });
 
         sincronizarCachesRAM(listaPedidos);
         contenedor.innerHTML = "";
@@ -219,18 +268,21 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
             const zonaSegura = escaparHTML(claveCanonica);
             const zonaIdSeguro = claveCanonica.replace(/[^a-zA-Z0-9_-]/g, "_");
             const nombreZonaDisplay = `ZONA ${zonaSegura}`;
+            const estaAbierto = estadoAcordeonesPrevio.has(claveCanonica)
+                ? estadoAcordeonesPrevio.get(claveCanonica)
+                : true;
 
             const details = document.createElement("details");
             details.className = "cyber-accordion";
             details.dataset.zona = claveCanonica;
             details.style.cssText = `border: 1px solid ${colorHex}; margin-bottom: 12px; background: #0d1117; border-radius: 6px; padding: 6px;`;
-            details.open = true;
+            details.open = estaAbierto;
 
             const summary = document.createElement("summary");
             summary.className = "cyber-summary";
             summary.style.cssText = `border-left: 4px solid ${colorHex}; padding: 8px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; background: #161b22; list-style: none;`;
             summary.innerHTML = `
-                <span style="color: ${colorHex}; font-weight: bold; font-family: monospace;"><span class="accordion-arrow">▼</span> ${nombreZonaDisplay} (${totalParadas} Paradas)</span>
+                <span style="color: ${colorHex}; font-weight: bold; font-family: monospace;"><span class="accordion-arrow">${estaAbierto ? "▼" : "▶"}</span> ${nombreZonaDisplay} (${totalParadas} Paradas)</span>
                 <span class="badge-zone" style="background-color: ${colorHex}; color: #0d1117; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 0.75rem;">${zonaSegura}</span>
             `;
 
@@ -649,7 +701,7 @@ async function guardarNuevaSecuenciaZona(contenedorPadre, zonaNombre) {
         .filter((p) => estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === targetCanonico)
         .map((p) => {
             const pId = obtenerIdUnicoParada(p);
-            const nuevaSec = ordenMapa.get(pId) || p.consecutivoZona || 1;
+            const nuevaSec = ordenMapa.has(pId) ? ordenMapa.get(pId) : (p.consecutivoZona || 1);
             return {
                 ...p,
                 consecutivoZona: nuevaSec,
@@ -667,6 +719,7 @@ async function guardarNuevaSecuenciaZona(contenedorPadre, zonaNombre) {
 
     await guardarRutaZonificada(listaGlobalActualizada);
     sincronizarCachesRAM(listaGlobalActualizada);
+    ultimaFirmaRender = "";
 
     console.log(`💾 [LOCAL_FIRST]: Secuencia reordenada guardada para ${targetCanonico}.`);
 

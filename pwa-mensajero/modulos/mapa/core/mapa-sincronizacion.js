@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - SINCRONIZACIÓN LOCAL-FIRST Y ACTUALIZACIÓN DE ESTADO
  * Ubicación: pwa-mensajero/modulos/mapa/core/mapa-sincronizacion.js
- * Arquitectura: Google Maps SDK / Nominatim Free-First / Local-First / Orden Persistente
+ * Arquitectura: Leaflet + OSM / Nominatim Free-First / Local-First / Orden Persistente
  */
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../../mensajero-persistencia.js";
@@ -17,14 +17,20 @@ import { renderizarMarcadoresInteractivos } from "../mapa-marcadores.js";
 let promesaRecargaActiva = null;
 
 function obtenerMapaSync() {
-    return window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia || window.mapaVisorInstancia || null;
+    return (
+        window.mapaMensajero ||
+        window.mapaInstanciaGlobal ||
+        window.mapaInstancia ||
+        window.mapaVisorInstancia ||
+        null
+    );
 }
 
 async function asegurarInstanciaMapaSync() {
     let mapa = obtenerMapaSync();
     if (mapa) return mapa;
 
-    if (typeof google !== "undefined" && google.maps) {
+    if (typeof L !== "undefined" && typeof L.map === "function") {
         const fnInit = window.inicializarMapaMensajero || window.inicializarMapaVisor || window.inicializarMapaMacondo;
         if (typeof fnInit === "function") {
             try {
@@ -141,7 +147,6 @@ async function ejecutarRecargaInterna() {
         window.paradasRutaActiva = [...paradasFrescas];
         window.pedidosGlobales = [...paradasFrescas];
 
-        // Calcular dinámicamente la primera parada pendiente en lugar de forzar índice 0
         const idxPendiente = paradasFrescas.findIndex((p) => {
             const est = String(p?.estado || p?.status || "").toLowerCase();
             return est !== "entregado" && est !== "finalizado" && est !== "no-entregado";
@@ -149,39 +154,41 @@ async function ejecutarRecargaInterna() {
         const indiceActivoCalculado = idxPendiente !== -1 ? idxPendiente : 0;
 
         const mapa = await asegurarInstanciaMapaSync();
-        const zonaGuardada = localStorage.getItem("zona_activa_operacion");
+        let zonaGuardada = null;
+        try {
+            zonaGuardada = localStorage.getItem("zona_activa_operacion");
+        } catch (_) {}
         const targetCanonico = zonaGuardada ? estandarizarZonaCanonica(zonaGuardada) : "TODAS";
 
-        if (mapa && typeof google !== "undefined" && google.maps) {
-            google.maps.event.trigger(mapa, "resize");
+        if (mapa && typeof L !== "undefined") {
+            if (typeof mapa.invalidateSize === "function") {
+                mapa.invalidateSize();
+            }
 
             await actualizarPuntosEnMapa(paradasFrescas, indiceActivoCalculado, { yaHidratadas: true });
 
-            const paradasDeZona = targetCanonico !== "TODAS"
-                ? paradasFrescas.filter((p) => p && obtenerZonaParadaCanonica(p) === targetCanonico)
-                : paradasFrescas;
+            const paradasDeZona =
+                targetCanonico !== "TODAS"
+                    ? paradasFrescas.filter(
+                          (p) => p && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === targetCanonico
+                      )
+                    : paradasFrescas;
             const listaParaBounds = paradasDeZona.length > 0 ? paradasDeZona : paradasFrescas;
 
-            const bounds = new google.maps.LatLngBounds();
-            let puntosValidos = 0;
-
+            const puntosValidos = [];
             listaParaBounds.forEach((p) => {
                 const coords = obtenerCoordenadasValidasParada(p);
                 if (coords) {
-                    bounds.extend(new google.maps.LatLng(coords.lat, coords.lng));
-                    puntosValidos++;
+                    puntosValidos.push([coords.lat, coords.lng]);
                 }
             });
 
-            if (puntosValidos > 0) {
-                if (puntosValidos === 1) {
-                    mapa.setCenter(bounds.getCenter());
-                    mapa.setZoom(16);
+            if (puntosValidos.length > 0) {
+                if (puntosValidos.length === 1) {
+                    mapa.setView(puntosValidos[0], 16);
                 } else {
-                    mapa.fitBounds(bounds);
-                    google.maps.event.addListenerOnce(mapa, "idle", () => {
-                        if (mapa.getZoom() > 16) mapa.setZoom(16);
-                    });
+                    const bounds = L.latLngBounds(puntosValidos);
+                    mapa.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
                 }
             }
         } else {
@@ -216,16 +223,19 @@ export async function recargarMapaCompleto() {
 
 export async function actualizarPuntosEnMapa(listaPedidos, indiceActivo = 0, opciones = {}) {
     const mapa = await asegurarInstanciaMapaSync();
-    if (!mapa || typeof google === "undefined" || !google.maps) {
+    if (!mapa || typeof L === "undefined") {
         window.pendientesParaRenderizar = { listaPedidos, indiceActivo };
         return;
     }
 
     const pedidosListos = opciones.yaHidratadas
-        ? (listaPedidos || [])
+        ? listaPedidos || []
         : (await hidratarCoordenadasFaltantesGratis(listaPedidos || [])).paradas;
 
-    const zonaGuardada = localStorage.getItem("zona_activa_operacion");
+    let zonaGuardada = null;
+    try {
+        zonaGuardada = localStorage.getItem("zona_activa_operacion");
+    } catch (_) {}
     const targetCanonico = zonaGuardada ? estandarizarZonaCanonica(zonaGuardada) : "TODAS";
     const filtroRuta = targetCanonico === "TODAS" ? null : targetCanonico;
 

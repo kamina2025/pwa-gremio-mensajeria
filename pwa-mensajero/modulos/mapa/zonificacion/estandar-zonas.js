@@ -5,46 +5,44 @@
 
 import { MAPA_ZONAS_CALI } from "./geojson-cali.js";
 
-function obtenerClavesOficialesGeoJSON() {
-  if (MAPA_ZONAS_CALI && Array.isArray(MAPA_ZONAS_CALI.features)) {
-    return MAPA_ZONAS_CALI.features
-      .map(f => f.properties?.key)
-      .filter(Boolean);
-  }
-  return [];
-}
+const CLAVES_OFICIALES_GEOJSON =
+  MAPA_ZONAS_CALI && Array.isArray(MAPA_ZONAS_CALI.features)
+    ? MAPA_ZONAS_CALI.features.map((f) => f.properties?.key).filter(Boolean)
+    : [];
 
+function obtenerClavesOficialesGeoJSON() {
+  return CLAVES_OFICIALES_GEOJSON;
+}
 const MAPEO_DIRECTO_CANONICO = {
-  "CENTRO": "CENTRO",
+  CENTRO: "CENTRO",
   "NORTE-1": "NORTE-1",
   "NORTE-2": "NORTE-2",
-  "OESTE": "OESTE",
-  "OCCIDENTE": "OESTE",
+  OESTE: "OESTE",
+  OCCIDENTE: "OESTE",
   "OCCIDENTE-1": "OESTE",
-  "ORIENTE": "ORIENTE",
+  ORIENTE: "ORIENTE",
   "SUR-1": "SUR-1",
   "SUR-2": "SUR-2",
   "SUR-3": "SUR-3",
   "SUR-4": "SUR-4",
-  "NORTE1": "NORTE-1",
-  "NORTE2": "NORTE-2",
-  "SUR1": "SUR-1",
-  "SUR2": "SUR-2",
-  "SUR3": "SUR-3",
-  "SUR4": "SUR-4",
-  "NORTE": "NORTE-1",
-  "SUR": "SUR-1",
+  NORTE1: "NORTE-1",
+  NORTE2: "NORTE-2",
+  SUR1: "SUR-1",
+  SUR2: "SUR-2",
+  SUR3: "SUR-3",
+  SUR4: "SUR-4",
+  NORTE: "NORTE-1",
+  SUR: "SUR-1",
   "ORIENTE-1": "ORIENTE",
   "OESTE-1": "OESTE",
-  "GENERAL": "GENERAL"
+  GENERAL: "GENERAL"
 };
 
 export function estandarizarZonaCanonica(input) {
   if (!input) return "GENERAL";
 
-  const str = typeof input === "object"
-    ? (input.key || input.zonaKey || input.nombre || input.codigo || "")
-    : String(input);
+  const str =
+    typeof input === "object" ? input.key || input.zonaKey || input.nombre || input.codigo || "" : String(input);
 
   if (!str.trim()) return "GENERAL";
 
@@ -78,7 +76,7 @@ export function estandarizarZonaCanonica(input) {
 
   // 3. Coincidencia por prefijo para etiquetas compuestas (ej. "SUR-1-MELENDEZ" -> "SUR-1")
   const todasLasClaves = [...new Set([...clavesOficiales, ...Object.keys(MAPEO_DIRECTO_CANONICO)])]
-    .filter(k => k !== "GENERAL")
+    .filter((k) => k !== "GENERAL")
     .sort((a, b) => b.length - a.length);
 
   for (const clave of todasLasClaves) {
@@ -99,7 +97,7 @@ export function obtenerZonaParadaCanonica(parada) {
     parada.zona,
     parada.zonaNombre,
     parada.zona_id,
-    (parada.zona && typeof parada.zona === "object") ? (parada.zona.key || parada.zona.nombre || parada.zona.codigo) : null
+    parada.zona && typeof parada.zona === "object" ? parada.zona.key || parada.zona.nombre || parada.zona.codigo : null
   ];
 
   for (const cand of candidatos) {

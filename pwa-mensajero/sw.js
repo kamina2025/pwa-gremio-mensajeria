@@ -1,10 +1,10 @@
 /**
  * PROTOCOLO MACONDO - SERVICE WORKER LOCAL-FIRST
  * Ubicación: pwa-mensajero/sw.js
- * Arquitectura: Precache Core Completo + Caché Dinámica ES6 + Bypass RTDB/OSRM
+ * Arquitectura: Precache Core Completo + Leaflet Offline + Caché Dinámica ES6 + Bypass RTDB/OSRM
  */
 
-const CACHE_NAME = "pwa-mensajero-v2.7.0";
+const CACHE_NAME = "pwa-mensajero-v2.8.0";
 
 const CORE_ASSETS = [
     "./",
@@ -24,6 +24,19 @@ const CORE_ASSETS = [
     "./modulos/rutas/puente-contrato-mapa.js",
     "./modulos/ui/avisos/visor-animaciones.js",
     "./modulos/ui/avisos/avisos-controller.js",
+
+    // Subsistemas Cartográficos Leaflet + OSM
+    "./modulos/mapa/mapa-visor.js",
+    "./modulos/mapa/mapa-marcadores.js",
+    "./modulos/mapa/mapa-rutas.js",
+    "./modulos/mapa/mapa-mensajero-zonas.js",
+    "./modulos/mapa/mapa-iconos.js",
+    "./modulos/mapa/mapa-eventos.js",
+    "./modulos/mapa/geocoding-service.js",
+    "./modulos/mapa/marcadores/mapa-overlay-orbital.js",
+    "./modulos/mapa/marcadores/mapa-marcadores-acciones.js",
+    "./modulos/mapa/marcadores/mapa-modal-parada.js",
+    "./modulos/mapa/gps/mapa-gps.js",
 
     // Orquestador y Capas CSS
     "./style/style2.css",
@@ -55,14 +68,16 @@ const CORE_ASSETS = [
     "./vistas/monedero/historial.html",
     "./vistas/perfil/conductor.html",
     "./vistas/notificaciones/planillas.html",
-    "./vistas/notificaciones/reportes.html"
+    "./vistas/notificaciones/reportes.html",
+
+    // Activos CDN Leaflet para disponibilidad offline inmediata
+    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
+    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
 ];
 
 const HOSTS_NETWORK_ONLY = [
     "firebaseio.com",
     "firebasedatabase.app",
-    "googleapis.com",
-    "gstatic.com",
     "project-osrm.org",
     "openstreetmap.org"
 ];
@@ -126,7 +141,7 @@ self.addEventListener("fetch", (event) => {
     const url = new URL(event.request.url);
     if (!url.protocol.startsWith("http")) return;
 
-    // 1. Bypass estricto (Network-Only) para Firebase RTDB, Mapas, OSRM y Backend PHP
+    // 1. Bypass estricto (Network-Only) para Firebase RTDB, Tiles/Nominatim OSM, OSRM y Backend PHP
     const esHostDinamico = HOSTS_NETWORK_ONLY.some((host) => url.hostname.includes(host));
     const esEndpointBackend =
         url.pathname.endsWith(".php") ||

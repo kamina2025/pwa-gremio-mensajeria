@@ -14,15 +14,29 @@
         <!-- Web App Manifest -->
         <link rel="manifest" href="./manifest.json" />
 
-        <!-- Iconos -->
+        <!-- Iconos FontAwesome -->
         <link
             rel="stylesheet"
             href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
             crossorigin="anonymous"
             referrerpolicy="no-referrer" />
 
+        <!-- Motor Cartográfico OpenStreetMap / Leaflet CSS ($0.00 COP) -->
+        <link
+            rel="stylesheet"
+            href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+            crossorigin="anonymous"
+            referrerpolicy="no-referrer" />
+
         <!-- Orquestador Único de Estilos por Capas -->
         <link rel="stylesheet" href="./style/style2.css" />
+
+        <!-- Motor Cartográfico OpenStreetMap / Leaflet JS ($0.00 COP) -->
+        <script
+            src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
+            crossorigin="anonymous"
+            referrerpolicy="no-referrer"
+            defer></script>
 
         <!-- Librerías de Ingestión Local Diferidas -->
         <script
@@ -51,36 +65,23 @@
             referrerpolicy="no-referrer"
             defer></script>
 
-        <!-- Puente Global y Diferido para Callback del SDK de Google Maps -->
+        <!-- Puente Diferido para Inicialización del Lienzo Leaflet -->
         <script>
-            console.log("🚀 [INDEX2]: Inicializando puente de callback Google Maps");
-
-            window.gm_authFailure = function () {
-                console.error("❌ [MAPA_CALLBACK_BRIDGE]: Fallo de autenticación en Google Maps API Key.");
-                window.__MAPS_AUTH_FAILED__ = true;
-            };
-
-            window.inicializarMapaMensajero = function () {
-                console.log("🗺️ [MAPA_CALLBACK_BRIDGE]: Google Maps SDK listo. Delegando a módulo...");
-
+            window.inicializarMapaMensajero = function (idContenedor) {
                 if (typeof window.inicializarMapaMensajeroModulo === "function") {
-                    window.inicializarMapaMensajeroModulo();
-                    return;
+                    return window.inicializarMapaMensajeroModulo(idContenedor);
                 }
-
-                console.log("⏳ [MAPA_CALLBACK_BRIDGE]: Módulo ES6 en proceso de carga. Programando reintento...");
-                const verificarYEjecutar = () => {
+                const intentarArranque = () => {
                     if (typeof window.inicializarMapaMensajeroModulo === "function") {
-                        console.log("✅ [MAPA_CALLBACK_BRIDGE]: Módulo registrado. Ejecutando inicialización diferida.");
-                        window.inicializarMapaMensajeroModulo();
+                        window.inicializarMapaMensajeroModulo(idContenedor);
                         return true;
                     }
                     return false;
                 };
-
-                if (!verificarYEjecutar()) {
-                    document.addEventListener("modulosCargados", verificarYEjecutar, { once: true });
+                if (!intentarArranque()) {
+                    document.addEventListener("modulosCargados", intentarArranque, { once: true });
                 }
+                return null;
             };
         </script>
     </head>
@@ -194,11 +195,6 @@
         <script type="module" src="./modulos/mensajero-ui.js"></script>
         <script type="module" src="./modulos/mensajero-rutas.js"></script>
         <script type="module" src="./modulos/libro-contable.js"></script>
-
-        <!-- SDK de Google Maps -->
-        <script
-            src="https://maps.googleapis.com/maps/api/js?key=AIzaSyCP6Wc3JRQIRXu6cXM8KkPasuy8asTIWUE&callback=inicializarMapaMensajero&libraries=places&loading=async"
-            async></script>
 
         <!-- Orquestador Principal ES6 -->
         <script type="module" src="./script2.js"></script>

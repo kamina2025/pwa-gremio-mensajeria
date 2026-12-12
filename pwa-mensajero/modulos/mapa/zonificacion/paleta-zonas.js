@@ -15,3 +15,6 @@ export const PALETA_ZONAS = {
   "SUR-4":   { color: "#00ffaa", fill: "#00ffaa", stroke: "#80ffcd", badge: "badge-sur-4",   label: "ZONA SUR 4" },
   "GENERAL": { color: "#79578a", fill: "#79578a", stroke: "#b59bc2", badge: "badge-general", label: "ZONA GENERAL" }
 };
+if (typeof window !== "undefined") {
+  window.PALETA_ZONAS = PALETA_ZONAS;
+}

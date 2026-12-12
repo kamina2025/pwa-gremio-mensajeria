@@ -1,16 +1,15 @@
 /**
- * PROTOCOLO MACONDO - NAVEGACIÓN Y CONTROL DEL MAPA
+ * PROTOCOLO MACONDO - NAVEGACIÓN Y CONTROL DEL MAPA (LEAFLET + OSM)
  * Ubicación: pwa-mensajero/modulos/mapa/mapa-activa.js
- * Optimizado para PWA Local-First, Geocodificación asíncrona y Sincronización de Memoria
  */
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../mensajero-persistencia.js";
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "./zonificacion/estandar-zonas.js";
 import { geocodificarInversaGratis } from "./geocoding-service.js";
+import { obtenerCoordenadasValidasParada } from "./utils/mapa-coordenadas.js";
 
 let trazadoRutaPolyline = null;
-let marcadoresMapa = [];
-let listenerClicRegistradoEnMapa = new WeakSet();
+const listenerClicRegistradoEnMapa = new WeakSet();
 
 function notificarMapaUI(mensaje, tipo = "info") {
     if (typeof window.mostrarAvisoProceso === "function") {
@@ -24,9 +23,6 @@ export function obtenerModoSeleccionMapaActivo() {
     return Boolean(window.__MODO_CREAR_PARADA_MAPA__);
 }
 
-/**
- * 1. Alterna la visibilidad del cuadro de búsqueda del mapa
- */
 export function toggleBuscadorMapaUI() {
     const input = document.getElementById("buscador-paradas-mapa") || document.getElementById("input-mapa-buscar-dir");
     if (input) {
@@ -36,9 +32,6 @@ export function toggleBuscadorMapaUI() {
     }
 }
 
-/**
- * 2. Activa o desactiva el modo interactivo para crear paradas haciendo clic sobre el mapa
- */
 export function activarModoSeleccionMapaUI(forzarEstado = null) {
     window.__MODO_CREAR_PARADA_MAPA__ =
         typeof forzarEstado === "boolean" ? forzarEstado : !Boolean(window.__MODO_CREAR_PARADA_MAPA__);
@@ -58,47 +51,26 @@ export function activarModoSeleccionMapaUI(forzarEstado = null) {
 }
 
 async function resolverDireccionInversa(lat, lng) {
-    if (typeof google !== "undefined" && google.maps && google.maps.Geocoder) {
-        try {
-            const geocoder = new google.maps.Geocoder();
-            const dirGoogle = await new Promise((resolve, reject) => {
-                geocoder.geocode({ location: { lat, lng } }, (results, status) => {
-                    if (status === "OK" && results && results[0]) {
-                        resolve(results[0].formatted_address);
-                    } else {
-                        reject(status);
-                    }
-                });
-            });
-            if (dirGoogle) return dirGoogle;
-        } catch (err) {
-            console.warn("⚠️ [MAPA_ACTIVA]: Google Geocoder falló, usando respaldo Nominatim ($0 USD):", err);
-        }
-    }
-
     const dirOSM = await geocodificarInversaGratis(lat, lng);
     return dirOSM || `Lat: ${lat.toFixed(5)}, Lng: ${lng.toFixed(5)}`;
 }
 
-/**
- * 3. Registra el listener de clics geográficos sobre el mapa para agregar paradas dinámicas
- */
 export function registrarEventosClicMapa(callbackNuevaParada = null) {
     const mapaInstancia = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia;
 
-    if (!mapaInstancia) {
-        console.warn("⚠️ [MAPA_EVENTOS]: Instancia de mapa no detectada para vincular clics.");
+    if (!mapaInstancia || typeof mapaInstancia.on !== "function") {
+        console.warn("⚠️ [MAPA_EVENTOS]: Instancia Leaflet no detectada para vincular clics.");
         return;
     }
 
     if (listenerClicRegistradoEnMapa.has(mapaInstancia)) return;
     listenerClicRegistradoEnMapa.add(mapaInstancia);
 
-    mapaInstancia.addListener("click", async (e) => {
-        if (!obtenerModoSeleccionMapaActivo()) return;
+    mapaInstancia.on("click", async (e) => {
+        if (!obtenerModoSeleccionMapaActivo() || !e?.latlng) return;
 
-        const lat = e.latLng.lat();
-        const lng = e.latLng.lng();
+        const lat = e.latlng.lat;
+        const lng = e.latlng.lng;
 
         try {
             const nuevaDireccion = await resolverDireccionInversa(lat, lng);
@@ -152,22 +124,14 @@ export function registrarEventosClicMapa(callbackNuevaParada = null) {
     });
 }
 
-/**
- * 4. Dibujar / Actualizar Trazado de Ruta y Marcadores sobre el mapa
- */
 export function actualizarTrazadoMapa(zonaFilter = null, listaParadas = []) {
     const mapaInstancia = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia;
-    if (!mapaInstancia || typeof google === "undefined" || !google.maps) return;
+    if (!mapaInstancia || typeof L === "undefined") return;
 
     const targetZona = zonaFilter ? estandarizarZonaCanonica(zonaFilter) : null;
 
-    marcadoresMapa.forEach((marker) => {
-        if (marker && typeof marker.setMap === "function") marker.setMap(null);
-    });
-    marcadoresMapa = [];
-
-    if (trazadoRutaPolyline && typeof trazadoRutaPolyline.setMap === "function") {
-        trazadoRutaPolyline.setMap(null);
+    if (trazadoRutaPolyline) {
+        trazadoRutaPolyline.remove();
         trazadoRutaPolyline = null;
     }
 
@@ -176,34 +140,24 @@ export function actualizarTrazadoMapa(zonaFilter = null, listaParadas = []) {
     const paradasProcesar = targetZona
         ? listaParadas.filter((p) => p && estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === targetZona)
         : listaParadas;
+
     const pathCoordinates = [];
-    const bounds = new google.maps.LatLngBounds();
-
     paradasProcesar.forEach((parada) => {
-        const lat = parseFloat(parada.lat ?? parada.latitud);
-        const lng = parseFloat(parada.lng ?? parada.longitud);
-
-        if (!isNaN(lat) && !isNaN(lng) && lat !== 0 && lng !== 0) {
-            const pos = { lat, lng };
-            pathCoordinates.push(pos);
-            bounds.extend(pos);
+        const coords = obtenerCoordenadasValidasParada(parada);
+        if (coords) {
+            pathCoordinates.push([coords.lat, coords.lng]);
         }
     });
 
     if (pathCoordinates.length > 0) {
-        if (!window.__DIRECTIONS_RENDERER__) {
-            trazadoRutaPolyline = new google.maps.Polyline({
-                path: pathCoordinates,
-                geodesic: true,
-                strokeColor: "#00e5ff",
-                strokeOpacity: 0.85,
-                strokeWeight: 4
-            });
-            trazadoRutaPolyline.setMap(mapaInstancia);
-        }
+        trazadoRutaPolyline = L.polyline(pathCoordinates, {
+            color: "#00e5ff",
+            opacity: 0.85,
+            weight: 4
+        }).addTo(mapaInstancia);
 
-        if (!bounds.isEmpty()) {
-            mapaInstancia.fitBounds(bounds);
+        if (pathCoordinates.length > 1) {
+            mapaInstancia.fitBounds(L.latLngBounds(pathCoordinates), { padding: [36, 36] });
         }
     }
 }
@@ -224,7 +178,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const urlParams = new URLSearchParams(window.location.search);
     const zonaParam = urlParams.get("zona");
     if (zonaParam) {
-        const zonaLimpia = estandarizarZonaCanonica(zonaParam);
-        localStorage.setItem("zona_activa_operacion", zonaLimpia);
+        localStorage.setItem("zona_activa_operacion", estandarizarZonaCanonica(zonaParam));
     }
 });

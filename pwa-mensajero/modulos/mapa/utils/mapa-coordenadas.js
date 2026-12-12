@@ -32,14 +32,14 @@ export function obtenerCoordenadasValidasParada(parada) {
     if (!parada || typeof parada !== "object") return null;
 
     let rawLat =
-        parada.lat ??
+        (typeof parada.lat === "function" ? parada.lat() : parada.lat) ??
         parada.latitud ??
         parada.latitud_num ??
         parada.y ??
         parada.lat_num;
 
     let rawLng =
-        parada.lng ??
+        (typeof parada.lng === "function" ? parada.lng() : parada.lng) ??
         parada.lon ??
         parada.longitud ??
         parada.longitud_num ??
@@ -58,7 +58,6 @@ export function obtenerCoordenadasValidasParada(parada) {
 
     if ((rawLat === undefined || rawLat === null || rawLng === undefined || rawLng === null) && contenedorAnidado) {
         if (Array.isArray(contenedorAnidado) && contenedorAnidado.length >= 2) {
-            // Estándar GeoJSON [lng, lat]
             rawLng = rawLng ?? contenedorAnidado[0];
             rawLat = rawLat ?? contenedorAnidado[1];
         } else if (typeof contenedorAnidado === "object") {
@@ -80,7 +79,6 @@ export function obtenerCoordenadasValidasParada(parada) {
         return null;
     }
 
-    // Detección de inversión Lat/Lng (ej. lat: -76.53, lng: 3.45 en Colombia)
     const invertidaPorRango = Math.abs(lat) > 90 && Math.abs(lng) <= 90;
     const invertidaEnColombia = lat >= -82 && lat <= -66 && lng >= -5 && lng <= 14;
 
@@ -95,7 +93,6 @@ export function obtenerCoordenadasValidasParada(parada) {
 
     return { lat, lng };
 }
-
 if (typeof window !== "undefined") {
     window.esCoordenadaValida = esCoordenadaValida;
     window.obtenerCoordenadasValidasParada = obtenerCoordenadasValidasParada;

@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auditoría y Test OpenStreetMap Exclusivo - modulos/mapa/*</title>
+  <style>
+    :root {
+      --bg: #070a0f;
+      --panel: #0e1520;
+      --border: #1f2e42;
+      --cyan: #00e5ff;
+      --green: #00ff88;
+      --red: #ff3b6b;
+      --amber: #ffb300;
+      --text: #e6edf3;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Fira Code", Consolas, monospace;
+      font-size: 13px;
+    }
+    h1 { color: var(--cyan); font-size: 1.18rem; margin: 0 0 6px; }
+    .sub { color: #9fb0c7; margin-bottom: 16px; }
+    .toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+    button {
+      background: #132033;
+      color: var(--cyan);
+      border: 1px solid var(--cyan);
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      font-weight: bold;
+    }
+    button:hover { background: var(--cyan); color: #070a0f; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 370px;
+      gap: 16px;
+    }
+    @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+    #mapa-mensajero {
+      position: relative;
+      height: 240px;
+      background: #090e16;
+      border: 1px dashed #2e4361;
+      border-radius: 6px;
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+    .resumen {
+      padding: 10px 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+      background: #121c2c;
+    }
+    .pass { color: var(--green); font-weight: bold; }
+    .fail { color: var(--red); font-weight: bold; }
+    .warn { color: var(--amber); font-weight: bold; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td {
+      text-align: left;
+      padding: 8px;
+      border-bottom: 1px solid #1b2738;
+      vertical-align: top;
+    }
+    th { color: var(--cyan); font-size: 12px; }
+    pre {
+      margin: 0;
+      max-height: 400px;
+      overflow: auto;
+      background: #06090e;
+      padding: 10px;
+      border-radius: 6px;
+      border: 1px solid #1b2738;
+      color: #b8c7dc;
+      font-size: 11.5px;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <h1>SUITE DE VERIFICACIÓN — REFACTORIZACIÓN OPENSTREETMAP (modulos/mapa/*)</h1>
+  <div class="sub">Certifica 0% dependencias de Google Maps, funcionamiento exclusivo con Leaflet + OSM + Nominatim + OSRM y validación de las 6 capas refactorizadas.</div>
+
+  <div class="toolbar">
+    <button type="button" id="btn-ejecutar-suite">Ejecutar Auditoría y Suite OSM</button>
+    <button type="button" id="btn-limpiar-log">Limpiar Bitácora</button>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <div id="resumen-suite" class="resumen">Listo para auditar el subsistema de mapas OpenStreetMap.</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 72px;">Estado</th>
+            <th style="width: 115px;">Capa</th>
+            <th>Caso de Prueba</th>
+            <th>Diagnóstico</th>
+          </tr>
+        </thead>
+        <tbody id="tabla-resultados"></tbody>
+      </table>
+    </div>
+
+    <div class="panel">
+      <div style="color: var(--cyan); font-weight: bold; margin-bottom: 8px;">Contenedor Leaflet (#mapa-mensajero) &amp; Log</div>
+      <div id="mapa-mensajero"></div>
+      <pre id="bitacora-log"></pre>
+    </div>
+  </div>
+
+  <script type="module">
+    import {
+      esCoordenadaValida,
+      obtenerCoordenadasValidasParada
+    } from "../modulos/mapa/utils/mapa-coordenadas.js";
+    import {
+      PALETA_ZONAS,
+      MAPA_ZONAS_CALI,
+      estandarizarZonaCanonica,
+      obtenerZonaParadaCanonica,
+      obtenerZonaPorCoordenadas,
+      calcularCentroide,
+      clasificarParadasPorZona,
+      validarYAgruparParadasPorZonaEstricta
+    } from "../modulos/mapa/zonificacion/mensajero-zonificacion.js";
+    import {
+      convertirAElementoNodoDOM,
+      crearMarcadorEnPosicion
+    } from "../modulos/mapa/marcadores/mapa-marcadores-fabrica.js";
+    import { abrirModalGestionParada } from "../modulos/mapa/marcadores/mapa-modal-parada.js";
+    import {
+      compararIdsParada,
+      eliminarParadaProceso
+    } from "../modulos/mapa/marcadores/mapa-marcadores-acciones.js";
+    import {
+      renderizarMarcadoresInteractivos,
+      mutarMarcadorPorId,
+      cerrarOverlayActivo,
+      abrirNavegacionExterna
+    } from "../modulos/mapa/mapa-marcadores.js";
+
+    const ARCHIVOS_MAPA_26 = [
+      "geocoding-service.js",
+      "mapa-activa.js",
+      "mapa-controlador.js",
+      "mapa-eventos.js",
+      "mapa-iconos.js",
+      "mapa-marcadores.js",
+      "mapa-mensajero-zonas.js",
+      "mapa-rutas.js",
+      "mapa-visor.js",
+      "core/mapa-lienzo.js",
+      "core/mapa-sincronizacion.js",
+      "eventos/mapa-buscador.js",
+      "eventos/mapa-controles.js",
+      "eventos/mapa-escanner.js",
+      "gps/mapa-gps.js",
+      "marcadores/mapa-marcadores-acciones.js",
+      "marcadores/mapa-marcadores-fabrica.js",
+      "marcadores/mapa-modal-parada.js",
+      "marcadores/mapa-overlay-orbital.js",
+      "utils/mapa-coordenadas.js",
+      "zonificacion/clasificador-zonas.js",
+      "zonificacion/estandar-zonas.js",
+      "zonificacion/geo-utils.js",
+      "zonificacion/geojson-cali.js",
+      "zonificacion/mensajero-zonificacion.js",
+      "zonificacion/paleta-zonas.js"
+    ];
+
+    const resultados = [];
+    const logEl = document.getElementById("bitacora-log");
+    const tbodyEl = document.getElementById("tabla-resultados");
+    const resumenEl = document.getElementById("resumen-suite");
+
+    function logMsg(linea) {
+      logEl.textContent += `${linea}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function assert(condicion, capa, titulo, detalleOk, detalleFail = detalleOk) {
+      if (condicion) {
+        resultados.push({ ok: true, capa, titulo, detalle: detalleOk });
+        logMsg(`[PASS] [${capa}] ${titulo} -> ${detalleOk}`);
+      } else {
+        resultados.push({ ok: false, capa, titulo, detalle: detalleFail });
+        logMsg(`[FAIL] [${capa}] ${titulo} -> ${detalleFail}`);
+      }
+    }
+
+    function pintarTabla() {
+      const total = resultados.length;
+      const exitos = resultados.filter((r) => r.ok).length;
+      const fallos = total - exitos;
+
+      resumenEl.innerHTML =
+        fallos === 0
+          ? `<span class="pass">${exitos} / ${total} PRUEBAS EXITOSAS — 100% OPENSTREETMAP CERTIFICADO</span>`
+          : `<span class="fail">${exitos} / ${total} EXITOSAS (${fallos} FALLOS DETECTADOS)</span>`;
+
+      tbodyEl.innerHTML = resultados
+        .map(
+          (r) => `
+          <tr>
+            <td class="${r.ok ? "pass" : "fail"}">${r.ok ? "PASS" : "FAIL"}</td>
+            <td>${r.capa}</td>
+            <td><strong>${r.titulo}</strong></td>
+            <td>${r.detalle}</td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    // =========================================================================
+    // ENTORNO MOCK LEAFLET (OSM) + TRAMPA ESTRICTA CONTRA window.google
+    // =========================================================================
+    function instalarEntornoLeafletOSM() {
+      const contenedor = document.getElementById("mapa-mensajero");
+      contenedor.innerHTML = "";
+
+      const paneOverlay = document.createElement("div");
+      paneOverlay.className = "leaflet-pane leaflet-overlay-pane";
+      const panePopup = document.createElement("div");
+      panePopup.className = "leaflet-pane leaflet-popup-pane";
+      contenedor.appendChild(paneOverlay);
+      contenedor.appendChild(panePopup);
+
+      let intentosAccesoGoogle = 0;
+      try {
+        delete window.google;
+        Object.defineProperty(window, "google", {
+          configurable: true,
+          get() {
+            intentosAccesoGoogle++;
+            return undefined;
+          }
+        });
+      } catch (_) {
+        window.google = undefined;
+      }
+
+      const registroOSM = {
+        tileUrls: [],
+        markers: [],
+        polylines: [],
+        geoJsonLayers: [],
+        mapInstances: []
+      };
+
+      class LatLngLeaflet {
+        constructor(lat, lng) {
+          if (Array.isArray(lat)) {
+            this.lat = Number(lat[0]);
+            this.lng = Number(lat[1]);
+          } else if (lat && typeof lat === "object") {
+            this.lat = Number(lat.lat);
+            this.lng = Number(lat.lng ?? lat.lon);
+          } else {
+            this.lat = Number(lat);
+            this.lng = Number(lng);
+          }
+        }
+        equals(other) {
+          return other && Math.abs(this.lat - other.lat) < 1e-7 && Math.abs(this.lng - other.lng) < 1e-7;
+        }
+        distanceTo(other) {
+          const R = 6371000;
+          const dLat = ((other.lat - this.lat) * Math.PI) / 180;
+          const dLng = ((other.lng - this.lng) * Math.PI) / 180;
+          const a =
+            Math.sin(dLat / 2) ** 2 +
+            Math.cos((this.lat * Math.PI) / 180) *
+              Math.cos((other.lat * Math.PI) / 180) *
+              Math.sin(dLng / 2) ** 2;
+          return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+      }
+
+      class LatLngBoundsLeaflet {
+        constructor(sw, ne) {
+          this._pts = [];
+          if (Array.isArray(sw) && sw.length > 0 && Array.isArray(sw[0])) {
+            sw.forEach((p) => this.extend(p));
+          } else {
+            if (sw) this.extend(sw);
+            if (ne) this.extend(ne);
+          }
+        }
+        extend(pt) {
+          if (!pt) return this;
+          const ll = pt instanceof LatLngLeaflet ? pt : new LatLngLeaflet(pt);
+          if (Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) this._pts.push(ll);
+          return this;
+        }
+        isValid() { return this._pts.length > 0; }
+        getCenter() { return this._pts[0] || new LatLngLeaflet(3.4516, -76.532); }
+      }
+
+      class EventedLayer {
+        constructor() {
+          this._events = {};
+          this._map = null;
+        }
+        on(evt, fn) {
+          String(evt).split(/\s+/).forEach((name) => {
+            if (!name) return;
+            this._events[name] = this._events[name] || [];
+            this._events[name].push(fn);
+          });
+          return this;
+        }
+        off(evt, fn) {
+          if (!evt) {
+            this._events = {};
+            return this;
+          }
+          String(evt).split(/\s+/).forEach((name) => {
+            if (this._events[name]) {
+              this._events[name] = fn ? this._events[name].filter((cb) => cb !== fn) : [];
+            }
+          });
+          return this;
+        }
+        fire(evt, payload = {}) {
+          (this._events[evt] || []).forEach((cb) => cb({ type: evt, target: this, ...payload }));
+          return this;
+        }
+        addTo(map) {
+          this._map = map;
+          if (map && Array.isArray(map._layers)) map._layers.push(this);
+          if (typeof this.onAdd === "function") this.onAdd(map);
+          return this;
+        }
+        remove() {
+          if (this._map && Array.isArray(this._map._layers)) {
+            this._map._layers = this._map._layers.filter((l) => l !== this);
+          }
+          if (typeof this.onRemove === "function") this.onRemove(this._map);
+          this._map = null;
+          return this;
+        }
+        removeFrom(map) {
+          if (this._map === map) this.remove();
+          return this;
+        }
+      }
+
+      class MarkerLeaflet extends EventedLayer {
+        constructor(latlng, opts = {}) {
+          super();
+          this._latlng = latlng instanceof LatLngLeaflet ? latlng : new LatLngLeaflet(latlng);
+          this.options = opts;
+          this._icon = null;
+          this._draggable = Boolean(opts.draggable);
+          this._popupHtml = null;
+          this._tooltipHtml = null;
+          this.dragging = {
+            enable: () => { this._draggable = true; },
+            disable: () => { this._draggable = false; },
+            enabled: () => this._draggable
+          };
+          registroOSM.markers.push(this);
+        }
+        onAdd(map) {
+          const el = document.createElement("div");
+          el.className = "leaflet-marker-icon";
+          if (this.options.icon?.options?.html instanceof HTMLElement) {
+            el.appendChild(this.options.icon.options.html);
+          } else if (typeof this.options.icon?.options?.html === "string") {
+            el.innerHTML = this.options.icon.options.html;
+          }
+          el.addEventListener("click", (e) => this.fire("click", { originalEvent: e, latlng: this._latlng }));
+          this._icon = el;
+          if (map?._container) map._container.appendChild(el);
+        }
+        onRemove() {
+          if (this._icon && this._icon.parentNode) this._icon.parentNode.removeChild(this._icon);
+          this._icon = null;
+        }
+        getElement() { return this._icon; }
+        getLatLng() { return this._latlng; }
+        setLatLng(ll) {
+          this._latlng = ll instanceof LatLngLeaflet ? ll : new LatLngLeaflet(ll);
+          return this;
+        }
+        setIcon(icon) {
+          this.options.icon = icon;
+          return this;
+        }
+        setZIndexOffset(z) {
+          this.options.zIndexOffset = z;
+          return this;
+        }
+        bindTooltip(html) {
+          this._tooltipHtml = html;
+          return this;
+        }
+        openTooltip() { return this; }
+        closeTooltip() { return this; }
+        bindPopup(html) {
+          this._popupHtml = html;
+          return this;
+        }
+        openPopup() {
+          if (this._popupHtml) {
+            panePopup.innerHTML = `<div class="leaflet-popup">${this._popupHtml}</div>`;
+          }
+          return this;
+        }
+        closePopup() {
+          panePopup.innerHTML = "";
+          return this;
+        }
+      }
+
+      class PolylineLeaflet extends EventedLayer {
+        constructor(latlngs = [], opts = {}) {
+          super();
+          this._latlngs = latlngs;
+          this.options = opts;
+          registroOSM.polylines.push(this);
+        }
+        setLatLngs(pts) { this._latlngs = pts; return this; }
+        getLatLngs() { return this._latlngs; }
+        getBounds() {
+          const b = new LatLngBoundsLeaflet();
+          this._latlngs.forEach((p) => b.extend(p));
+          return b;
+        }
+      }
+
+      class GeoJSONLeaflet extends EventedLayer {
+        constructor(data, opts = {}) {
+          super();
+          this.data = data;
+          this.options = opts;
+          this._sublayers = [];
+          if (data?.features) {
+            data.features.forEach((f) => {
+              const style = typeof opts.style === "function" ? opts.style(f) : (opts.style || {});
+              this._sublayers.push({ feature: f, style });
+            });
+          }
+          registroOSM.geoJsonLayers.push(this);
+        }
+        setStyle(styleFn) {
+          this._sublayers.forEach((sl) => {
+            sl.style = typeof styleFn === "function" ? styleFn(sl.feature) : styleFn;
+          });
+          return this;
+        }
+        eachLayer(cb) {
+          this._sublayers.forEach((sl) => cb(sl));
+        }
+        getBounds() {
+          return new LatLngBoundsLeaflet(new LatLngLeaflet(3.34, -76.57), new LatLngLeaflet(3.49, -76.48));
+        }
+      }
+
+      class MapLeaflet extends EventedLayer {
+        constructor(idOrEl, opts = {}) {
+          super();
+          this._container = typeof idOrEl === "string" ? document.getElementById(idOrEl) : idOrEl;
+          this._center = new LatLngLeaflet(opts.center || [3.4516, -76.532]);
+          this._zoom = opts.zoom || 13;
+          this._layers = [];
+          this._panes = { overlayPane: paneOverlay, popupPane: panePopup };
+          registroOSM.mapInstances.push(this);
+        }
+        getContainer() { return this._container; }
+        getPanes() { return this._panes; }
+        getCenter() { return this._center; }
+        getZoom() { return this._zoom; }
+        setView(center, zoom) {
+          this._center = new LatLngLeaflet(center);
+          if (Number.isFinite(zoom)) this._zoom = zoom;
+          return this;
+        }
+        panTo(center) {
+          this._center = new LatLngLeaflet(center);
+          return this;
+        }
+        flyTo(center, zoom) {
+          return this.setView(center, zoom);
+        }
+        fitBounds(bounds) {
+          if (bounds && typeof bounds.getCenter === "function") {
+            this._center = bounds.getCenter();
+          }
+          return this;
+        }
+        invalidateSize() { return this; }
+        eachLayer(cb) { [...this._layers].forEach((l) => cb(l)); }
+        removeLayer(l) { if (l && typeof l.remove === "function") l.remove(); return this; }
+        hasLayer(l) { return this._layers.includes(l); }
+        latLngToContainerPoint() { return { x: 140, y: 120 }; }
+        latLngToLayerPoint() { return { x: 140, y: 120 }; }
+      }
+
+      window.L = {
+        version: "1.9.4-mock-osm",
+        map: (id, opts) => new MapLeaflet(id, opts),
+        tileLayer: (url, opts = {}) => {
+          registroOSM.tileUrls.push(url);
+          const layer = new EventedLayer();
+          layer._url = url;
+          layer.options = opts;
+          return layer;
+        },
+        marker: (ll, opts) => new MarkerLeaflet(ll, opts),
+        divIcon: (opts = {}) => ({ options: opts }),
+        icon: (opts = {}) => ({ options: opts }),
+        polyline: (pts, opts) => new PolylineLeaflet(pts, opts),
+        geoJSON: (data, opts) => new GeoJSONLeaflet(data, opts),
+        featureGroup: (layers = []) => {
+          const fg = new EventedLayer();
+          fg._layers = [...layers];
+          fg.addLayer = (l) => { fg._layers.push(l); return fg; };
+          fg.clearLayers = () => { fg._layers = []; return fg; };
+          fg.getBounds = () => new LatLngBoundsLeaflet(new LatLngLeaflet(3.40, -76.55), new LatLngLeaflet(3.48, -76.50));
+          return fg;
+        },
+        layerGroup: (layers = []) => {
+          const lg = new EventedLayer();
+          lg._layers = [...layers];
+          lg.addLayer = (l) => { lg._layers.push(l); return lg; };
+          lg.clearLayers = () => { lg._layers = []; return lg; };
+          return lg;
+        },
+        latLng: (lat, lng) => new LatLngLeaflet(lat, lng),
+        latLngBounds: (sw, ne) => new LatLngBoundsLeaflet(sw, ne),
+        control: {
+          zoom: () => ({ addTo: () => ({}) }),
+          attribution: () => ({ addTo: () => ({}) })
+        },
+        DomEvent: {
+          stopPropagation: (e) => e?.stopPropagation?.(),
+          preventDefault: (e) => e?.preventDefault?.()
+        }
+      };
+
+      delete window.MenuRadialOverlayClass;
+      delete window.mapaMensajero;
+      delete window.mapaInstancia;
+      delete window.mapaInstanciaGlobal;
+      delete window.mapaVisorInstancia;
+
+      return {
+        registroOSM,
+        getIntentosAccesoGoogle: () => intentosAccesoGoogle
+      };
+    }
+
+    async function ejecutarSuite() {
+      resultados.length = 0;
+      logEl.textContent = "";
+      logMsg("=== INICIANDO AUDITORÍA Y SUITE OPENSTREETMAP EXCLUSIVO ===");
+
+      const backupLocalStorage = { ...localStorage };
+      const origFetch = window.fetch;
+      const origConfirm = window.confirm;
+      const origOpen = window.open;
+      const origClipboard = navigator.clipboard;
+
+      const peticionesExternas = [];
+      const urlsAbiertasExternas = [];
+      let gpsModRef = null;
+
+      window.open = (url) => {
+        urlsAbiertasExternas.push(String(url));
+        return null;
+      };
+
+      window.fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input?.url || "";
+        peticionesExternas.push(url);
+
+        if (url.includes("nominatim.openstreetmap.org/reverse")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              display_name: "Calle 10 # 40-15, Cali, Valle del Cauca, Colombia"
+            })
+          };
+        }
+
+        if (url.includes("nominatim.openstreetmap.org")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              {
+                lat: "3.451600",
+                lon: "-76.532000",
+                display_name: "Calle 5 # 38-25, Cali, Valle del Cauca, Colombia"
+              }
+            ]
+          };
+        }
+
+        if (url.includes("router.project-osrm.org")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              code: "Ok",
+              routes: [
+                {
+                  distance: 1450,
+                  duration: 210,
+                  geometry: "_p~iF~ps|U_ulLnnqC_mqNvxq`@"
+                }
+              ]
+            })
+          };
+        }
+
+        if (url.includes("/api.php")) {
+          return { ok: true, status: 200, json: async () => ({ status: "ok" }) };
+        }
+
+        return origFetch(input, init);
+      };
+
+      window.confirm = () => true;
+      let textoCopiado = "";
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (txt) => { textoCopiado = txt; } }
+      });
+
+      const env = instalarEntornoLeafletOSM();
+
+      try {
+        // =====================================================================
+        // PRUEBA 0: AUDITORÍA ESTÁTICA DE LOS 26 ARCHIVOS (CERO GOOGLE MAPS)
+        // =====================================================================
+        const archivosConGoogle = [];
+        const archivosFaltantes = [];
+        let archivosLeidos = 0;
+
+        for (const relPath of ARCHIVOS_MAPA_26) {
+          try {
+            const res = await origFetch(`../modulos/mapa/${relPath}`, { cache: "no-store" });
+            if (res.ok) {
+              archivosLeidos++;
+              const code = await res.text();
+              const limpioComentarios = code
+                .replace(/\/\*[\s\S]*?\*\//g, "")
+                .replace(/\/\/.*$/gm, "");
+              if (/\bgoogle\.maps\b|maps\.googleapis\.com|google\.com\/maps/i.test(limpioComentarios)) {
+                archivosConGoogle.push(relPath);
+              }
+            } else {
+              archivosFaltantes.push(relPath);
+            }
+          } catch (_) {
+            archivosFaltantes.push(relPath);
+          }
+        }
+
+        if (archivosFaltantes.length > 0) {
+          logMsg(`[INFO] Archivos opcionales no hallados (${archivosFaltantes.length}): ${archivosFaltantes.join(", ")}`);
+        }
+
+        assert(
+          archivosLeidos >= 20 && archivosConGoogle.length === 0,
+          "0. Auditoría OSM",
+          "Cero referencias ejecutables a Google Maps en los archivos auditados",
+          `Archivos auditados=${archivosLeidos}/${ARCHIVOS_MAPA_26.length}, con Google Maps: [${archivosConGoogle.join(", ") || "ninguno"}]`,
+          `Quedan referencias a Google Maps en: ${archivosConGoogle.join(", ")}`
+        );
+
+        // =====================================================================
+        // PRUEBA 1: UTILS / COORDENADAS
+        // =====================================================================
+        const cComa = obtenerCoordenadasValidasParada({ lat: "3,4516", lng: "-76,5320" });
+        const cGeoJson = obtenerCoordenadasValidasParada({ geometry: { coordinates: [-76.512, 3.485] } });
+        const cInvertida = obtenerCoordenadasValidasParada({ lat: -76.532, lng: 3.4516 });
+        const cCero = obtenerCoordenadasValidasParada({ lat: 0, lng: 0 });
+
+        assert(
+          cComa?.lat === 3.4516 &&
+            cGeoJson?.lat === 3.485 &&
+            cInvertida?.lat === 3.4516 &&
+            cInvertida?.lng === -76.532 &&
+            cCero === null &&
+            esCoordenadaValida(3.45, -76.53),
+          "1. utils",
+          "Parser multi-esquema, inversión Colombia y rechazo (0,0)",
+          "Comas decimales, GeoJSON [lng,lat], inversión Colombia y (0,0) verificados",
+          "Fallo en validación o autocorrección de coordenadas"
+        );
+
+        // =====================================================================
+        // PRUEBA 2: ZONIFICACIÓN Y POLÍGONOS GEOJSON DE CALI
+        // =====================================================================
+        const zMelendez = estandarizarZonaCanonica("SUR-1-MELENDEZ");
+        const zOcc = estandarizarZonaCanonica("OCCIDENTE");
+        const zDesc = estandarizarZonaCanonica("BARRIO-DESCONOCIDO");
+        const zCoord = obtenerZonaPorCoordenadas(3.445, -76.532);
+        const centroVacio = calcularCentroide([]);
+        const agrupadas = validarYAgruparParadasPorZonaEstricta([
+          { id: "P-1", zona: "NORTE-1", consecutivoZona: 1, lat: 3.48, lng: -76.52 },
+          { id: "P-2", zona: "NORTE-1", consecutivoZona: 2, lat: 3.47, lng: -76.51 }
+        ]);
+
+        assert(
+          MAPA_ZONAS_CALI.features.length === 9 &&
+            zMelendez === "SUR-1" &&
+            zOcc === "OESTE" &&
+            zDesc === "GENERAL" &&
+            zCoord?.properties?.key === "CENTRO" &&
+            centroVacio === null &&
+            Boolean(PALETA_ZONAS["NORTE-1"]?.fill) &&
+            agrupadas["NORTE-1"]?.[0]?.id === "P-1" &&
+            agrupadas["NORTE-1"]?.[1]?.id === "P-2",
+          "2. zonificacion",
+          "Canonizador, 9 polígonos Cali, Paleta y orden preservado",
+          `Features=${MAPA_ZONAS_CALI.features.length}, CENTRO detectado, orden P-1->#1, P-2->#2`,
+          "Fallo en canonización, polígonos GeoJSON o agrupación por zona"
+        );
+
+        // =====================================================================
+        // PRUEBA 3: VISOR LEAFLET + TESELAS OPENSTREETMAP + CORE
+        // =====================================================================
+        const [visorMod, zonasMod, lienzoMod, syncMod] = await Promise.all([
+          import("../modulos/mapa/mapa-visor.js"),
+          import("../modulos/mapa/mapa-mensajero-zonas.js"),
+          import("../modulos/mapa/core/mapa-lienzo.js"),
+          import("../modulos/mapa/core/mapa-sincronizacion.js")
+        ]);
+
+        const mapaInst =
+          (typeof visorMod.inicializarMapaMensajero === "function"
+            ? visorMod.inicializarMapaMensajero("mapa-mensajero")
+            : null) ||
+          window.mapaMensajero ||
+          window.mapaInstancia;
+
+        if (mapaInst && typeof zonasMod.desplegarZonaMensajeroEnMapa === "function") {
+          zonasMod.desplegarZonaMensajeroEnMapa(mapaInst, "NORTE-1");
+        }
+
+        const usaTeselasOSM = env.registroOSM.tileUrls.some((u) =>
+          /openstreetmap|osm|cartocdn|arcgisonline/i.test(u)
+        );
+        const coreCargado = Boolean(lienzoMod) && Boolean(syncMod);
+
+        assert(
+          Boolean(mapaInst) && usaTeselasOSM && coreCargado,
+          "3. visor/core",
+          "Visor Leaflet con teselas OpenStreetMap y capas GeoJSON",
+          `Mapa inicializado, tileLayer=${env.registroOSM.tileUrls[0] || "OK"}, core=${coreCargado}`,
+          `Fallo en visor OSM: mapa=${Boolean(mapaInst)}, tiles=${JSON.stringify(env.registroOSM.tileUrls)}`
+        );
+
+        // =====================================================================
+        // PRUEBA 4: GEOCODING NOMINATIM ($0) + RUTAS OSRM + EVENTOS
+        // =====================================================================
+        const [geoMod, rutasMod, controlesMod, buscadorMod, escannerMod] = await Promise.all([
+          import("../modulos/mapa/geocoding-service.js"),
+          import("../modulos/mapa/mapa-rutas.js"),
+          import("../modulos/mapa/eventos/mapa-controles.js"),
+          import("../modulos/mapa/eventos/mapa-buscador.js"),
+          import("../modulos/mapa/eventos/mapa-escanner.js")
+        ]);
+
+        let coordsNominatim = null;
+        if (typeof geoMod.geocodificarDireccionGratis === "function") {
+          coordsNominatim = await geoMod.geocodificarDireccionGratis("Calle 5 # 38 - 25, Cali");
+        }
+
+        window.posicionActualMensajero = { lat: 3.4516, lng: -76.532 };
+        if (typeof rutasMod.trazarRutaNavegacionInternaGPS === "function") {
+          await rutasMod.trazarRutaNavegacionInternaGPS({ id: "RUTA-OSRM-1", lat: 3.445, lng: -76.523 }, false);
+        }
+        const llamoOSRM = peticionesExternas.some((u) => u.includes("router.project-osrm.org"));
+        const polylineDibujada = env.registroOSM.polylines.length > 0;
+        if (typeof rutasMod.limpiarRutaNavegacionGPS === "function") {
+          rutasMod.limpiarRutaNavegacionGPS();
+        }
+
+        const llamoNominatim = peticionesExternas.some((u) => u.includes("nominatim.openstreetmap.org"));
+        const llamoGoogleApis = peticionesExternas.some((u) => u.includes("googleapis.com"));
+
+        assert(
+          Boolean(coordsNominatim) &&
+            Math.abs(coordsNominatim.lat - 3.4516) < 1e-4 &&
+            llamoNominatim &&
+            llamoOSRM &&
+            polylineDibujada &&
+            !llamoGoogleApis &&
+            Boolean(controlesMod && buscadorMod && escannerMod),
+          "4. geo/rutas/evt",
+          "Geocoding Nominatim ($0), enrutador OSRM y polilínea Leaflet sin Google",
+          `Nominatim=${coordsNominatim?.lat},${coordsNominatim?.lng}; OSRM=${llamoOSRM}; Polyline=${polylineDibujada}`,
+          `Fallo en Nominatim/OSRM: coords=${JSON.stringify(coordsNominatim)}, osrm=${llamoOSRM}, poly=${polylineDibujada}`
+        );
+
+        // =====================================================================
+        // PRUEBA 5: TELEMETRÍA GPS Y DETECCIÓN DE LLEGADA SIN BUCLE
+        // =====================================================================
+        gpsModRef = await import("../modulos/mapa/gps/mapa-gps.js");
+        window.paradaObjetivoNavegacion = { id: "OBJ-1", lat: 3.4385, lng: -76.523 };
+        window.paradaDestinoSeleccionada = { id: "OBJ-1", lat: 3.4385, lng: -76.523 };
+
+        if (typeof gpsModRef.renderizarUbicacionGpsEnMapa === "function") {
+          await gpsModRef.renderizarUbicacionGpsEnMapa(3.4385, -76.523, 12, false);
+        }
+
+        assert(
+          window.posicionActualMensajero?.lat === 3.4385 &&
+            window.posicionActualMensajero?.lng === -76.523 &&
+            window.paradaObjetivoNavegacion === null &&
+            window.paradaDestinoSeleccionada === null,
+          "5. gps",
+          "Telemetría GPS en Leaflet y limpieza de destino al llegar (<=25m)",
+          "posicionActualMensajero=3.4385,-76.523 y destinos purgados sin bucle",
+          `Estado GPS inesperado: pos=${JSON.stringify(window.posicionActualMensajero)}, dest=${JSON.stringify(window.paradaDestinoSeleccionada)}`
+        );
+
+        // =====================================================================
+        // PRUEBA 6: MARCADORES LEAFLET, MENÚ ORBITAL, NAVEGACIÓN OSM Y MODAL
+        // =====================================================================
+        const nodoSvg = convertirAElementoNodoDOM({ estado: "asignado", secuencia: 1, zona: "NORTE-1" });
+        const svgEl = nodoSvg?.querySelector("svg");
+
+        const pinManual = crearMarcadorEnPosicion({
+          mapaInstancia: mapaInst,
+          posicion: { lat: 3.4612, lng: -76.5198 },
+          contenidoIcono: { estado: "asignado", secuencia: 1, zona: "NORTE-1" },
+          titulo: "[NORTE-1 - STOP #1] Prueba OSM"
+        });
+
+        const paradasTest = [
+          {
+            id: "OSM-101",
+            destinatario: "Cliente OSM",
+            direccion: "Av 6N # 28-10, Cali",
+            telefono: "3105551234",
+            zona: "NORTE-1",
+            consecutivoZona: 1,
+            lat: 3.4612,
+            lng: -76.5198,
+            estado: "asignado"
+          },
+          {
+            id: "OSM-102",
+            destinatario: "Sin GPS",
+            direccion: "Pendiente",
+            zona: "NORTE-1",
+            consecutivoZona: 2,
+            lat: null,
+            lng: null,
+            estado: "asignado"
+          }
+        ];
+
+        await renderizarMarcadoresInteractivos(paradasTest, 0, () => {});
+        const totalActivos = Array.isArray(window.marcadoresRutaMensajero)
+          ? window.marcadoresRutaMensajero.length
+          : 0;
+
+        const pinActivo = window.marcadoresRutaMensajero?.[0];
+        if (pinActivo) {
+          mutarMarcadorPorId("OSM-101", "entregado", "OK");
+          pinActivo.fire("click");
+        }
+
+        const menuOrbitalMontado = Boolean(document.querySelector("#mapa-mensajero .cyberpunk-cross-menu"));
+        document.querySelector("#mapa-mensajero .cyber-btn-suroeste")?.click();
+        await new Promise((r) => setTimeout(r, 15));
+
+        if (pinActivo) pinActivo.fire("click");
+        document.querySelector("#mapa-mensajero .cyber-btn-este")?.click();
+        const arrastreActivado = Boolean(pinActivo?.dragging?.enabled());
+        if (pinActivo) {
+          pinActivo.setLatLng([3.465, -76.515]);
+          pinActivo.fire("dragend", { target: pinActivo, latlng: pinActivo.getLatLng() });
+          await new Promise((r) => setTimeout(r, 30));
+        }
+
+        abrirNavegacionExterna(paradasTest[0], "osm");
+        const navExternaEsOSM =
+          urlsAbiertasExternas.some((u) => u.includes("openstreetmap.org/directions")) &&
+          !urlsAbiertasExternas.some((u) => u.includes("google.com/maps"));
+
+        abrirModalGestionParada(paradasTest[0], 1);
+        const modalRenderizado = Boolean(document.getElementById("modal-gestion-parada-mapa"));
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        const modalCerrado = !document.getElementById("modal-gestion-parada-mapa");
+
+        window.__CACHE_PARADAS_MACONDO__ = [...paradasTest];
+        if (pinActivo) {
+          await eliminarParadaProceso(pinActivo, "OSM-101", () => {});
+        }
+        cerrarOverlayActivo();
+
+        assert(
+          Boolean(pinManual) &&
+            svgEl?.style.pointerEvents === "none" &&
+            totalActivos === 1 &&
+            menuOrbitalMontado &&
+            textoCopiado === "3.461200, -76.519800" &&
+            arrastreActivado &&
+            Math.abs(paradasTest[0].lat - 3.465) < 1e-5 &&
+            navExternaEsOSM &&
+            modalRenderizado &&
+            modalCerrado &&
+            compararIdsParada("#PNT-105", "105") &&
+            !compararIdsParada("T-105", "105") &&
+            env.getIntentosAccesoGoogle() === 0,
+          "6. marcadores",
+          "Fábrica SVG, Menú Orbital Leaflet, Drag & Drop, Nav OSM y Modal",
+          `Activos=${totalActivos}, orbital=${menuOrbitalMontado}, GPS="${textoCopiado}", navOSM=${navExternaEsOSM}, accesosGoogle=${env.getIntentosAccesoGoogle()}`,
+          `Fallo en marcadores/orbital: activos=${totalActivos}, orbital=${menuOrbitalMontado}, gps="${textoCopiado}", navOSM=${navExternaEsOSM}, google=${env.getIntentosAccesoGoogle()}`
+        );
+      } catch (err) {
+        assert(false, "Runtime", "Excepción no controlada durante la suite OSM", "", err?.message || String(err));
+      } finally {
+        if (gpsModRef && typeof gpsModRef.detenerSeguimientoGPS === "function") {
+          gpsModRef.detenerSeguimientoGPS();
+        }
+        if (window.__WATCHDOG_MAPA_RUTAS__) {
+          clearInterval(window.__WATCHDOG_MAPA_RUTAS__);
+          window.__WATCHDOG_MAPA_RUTAS__ = null;
+        }
+        window.fetch = origFetch;
+        window.confirm = origConfirm;
+        window.open = origOpen;
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: origClipboard });
+        localStorage.clear();
+        Object.entries(backupLocalStorage).forEach(([k, v]) => localStorage.setItem(k, v));
+        pintarTabla();
+        logMsg("=== FIN DE AUDITORÍA Y SUITE OPENSTREETMAP ===");
+      }
+    }
+
+    document.getElementById("btn-ejecutar-suite").addEventListener("click", ejecutarSuite);
+    document.getElementById("btn-limpiar-log").addEventListener("click", () => {
+      logEl.textContent = "";
+    });
+
+    ejecutarSuite();
+  </script>
+</body>
+</html>

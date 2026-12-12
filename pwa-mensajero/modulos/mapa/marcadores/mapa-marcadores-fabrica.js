@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - FÁBRICA DE NODOS DOM VECTORIALES
  * Ubicación: pwa-mensajero/modulos/mapa/marcadores/mapa-marcadores-fabrica.js
- * Función: Fábrica de Nodos DOM Vectoriales con anclaje estático anti-flicker
+ * Función: Fábrica de Nodos DOM Vectoriales para Leaflet con anclaje estático anti-flicker
  */
 
 import { obtenerStringSVGParadaCyberpunk, extraerNumeroSecuenciaParada } from "../mapa-iconos.js";
@@ -93,47 +93,48 @@ export function construirDataURISVG(svgString, paradaDatos = null, tituloContext
     return `data:image/svg+xml;charset=UTF-8,${encoded}`;
 }
 
+function normalizarCoordenadasLeaflet(posicion) {
+    if (!posicion) return null;
+    if (Array.isArray(posicion) && posicion.length >= 2) {
+        return [Number(posicion[0]), Number(posicion[1])];
+    }
+    const rawLat = typeof posicion.lat === "function" ? posicion.lat() : posicion.lat;
+    const rawLng = typeof posicion.lng === "function" ? posicion.lng() : posicion.lng;
+    const lat = Number(rawLat);
+    const lng = Number(rawLng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    return [lat, lng];
+}
+
 export function crearMarcadorEnPosicion({ mapaInstancia, posicion, contenidoIcono, titulo, paradaDatos = null }) {
-    let marcador = null;
-    const tieneMapId =
-        mapaInstancia &&
-        (typeof mapaInstancia.get === "function" ? mapaInstancia.get("mapId") : mapaInstancia.mapId);
-    const tieneAdvancedMarker =
-        typeof google !== "undefined" && Boolean(google.maps?.marker?.AdvancedMarkerElement) && Boolean(tieneMapId);
+    if (!mapaInstancia || typeof L === "undefined") return null;
+
+    const latLngArr = normalizarCoordenadasLeaflet(posicion);
+    if (!latLngArr) return null;
 
     const datosParadaCombinados =
-        paradaDatos || (typeof contenidoIcono === "object" && contenidoIcono !== null && !contenidoIcono.nodeType
+        paradaDatos ||
+        (typeof contenidoIcono === "object" && contenidoIcono !== null && !contenidoIcono.nodeType
             ? contenidoIcono
             : null);
     const numSeq = extraerNumeroSecuenciaParada(datosParadaCombinados, titulo);
+    const elementoNodo = convertirAElementoNodoDOM(contenidoIcono, datosParadaCombinados, titulo);
 
-    if (tieneAdvancedMarker) {
-        const elementoNodo = convertirAElementoNodoDOM(contenidoIcono, datosParadaCombinados, titulo);
-        marcador = new google.maps.marker.AdvancedMarkerElement({
-            map: mapaInstancia,
-            position: posicion,
-            content: elementoNodo,
-            title: titulo || `[STOP #${numSeq}]`,
-            zIndex: 999999
-        });
-        marcador.esAvanzado = true;
-        console.log(`📌 [MAPA_MARCADORES]: AdvancedMarkerElement instanciado [#${numSeq}] -> "${titulo || `STOP #${numSeq}`}"`);
-    } else {
-        marcador = new google.maps.Marker({
-            position: posicion,
-            map: mapaInstancia,
-            icon: {
-                url: construirDataURISVG(contenidoIcono, datosParadaCombinados, titulo),
-                scaledSize: new google.maps.Size(54, 72),
-                anchor: new google.maps.Point(27, 68)
-            },
-            title: titulo || `[STOP #${numSeq}]`,
-            optimized: false,
-            zIndex: 999999
-        });
-        marcador.esAvanzado = false;
-        console.warn(`⚠️ [MAPA_MARCADORES_FALLBACK]: google.maps.Marker legacy instanciado [#${numSeq}] -> "${titulo || `STOP #${numSeq}`}"`);
-    }
+    const iconoDiv = L.divIcon({
+        className: "macondo-div-icon",
+        html: elementoNodo.outerHTML,
+        iconSize: [54, 72],
+        iconAnchor: [27, 68]
+    });
+
+    const marcador = L.marker(latLngArr, {
+        icon: iconoDiv,
+        title: titulo || `[STOP #${numSeq}]`,
+        zIndexOffset: 999999
+    }).addTo(mapaInstancia);
+
+    marcador.esAvanzado = false;
+    console.log(`📌 [MAPA_MARCADORES]: Marcador Leaflet instanciado [#${numSeq}] -> "${titulo || `STOP #${numSeq}`}"`);
 
     return marcador;
 }

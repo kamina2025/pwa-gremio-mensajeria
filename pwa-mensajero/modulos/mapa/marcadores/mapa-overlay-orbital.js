@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - MENÚ ORBITAL Y OVERLAY RADIAL CYBERPUNK
  * Ubicación: pwa-mensajero/modulos/mapa/marcadores/mapa-overlay-orbital.js
- * Arquitectura: Google Maps OverlayView / Orbital UI
+ * Arquitectura: Leaflet Custom Pane Overlay / Orbital UI ($0.00 COP)
  */
 
 export function obtenerClaseMenuRadialOverlay() {
@@ -9,36 +9,33 @@ export function obtenerClaseMenuRadialOverlay() {
         return window.MenuRadialOverlayClass;
     }
 
-    if (typeof google === "undefined" || !google.maps || !google.maps.OverlayView) {
-        console.error("❌ [MAPA_OVERLAY]: google.maps.OverlayView no está disponible aún.");
-        return null;
-    }
-
-    function normalizarLatLng(posicion) {
-        if (posicion instanceof google.maps.LatLng) {
-            return posicion;
+    function normalizarLatLngLeaflet(posicion) {
+        if (Array.isArray(posicion) && posicion.length >= 2) {
+            return { lat: Number(posicion[0]), lng: Number(posicion[1]) };
         }
         const rawLat = typeof posicion?.lat === "function" ? posicion.lat() : posicion?.lat;
         const rawLng = typeof posicion?.lng === "function" ? posicion.lng() : posicion?.lng;
         const lat = Number(rawLat);
         const lng = Number(rawLng);
         if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            return new google.maps.LatLng(lat, lng);
+            return { lat, lng };
         }
-        return new google.maps.LatLng(3.4516, -76.532);
+        return { lat: 3.4516, lng: -76.532 };
     }
 
-    class MenuRadialOverlay extends google.maps.OverlayView {
+    class MenuRadialOverlay {
         constructor(posicion, handlers = {}) {
-            super();
-            this.posicion = normalizarLatLng(posicion);
+            this.posicion = normalizarLatLngLeaflet(posicion);
             this.handlers = handlers || {};
             this.container = null;
+            this.mapa = null;
+            this._onMapMove = this.draw.bind(this);
+            this._handleKeyDown = null;
             this.injectStyles();
         }
 
         injectStyles() {
-            if (document.getElementById("cyberpunk-orbital-styles")) return;
+            if (typeof document === "undefined" || document.getElementById("cyberpunk-orbital-styles")) return;
             const style = document.createElement("style");
             style.id = "cyberpunk-orbital-styles";
             style.textContent = `
@@ -138,6 +135,23 @@ export function obtenerClaseMenuRadialOverlay() {
             document.head.appendChild(style);
         }
 
+        addTo(mapa) {
+            this.setMap(mapa);
+            return this;
+        }
+
+        setMap(mapa) {
+            if (this.mapa) {
+                this.onRemove();
+            }
+            if (!mapa) {
+                return;
+            }
+            this.mapa = mapa;
+            this.onAdd();
+            this.draw();
+        }
+
         onAdd() {
             this.container = document.createElement("div");
             this.container.className = "cyberpunk-cross-menu";
@@ -159,9 +173,13 @@ export function obtenerClaseMenuRadialOverlay() {
             };
             document.addEventListener("keydown", this._handleKeyDown);
 
-            const panes = this.getPanes();
-            if (panes && panes.floatPane) {
-                panes.floatPane.appendChild(this.container);
+            if (this.mapa && typeof this.mapa.getPanes === "function") {
+                const panes = this.mapa.getPanes();
+                const paneDestino = panes?.popupPane || panes?.overlayPane || this.mapa.getContainer();
+                if (paneDestino) {
+                    paneDestino.appendChild(this.container);
+                }
+                this.mapa.on("move zoom viewreset", this._onMapMove);
             }
         }
 
@@ -170,10 +188,14 @@ export function obtenerClaseMenuRadialOverlay() {
                 document.removeEventListener("keydown", this._handleKeyDown);
                 this._handleKeyDown = null;
             }
+            if (this.mapa && typeof this.mapa.off === "function") {
+                this.mapa.off("move zoom viewreset", this._onMapMove);
+            }
             if (this.container && this.container.parentNode) {
                 this.container.parentNode.removeChild(this.container);
             }
             this.container = null;
+            this.mapa = null;
             if (window.overlayMenuActivo === this) {
                 window.overlayMenuActivo = null;
             }
@@ -182,16 +204,19 @@ export function obtenerClaseMenuRadialOverlay() {
         attachEvents() {
             if (!this.container) return;
 
-            this.container.addEventListener("pointerdown", (e) => {
-                e.stopPropagation();
+            ["pointerdown", "touchstart", "click", "dblclick"].forEach((evtName) => {
+                this.container.addEventListener(
+                    evtName,
+                    (e) => {
+                        e.stopPropagation();
+                    },
+                    { passive: true }
+                );
             });
 
             const bindAction = (selector, actionName, handler) => {
                 const btn = this.container.querySelector(selector);
                 if (btn) {
-                    btn.addEventListener("pointerdown", (e) => {
-                        e.stopPropagation();
-                    });
                     btn.addEventListener("click", (e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -213,10 +238,9 @@ export function obtenerClaseMenuRadialOverlay() {
         }
 
         draw() {
-            const projection = this.getProjection();
-            if (!projection) return;
-            const point = projection.fromLatLngToDivPixel(this.posicion);
-            if (point && this.container) {
+            if (!this.mapa || !this.container || typeof this.mapa.latLngToLayerPoint !== "function") return;
+            const point = this.mapa.latLngToLayerPoint([this.posicion.lat, this.posicion.lng]);
+            if (point) {
                 this.container.style.left = `${point.x}px`;
                 this.container.style.top = `${point.y}px`;
             }
@@ -224,9 +248,6 @@ export function obtenerClaseMenuRadialOverlay() {
 
         cerrar() {
             this.setMap(null);
-            if (window.overlayMenuActivo === this) {
-                window.overlayMenuActivo = null;
-            }
         }
     }
 

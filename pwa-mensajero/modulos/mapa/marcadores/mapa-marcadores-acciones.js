@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - ACCIONES DE MARCADORES (DRAG & DROP, ELIMINACIÓN Y SYNC)
  * Ubicación: pwa-mensajero/modulos/mapa/marcadores/mapa-marcadores-acciones.js
- * Función: Drag & Drop, Eliminación y Sincronización Local-First
+ * Arquitectura: 100% OpenStreetMap (Leaflet + Nominatim Reverse) / Local-First
  */
 
 import { IndexedStore } from "../../db/indexed-store.js";
@@ -18,7 +18,7 @@ function esEntornoEstatico() {
 
 function obtenerEndpointAPI() {
     if (typeof window !== "undefined" && window.API_ENDPOINT) return window.API_ENDPOINT;
-    const origin = window.location.origin;
+    const origin = window.location.origin && window.location.origin !== "null" ? window.location.origin : "";
     return window.location.pathname.includes("/pwa-gremio-mensajeria/")
         ? `${origin}/pwa-gremio-mensajeria/api.php`
         : `${origin}/api.php`;
@@ -32,10 +32,14 @@ function notificarAccionUI(mensaje, tipo = "info") {
     }
 }
 
+function limpiarPrefijoId(rawId) {
+    return String(rawId || "").replace(/^(?:#?PNT-|#)/i, "").trim();
+}
+
 export function compararIdsParada(idA, idB) {
     if (!idA || !idB) return false;
-    const normA = String(idA).replace(/^[#PNT-]+/i, "").trim();
-    const normB = String(idB).replace(/^[#PNT-]+/i, "").trim();
+    const normA = limpiarPrefijoId(idA);
+    const normB = limpiarPrefijoId(idB);
     return normA === normB || String(idA).trim() === String(idB).trim();
 }
 
@@ -66,15 +70,24 @@ function sincronizarParadaActualizadaEnRAM(pedido) {
     actualizar(window.paradasMemoriaLocal);
     actualizar(window.paradasRutaActiva);
     actualizar(window.pedidosGlobales);
+
+    if (Array.isArray(window.gruposParadasRutaActiva)) {
+        window.gruposParadasRutaActiva.forEach((grupo) => actualizar(grupo));
+    }
+}
+
+function obtenerBufferParadasActivo() {
+    const candidatos = [
+        window.__CACHE_PARADAS_MACONDO__,
+        window.paradasMemoriaLocal,
+        window.paradasRutaActiva,
+        window.pedidosGlobales
+    ];
+    return candidatos.find((arr) => Array.isArray(arr) && arr.length > 0) || [];
 }
 
 export function limpiarParadaDeBuffersRAM(idTarget) {
-    const fuenteBase =
-        window.__CACHE_PARADAS_MACONDO__ ||
-        window.paradasMemoriaLocal ||
-        window.paradasRutaActiva ||
-        window.pedidosGlobales ||
-        [];
+    const fuenteBase = obtenerBufferParadasActivo();
 
     const filtrarArray = (arr) =>
         Array.isArray(arr)
@@ -87,13 +100,25 @@ export function limpiarParadaDeBuffersRAM(idTarget) {
     window.paradasRutaActiva = filtrarArray(window.paradasRutaActiva);
     window.pedidosGlobales = filtrarArray(window.pedidosGlobales);
 
-    if (window.paradaObjetivoNavegacion) {
-        const idObj = window.paradaObjetivoNavegacion.id || window.paradaObjetivoNavegacion.ssc || "";
-        if (compararIdsParada(idObj, idTarget) || nuevoCache.length === 0) {
-            window.paradaObjetivoNavegacion = null;
-            if (typeof window.limpiarRutaNavegacionGPS === "function") {
-                window.limpiarRutaNavegacionGPS();
-            }
+    if (Array.isArray(window.gruposParadasRutaActiva)) {
+        window.gruposParadasRutaActiva = window.gruposParadasRutaActiva
+            .map((grupo) => filtrarArray(grupo))
+            .filter((grupo) => grupo.length > 0);
+    }
+
+    const limpiarDestinoSiCoincide = (ref) => {
+        if (!ref) return null;
+        const idObj = ref.id || ref.ssc || ref.scc || ref.idParada || "";
+        return compararIdsParada(idObj, idTarget) || nuevoCache.length === 0 ? null : ref;
+    };
+
+    const habiaObjetivo = Boolean(window.paradaObjetivoNavegacion || window.paradaDestinoSeleccionada);
+    window.paradaObjetivoNavegacion = limpiarDestinoSiCoincide(window.paradaObjetivoNavegacion);
+    window.paradaDestinoSeleccionada = limpiarDestinoSiCoincide(window.paradaDestinoSeleccionada);
+
+    if (habiaObjetivo && !window.paradaObjetivoNavegacion && !window.paradaDestinoSeleccionada) {
+        if (typeof window.limpiarRutaNavegacionGPS === "function") {
+            window.limpiarRutaNavegacionGPS();
         }
     }
 
@@ -107,50 +132,62 @@ export function limpiarParadaDeBuffersRAM(idTarget) {
     return nuevoCache;
 }
 
-function resolverDireccionInversaAsync(geocoder, lat, lng) {
-    const instanciaGeocoder =
-        geocoder ||
-        (typeof google !== "undefined" && google.maps?.Geocoder ? new google.maps.Geocoder() : null);
+/**
+ * Geocodificación inversa gratuita usando OpenStreetMap Nominatim ($0.00 COP)
+ */
+async function resolverDireccionInversaOSM(lat, lng, fnServicioInverso = null) {
+    if (typeof fnServicioInverso === "function") {
+        try {
+            const dirServicio = await fnServicioInverso(lat, lng);
+            if (dirServicio) return dirServicio;
+        } catch {
+            // Continúa con consulta directa a Nominatim
+        }
+    }
 
-    if (!instanciaGeocoder) return Promise.resolve(null);
-
-    return new Promise((resolve) => {
-        instanciaGeocoder.geocode({ location: { lat, lng } }, (results, status) => {
-            if (status === "OK" && results && results[0]) {
-                resolve(results[0].formatted_address);
-            } else {
-                resolve(null);
-            }
+    try {
+        const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
+        const res = await fetch(url, {
+            headers: { "Accept-Language": "es-CO,es;q=0.9" }
         });
-    });
-}
-
-function establecerArrastreMarcador(marker, habilitado) {
-    if (!marker) return;
-    if (marker.esAvanzado) {
-        marker.gmpDraggable = Boolean(habilitado);
-    } else if (typeof marker.setDraggable === "function") {
-        marker.setDraggable(Boolean(habilitado));
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data?.display_name || null;
+    } catch {
+        return null;
     }
 }
 
-export function activarArrastreMarcador(marker, pedido, geocoder, callbackActualizacion) {
+function establecerArrastreMarcadorLeaflet(marker, habilitado) {
+    if (!marker) return;
+    if (marker.dragging) {
+        if (habilitado && typeof marker.dragging.enable === "function") {
+            marker.dragging.enable();
+        } else if (!habilitado && typeof marker.dragging.disable === "function") {
+            marker.dragging.disable();
+        }
+    }
+    if (marker.options) {
+        marker.options.draggable = Boolean(habilitado);
+    }
+}
+
+export function activarArrastreMarcador(marker, pedido, fnGeocodificarInversa, callbackActualizacion) {
     if (!marker || !pedido) return;
 
-    establecerArrastreMarcador(marker, true);
+    if (typeof marker.off === "function") {
+        marker.off("dragend");
+    }
+
+    establecerArrastreMarcadorLeaflet(marker, true);
     notificarAccionUI("📍 Modo mover punto activo: arrastra el marcador en el mapa.", "info");
 
     let procesando = false;
-    let googleListener = null;
 
     const limpiarEscuchas = () => {
-        establecerArrastreMarcador(marker, false);
-        if (marker.esAvanzado && typeof marker.removeEventListener === "function") {
-            marker.removeEventListener("gmp-dragend", handlerDragEnd);
-        }
-        if (googleListener && typeof google !== "undefined" && google.maps?.event) {
-            google.maps.event.removeListener(googleListener);
-            googleListener = null;
+        establecerArrastreMarcadorLeaflet(marker, false);
+        if (typeof marker.off === "function") {
+            marker.off("dragend", handlerDragEnd);
         }
     };
 
@@ -159,19 +196,24 @@ export function activarArrastreMarcador(marker, pedido, geocoder, callbackActual
         procesando = true;
 
         try {
-            const latLngTarget = event?.detail?.latLng || event?.latLng || marker.position;
+            const targetMarker = event?.target || marker;
+            const latLngTarget =
+                typeof targetMarker.getLatLng === "function"
+                    ? targetMarker.getLatLng()
+                    : event?.latlng;
+
             if (!latLngTarget) return;
 
-            const nuevaLat = typeof latLngTarget.lat === "function" ? latLngTarget.lat() : Number(latLngTarget.lat);
-            const nuevaLng = typeof latLngTarget.lng === "function" ? latLngTarget.lng() : Number(latLngTarget.lng);
+            const nuevaLat = Number(latLngTarget.lat);
+            const nuevaLng = Number(latLngTarget.lng);
 
-            if (!Number.isFinite(nuevaLat) || !Number.isFinite(nuevaLng)) return;
+            if (!Number.isFinite(nuevaLat) || !Number.isFinite(nuevaLng) || nuevaLat === 0 || nuevaLng === 0) return;
 
             pedido.lat = pedido.latitud = nuevaLat;
             pedido.lng = pedido.longitud = nuevaLng;
             pedido.updated_at = new Date().toISOString();
 
-            const nuevaDireccion = await resolverDireccionInversaAsync(geocoder, nuevaLat, nuevaLng);
+            const nuevaDireccion = await resolverDireccionInversaOSM(nuevaLat, nuevaLng, fnGeocodificarInversa);
             if (nuevaDireccion) {
                 pedido.direccion = pedido.dir = nuevaDireccion;
             }
@@ -186,11 +228,7 @@ export function activarArrastreMarcador(marker, pedido, geocoder, callbackActual
                     await actualizarParadaEnPlanillaLocal(pedido);
                 }
 
-                let listadoActual =
-                    window.__CACHE_PARADAS_MACONDO__ ||
-                    window.paradasMemoriaLocal ||
-                    window.paradasRutaActiva ||
-                    [];
+                let listadoActual = obtenerBufferParadasActivo();
 
                 if (typeof window.procesarNumeracionConsecutivaPorZona === "function") {
                     listadoActual = await window.procesarNumeracionConsecutivaPorZona(listadoActual);
@@ -201,7 +239,7 @@ export function activarArrastreMarcador(marker, pedido, geocoder, callbackActual
                 console.warn("⚠️ [DRAG_END_PERSIST]: Error actualizando IndexedDB:", err);
             }
 
-            const idLimpio = String(pedido.id || pedido.ssc || "").replace(/^[#PNT-]+/i, "").trim();
+            const idLimpio = limpiarPrefijoId(pedido.id || pedido.ssc || "");
             const payload = {
                 action: "actualizar_parada",
                 id: pedido.id || idLimpio,
@@ -239,22 +277,19 @@ export function activarArrastreMarcador(marker, pedido, geocoder, callbackActual
         }
     };
 
-    if (marker.esAvanzado && typeof marker.addEventListener === "function") {
-        marker.addEventListener("gmp-dragend", handlerDragEnd);
-    } else if (typeof google !== "undefined" && google.maps?.event) {
-        googleListener = google.maps.event.addListener(marker, "dragend", handlerDragEnd);
+    if (typeof marker.on === "function") {
+        marker.on("dragend", handlerDragEnd);
     }
 }
 
 export async function eliminarParadaProceso(marker, idParada, callbackActualizacion) {
-    if (!confirm(`¿Eliminar la parada ${idParada} del mapa y registro local?`)) return;
+    if (typeof window !== "undefined" && typeof window.confirm === "function") {
+        if (!window.confirm(`¿Eliminar la parada ${idParada} del mapa y registro local?`)) return;
+    }
 
     if (marker) {
-        if (typeof google !== "undefined" && google.maps?.event) {
-            google.maps.event.clearInstanceListeners(marker);
-        }
-        if (marker.esAvanzado) marker.map = null;
-        else if (typeof marker.setMap === "function") marker.setMap(null);
+        if (typeof marker.off === "function") marker.off();
+        if (typeof marker.remove === "function") marker.remove();
     }
 
     if (Array.isArray(window.marcadoresRutaMensajero)) {
@@ -278,7 +313,7 @@ export async function eliminarParadaProceso(marker, idParada, callbackActualizac
         console.warn("⚠️ [DELETE_PERSIST]: Error eliminando registro en IndexedDB:", e);
     }
 
-    const idLimpio = String(idParada).replace(/^[#PNT-]+/i, "").trim();
+    const idLimpio = limpiarPrefijoId(idParada);
     const payload = { action: "eliminar_parada", id: idLimpio || idParada };
 
     if (esEntornoEstatico()) {

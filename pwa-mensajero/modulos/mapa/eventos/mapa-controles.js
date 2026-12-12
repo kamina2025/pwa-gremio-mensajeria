@@ -261,21 +261,24 @@ export const mapaControles = {
 
         const tieneMapId = mapa && (typeof mapa.get === "function" ? mapa.get("mapId") : mapa.mapId);
 
-        if (tieneMapId && contenedorMapa) {
-            // Solo filtrar la capa interna de tiles; nunca el contenedor raíz para no invertir pines/controles
-            const capaTiles = contenedorMapa.querySelector(".gm-style > div:first-child > div:first-child");
-            if (capaTiles) {
-                capaTiles.style.filter = nuevoTema === "DIA"
-                    ? "none"
-                    : "invert(100%) hue-rotate(180deg) contrast(1.15) brightness(0.92)";
-            }
+       if (tieneMapId && contenedorMapa) {
+            const aplicarFiltroTiles = (intentos = 0) => {
+                const capaTiles = contenedorMapa.querySelector(".gm-style > div:first-child > div:first-child");
+                if (capaTiles) {
+                    capaTiles.style.filter = nuevoTema === "DIA"
+                        ? "none"
+                        : "invert(100%) hue-rotate(180deg) contrast(1.15) brightness(0.92)";
+                } else if (intentos < 10) {
+                    setTimeout(() => aplicarFiltroTiles(intentos + 1), 200);
+                }
+            };
+            aplicarFiltroTiles();
             contenedorMapa.style.backgroundColor = nuevoTema === "DIA" ? "#ffffff" : "#0c080f";
         } else if (mapa && typeof mapa.setOptions === "function") {
             mapa.setOptions({
                 styles: nuevoTema === "DIA" ? ESTILO_MAPA_DIA : ESTILO_MAPA_NOCHE
             });
         }
-
         try {
             localStorage.setItem(KEY_PERSISTENCIA_TEMA, nuevoTema.toLowerCase());
         } catch (err) {

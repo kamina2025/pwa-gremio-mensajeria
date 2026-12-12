@@ -1,11 +1,10 @@
-<!-- pwa-mensajero/vistas/monedero/historial.html -->
-<div class="vista-header" style="display: flex; justify-content: space-between; align-items: center;">
+<!-- Ruta: pwa-mensajero/vistas/monedero/historial.html -->
+<div class="vista-header" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
     <h2>// HISTORIAL CONTABLE</h2>
     <span class="badge-status online" id="badge-ledger-auditoria">AUDITORÍA_LOCAL</span>
 </div>
 
 <div class="modulo-monedero-container">
-    <!-- Cabecera Informativa -->
     <div class="card-info-ruta" style="margin-bottom: 12px;">
         <div class="card-header" style="display: flex; align-items: center; gap: 8px;">
             <i class="fa-solid fa-clock-rotate-left" style="color: var(--neon-blue, #00e5ff);"></i>
@@ -16,9 +15,8 @@
         </p>
     </div>
 
-    <!-- Resumen Acumulado del Historial -->
     <section class="panel-maquina" style="margin-bottom: 12px;">
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-bottom: 12px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 12px;">
             <div style="background: #0c080f; border: 1px solid var(--border-rigid, #291f33); padding: 8px; border-radius: 4px;">
                 <div style="font-size: 0.68rem; color: #888;">[TOTAL_PAGOS_NETOS]</div>
                 <div id="hist-kpi-pagos" style="font-size: 1.15rem; font-weight: bold; color: var(--crypto-secure, #00ff66); margin-top: 3px;">
@@ -39,21 +37,22 @@
             </div>
         </div>
 
-        <!-- Filtros y Búsqueda -->
         <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
             <input
                 type="search"
                 id="filtro-historial-texto"
                 class="input-terminal"
+                aria-label="Filtrar historial contable"
                 placeholder="Buscar por #CONTRATO, fecha o concepto..."
-                oninput="if(typeof window.filtrarHistorialMonedero === 'function') window.filtrarHistorialMonedero();"
-                style="flex: 2; min-width: 180px;"
+                oninput="window.filtrarHistorialMonedero?.()"
+                style="flex: 2; min-width: 180px; min-height: 44px;"
             />
             <select
                 id="filtro-historial-tipo"
                 class="input-terminal"
-                onchange="if(typeof window.filtrarHistorialMonedero === 'function') window.filtrarHistorialMonedero();"
-                style="flex: 1; min-width: 140px; background: #0c080f; color: #fff;">
+                aria-label="Filtrar por tipo de movimiento"
+                onchange="window.filtrarHistorialMonedero?.()"
+                style="flex: 1; min-width: 140px; min-height: 44px; background: #0c080f; color: #fff;">
                 <option value="TODOS">Todos los Movimientos</option>
                 <option value="PAGO">Pagos / Honorarios</option>
                 <option value="APORTE">Aportes Fondo Mutual</option>
@@ -61,17 +60,16 @@
             </select>
         </div>
 
-        <!-- Tabla Detallada de Auditoría -->
-        <div class="tabla-contenedor-scroll" style="max-height: 340px; overflow-y: auto; border: 1px solid var(--border-rigid, #291f33);">
-            <table class="tabla-contable" style="width: 100%; font-size: 0.75rem; border-collapse: collapse;">
+        <div class="tabla-contenedor-scroll" style="max-height: 340px; overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border-rigid, #291f33);">
+            <table class="tabla-contable" style="width: 100%; min-width: 500px; font-size: 0.75rem; border-collapse: collapse;">
                 <thead>
                     <tr style="border-bottom: 1px solid var(--border-rigid, #291f33); text-align: left; background: #120d18;">
-                        <th style="padding: 6px;">FECHA / HORA</th>
-                        <th style="padding: 6px;">TIPO</th>
-                        <th style="padding: 6px;">REFERENCIA</th>
-                        <th style="padding: 6px;">BRUTO</th>
-                        <th style="padding: 6px;">APORTE</th>
-                        <th style="padding: 6px;">NETO / XNO</th>
+                        <th style="padding: 8px 6px;">FECHA / HORA</th>
+                        <th style="padding: 8px 6px;">TIPO</th>
+                        <th style="padding: 8px 6px;">REFERENCIA</th>
+                        <th style="padding: 8px 6px;">BRUTO</th>
+                        <th style="padding: 8px 6px;">APORTE</th>
+                        <th style="padding: 8px 6px;">NETO / XNO</th>
                     </tr>
                 </thead>
                 <tbody id="historial-completo-body">
@@ -88,8 +86,8 @@
             <button
                 type="button"
                 class="btn-terminal"
-                onclick="if(typeof window.exportarHistorialContableJSON === 'function') window.exportarHistorialContableJSON();"
-                style="font-size: 0.75rem; border-color: var(--neon-purple, #b359ff); color: var(--neon-purple, #b359ff);">
+                onclick="window.exportarHistorialContableJSON?.()"
+                style="min-height: 44px; font-size: 0.75rem; border-color: var(--neon-purple, #b359ff); color: var(--neon-purple, #b359ff); touch-action: manipulation;">
                 ⬇ EXPORTAR_RESPALDO_CONTABLE (.JSON)
             </button>
         </div>

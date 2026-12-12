@@ -3,12 +3,8 @@
      Ubicación: pwa-mensajero/vistas/ruta/ruta-activa.html
      ========================================================================== -->
 
-<!-- Hoja de Estilo Modularizada Cyberpunk -->
-<link rel="stylesheet" href="style/ruta-activa.css" />
-
 <!-- REGLAS DE INMUNIZACIÓN ESTRUCTURAL CONTRA STRINGS CORRUPTOS Y DESBORDAMIENTO -->
 <style id="css-inmunizador-ruta-activa">
-    /* Forzar quiebre de cadenas continuas e impedir desbordamiento horizontal */
     .cyber-scroll-container,
     #contenedor-acordeones-zonas,
     #lista-paradas-zonificadas,
@@ -21,7 +17,6 @@
         word-break: break-word !important;
     }
 
-    /* Asignar min-width 0 a contenedores flexbox de texto para respetar el ancho restante */
     .parada-datos-bloque,
     .info-parada-item,
     .contenido-parada,
@@ -33,7 +28,6 @@
         word-break: break-word !important;
     }
 
-    /* Asegurar que la barra de botones mantenga su ancho estático y nunca colapse */
     .parada-acciones-bloque,
     .acciones-parada-row,
     .btn-grupo-acciones {
@@ -43,6 +37,10 @@
         align-items: center !important;
         white-space: nowrap !important;
     }
+
+    dialog.modal-macondo-android::backdrop {
+        background: rgba(0, 0, 0, 0.78);
+    }
 </style>
 
 <div class="vista-header">
@@ -51,40 +49,44 @@
 </div>
 
 <!-- CONTENEDOR PRINCIPAL DE LA RUTA -->
-<div class="modulo-ruta-container" style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 100%; overflow: hidden;">
+<div class="modulo-ruta-container" style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 100%; overflow: hidden; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));">
 
     <!-- BARRA DE ACCIONES RÁPIDAS (BOTONES DE APERTURA DE MODALES) -->
     <section class="panel-maquina" style="display: flex; gap: 8px; flex-wrap: wrap; flex-shrink: 0;">
         <button 
             type="button" 
             class="btn-terminal btn-crypto" 
-            onclick="window.mostrarModalImportarRutaUI()" 
-            style="flex: 1; min-width: 180px; color: var(--neon-purple, #b359ff); border-color: var(--neon-purple, #b359ff);">
-            [📥] IMPORTAR RUTA (WA / TELEGRAM)
+            onclick="window.mostrarModalImportarRutaUI?.()" 
+            style="flex: 1; min-width: 150px; min-height: 44px; color: var(--neon-purple, #b359ff); border-color: var(--neon-purple, #b359ff); touch-action: manipulation;">
+            [📥] IMPORTAR RUTA
         </button>
         <button 
             type="button" 
             class="btn-terminal btn-crypto" 
-            onclick="window.mostrarModalGestionParadaUI()" 
-            style="flex: 1; min-width: 180px; color: var(--neon-green, #00ff66); border-color: var(--neon-green, #00ff66);">
-            [➕ / ✏️] GESTIÓN MANUAL DE PARADA
+            onclick="window.mostrarModalGestionParadaUI?.()" 
+            style="flex: 1; min-width: 150px; min-height: 44px; color: var(--neon-green, #00ff66); border-color: var(--neon-green, #00ff66); touch-action: manipulation;">
+            [➕ / ✏️] GESTIÓN PARADA
         </button>
     </section>
 
     <!-- MODAL 1: CARGAR / PEGAR RUTA DESDE WHATSAPP O TELEGRAM -->
-    <dialog id="modal-importar-ruta" class="panel-maquina" style="border-color: var(--neon-purple, #b359ff); max-width: 500px; width: 90%; margin: auto; padding: 15px; background: rgba(10, 10, 15, 0.95); color: #fff;">
+    <dialog
+        id="modal-importar-ruta"
+        class="panel-maquina modal-macondo-android"
+        oncancel="window.cerrarModalImportarRutaUI?.()"
+        style="border-color: var(--neon-purple, #b359ff); max-width: 500px; width: 92vw; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; margin: auto; padding: 14px; background: rgba(10, 10, 15, 0.98); color: #fff; box-sizing: border-box;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--neon-purple, #b359ff); padding-bottom: 6px;">
-            <span style="color: var(--neon-purple, #b359ff); font-weight: bold; font-size: 0.9rem;">
-                [📥] CARGAR / PEGAR RUTA DESDE WHATSAPP O TELEGRAM
+            <span style="color: var(--neon-purple, #b359ff); font-weight: bold; font-size: 0.85rem;">
+                [📥] IMPORTAR RUTA (WA / TELEGRAM)
             </span>
-            <button type="button" onclick="window.cerrarModalImportarRutaUI()" style="background: transparent; border: none; color: #ff3366; font-weight: bold; cursor: pointer; font-size: 1.1rem;">[X]</button>
+            <button type="button" onclick="window.cerrarModalImportarRutaUI?.()" aria-label="Cerrar modal" style="min-width: 44px; min-height: 44px; background: transparent; border: none; color: #ff3366; font-weight: bold; cursor: pointer; font-size: 1.1rem; touch-action: manipulation;">[X]</button>
         </div>
         <div style="display: flex; flex-direction: column; gap: 8px;">
-            <label class="label-consola" style="font-size: 0.75rem; color: #aaa">
+            <label for="txt-payload-modal-ruta" class="label-consola" style="font-size: 0.75rem; color: #aaa">
                 Pegue aquí la URL recibida por WhatsApp/Telegram o el manifiesto codificado:
             </label>
             <textarea
-                id="txt-payload-manual"
+                id="txt-payload-modal-ruta"
                 rows="4"
                 class="input-terminal"
                 placeholder="Ej: https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/?payload=%5B%7B..."></textarea>
@@ -92,15 +94,15 @@
                 <button
                     type="button"
                     class="btn-terminal btn-crypto"
-                    onclick="window.ejecutarImportacionYRutaUI()"
-                    style="flex: 2; color: var(--neon-purple, #b359ff); border-color: var(--neon-purple, #b359ff);">
-                    [⚡] IMPORTAR Y ACTIVAR RUTA
+                    onclick="window.ejecutarImportacionYRutaUI?.()"
+                    style="flex: 2; min-height: 44px; color: var(--neon-purple, #b359ff); border-color: var(--neon-purple, #b359ff); touch-action: manipulation;">
+                    [⚡] IMPORTAR Y ACTIVAR
                 </button>
                 <button
                     type="button"
                     class="btn-terminal btn-crypto"
-                    onclick="window.cerrarModalImportarRutaUI()"
-                    style="flex: 1; color: #aaa; border-color: #555;">
+                    onclick="window.cerrarModalImportarRutaUI?.()"
+                    style="flex: 1; min-height: 44px; color: #aaa; border-color: #555; touch-action: manipulation;">
                     [CANCELAR]
                 </button>
             </div>
@@ -108,14 +110,18 @@
     </dialog>
 
     <!-- MODAL 2: CREAR / EDITAR PARADA MANUALMENTE (ESTANDARIZADO) -->
-    <dialog id="modal-gestion-parada" class="panel-maquina" style="border-color: var(--neon-green, #00ff66); max-width: 500px; width: 90%; margin: auto; padding: 15px; background: rgba(10, 10, 15, 0.95); color: #fff;">
+    <dialog
+        id="modal-gestion-parada"
+        class="panel-maquina modal-macondo-android"
+        oncancel="window.cerrarModalGestionParadaUI?.()"
+        style="border-color: var(--neon-green, #00ff66); max-width: 500px; width: 92vw; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; margin: auto; padding: 14px; background: rgba(10, 10, 15, 0.98); color: #fff; box-sizing: border-box;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--neon-green, #00ff66); padding-bottom: 6px;">
-            <span style="color: var(--neon-green, #00ff66); font-weight: bold; font-size: 0.9rem;">
+            <span style="color: var(--neon-green, #00ff66); font-weight: bold; font-size: 0.85rem;">
                 [➕ / ✏️] GESTIÓN MANUAL DE PARADA
             </span>
-            <button type="button" onclick="window.cerrarModalGestionParadaUI()" style="background: transparent; border: none; color: #ff3366; font-weight: bold; cursor: pointer; font-size: 1.1rem;">[X]</button>
+            <button type="button" onclick="window.cerrarModalGestionParadaUI?.()" aria-label="Cerrar modal" style="min-width: 44px; min-height: 44px; background: transparent; border: none; color: #ff3366; font-weight: bold; cursor: pointer; font-size: 1.1rem; touch-action: manipulation;">[X]</button>
         </div>
-        <form id="form-gestion-parada" style="display: flex; flex-direction: column; gap: 8px" onsubmit="event.preventDefault(); window.guardarYcerrarParadaManualUI();">
+        <form id="form-gestion-parada" style="display: flex; flex-direction: column; gap: 8px" onsubmit="event.preventDefault(); window.guardarYcerrarParadaManualUI?.();">
             <input type="hidden" id="input-parada-id" name="input-parada-id" value="" />
 
             <input
@@ -133,9 +139,10 @@
                 placeholder="Dirección de Entrega"
                 required />
             <input 
-                type="text" 
+                type="tel" 
                 id="input-parada-telefono" 
                 name="input-parada-telefono"
+                inputmode="tel"
                 class="input-terminal" 
                 placeholder="Teléfono Contacto" />
             <input
@@ -148,12 +155,14 @@
                 type="text"
                 id="input-parada-cuota"
                 name="input-parada-cuota"
+                inputmode="numeric"
                 class="input-terminal"
                 placeholder="Cuota Moderadora / Copago" />
             <input
                 type="text"
                 id="input-parada-zona"
                 name="input-parada-zona"
+                autocapitalize="characters"
                 class="input-terminal"
                 placeholder="Zona (Ej: NORTE-1, CENTRO, SUR-2)" />
             <textarea
@@ -164,36 +173,36 @@
                 placeholder="Observaciones / Notas adicionales"></textarea>
 
             <div style="display: flex; gap: 8px; margin-top: 6px">
-                <button type="submit" class="btn-terminal btn-crypto" style="flex: 1; color: var(--neon-green, #00ff66); border-color: var(--neon-green, #00ff66);">
+                <button type="submit" class="btn-terminal btn-crypto" style="flex: 2; min-height: 44px; color: var(--neon-green, #00ff66); border-color: var(--neon-green, #00ff66); touch-action: manipulation;">
                     [💾] GUARDAR EN BASE LOCAL
                 </button>
-                <button type="button" class="btn-terminal btn-crypto" onclick="window.cerrarModalGestionParadaUI()" style="flex: 1; color: #aaa; border-color: #555;">
+                <button type="button" class="btn-terminal btn-crypto" onclick="window.cerrarModalGestionParadaUI?.()" style="flex: 1; min-height: 44px; color: #aaa; border-color: #555; touch-action: manipulation;">
                     [CANCELAR]
                 </button>
             </div>
         </form>
     </dialog>
 
-    <!-- POOL DINÁMICA DE CONTRATOS DISPONIBLES -->
-    <div id="pool-pedidos-dinamico" style="flex-shrink: 0;"></div>
+    <!-- CONTENEDOR AUXILIAR DE CONTRATOS EN RUTA ACTIVA (ID AISLADO) -->
+    <div id="pool-pedidos-ruta-activa" style="flex-shrink: 0;"></div>
 
     <!-- LISTA DE PARADAS ZONIFICADAS -->
     <section class="panel-maquina" style="display: flex; flex-direction: column; min-height: 0; overflow: hidden; max-width: 100%;">
         <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0;">
             <span style="color: var(--neon-blue, #00e5ff); font-weight: bold">[📋] HOJA_DE_RUTA_ZONIFICADA</span>
-            <div style="display: flex; gap: 6px; align-items: center">
+            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <span id="txt-total-paradas" style="margin-right: 4px; font-size: 0.8rem; color: #aaa">0 PARADAS</span>
-                <button type="button" onclick="window.ejecutarZonificacionAutomatica()" class="btn-terminal btn-crypto" style="color: #00e5ff; border-color: #00e5ff">
+                <button type="button" onclick="window.ejecutarZonificacionAutomatica?.()" class="btn-terminal btn-crypto" style="min-height: 44px; color: #00e5ff; border-color: #00e5ff; touch-action: manipulation;">
                     [🎨 ZONIFICAR]
                 </button>
-                <button type="button" onclick="window.purgarTodaLaRutaUI()" class="btn-terminal btn-crypto" style="color: #ff3366; border-color: #ff3366">
+                <button type="button" onclick="window.purgarTodaLaRutaUI?.()" class="btn-terminal btn-crypto" style="min-height: 44px; color: #ff3366; border-color: #ff3366; touch-action: manipulation;">
                     [🗑️ BORRAR]
                 </button>
             </div>
         </div>
 
         <!-- CONTENEDOR DESPLAZABLE ÚNICO (SCROLLMASTER) SIN SCROLLS ANIDADOS -->
-        <div id="contenedor-acordeones-zonas" class="cyber-scroll-container" style="overflow-x: hidden; overflow-y: auto; max-width: 100%;">
+        <div id="contenedor-acordeones-zonas" class="cyber-scroll-container" style="overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; max-width: 100%;">
             <div id="lista-paradas-zonificadas" style="max-width: 100%; overflow-x: hidden; word-break: break-word;"></div>
         </div>
     </section>
@@ -249,6 +258,8 @@
 
         if (typeof window.cerrarModalImportarRutaUI !== "function") {
             window.cerrarModalImportarRutaUI = function () {
+                const txtModal = document.getElementById("txt-payload-modal-ruta");
+                if (txtModal) txtModal.value = "";
                 const m = document.getElementById("modal-importar-ruta");
                 if (m) {
                     m.classList.remove("active");
@@ -259,7 +270,14 @@
 
         if (typeof window.ejecutarImportacionYRutaUI !== "function") {
             window.ejecutarImportacionYRutaUI = async function () {
-                if (typeof window.procesarCargaManualEnlace === "function") {
+                const txtModal = document.getElementById("txt-payload-modal-ruta");
+                const valor = txtModal ? txtModal.value.trim() : "";
+
+                if (valor && typeof window.cargarRutaDesdeTextoOEnlace === "function") {
+                    await window.cargarRutaDesdeTextoOEnlace(valor);
+                } else if (typeof window.procesarCargaManualEnlace === "function") {
+                    const txtCrear = document.getElementById("txt-payload-manual");
+                    if (txtCrear && valor) txtCrear.value = valor;
                     await window.procesarCargaManualEnlace();
                 }
                 window.cerrarModalImportarRutaUI();

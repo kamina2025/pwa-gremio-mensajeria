@@ -1,17 +1,22 @@
 /* ==========================================================================
-   SIDEBAR & MENÚS LATERALES
-   Ruta: style/sidebar.css
+   SIDEBAR & MENÚS LATERALES (ANDROID DRAWER & SAFE-AREA OPTIMIZED)
+   Ruta: pwa-mensajero/style/sidebar.css
    ========================================================================== */
 .sidebar {
     grid-area: sidebar;
     background: var(--panel-bg);
     border-right: 1px solid var(--neon-magenta);
-    padding: 15px 8px;
+    padding: 12px 8px calc(84px + env(safe-area-inset-bottom, 0px)) 8px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    transition: opacity 0.2s ease, padding 0.3s ease;
-    will-change: opacity, padding;
+    gap: 8px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    transition: opacity 0.2s ease, transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    will-change: opacity, transform;
+    box-sizing: border-box;
 }
 
 .dashboard-container.collapsed .sidebar {
@@ -22,39 +27,68 @@
     pointer-events: none;
 }
 
+/* En móviles Android (< 768px), el sidebar actúa como drawer táctil superpuesto */
+@media (max-width: 767px) {
+    .sidebar {
+        position: fixed;
+        top: 54px;
+        left: 0;
+        width: min(272px, 82vw);
+        height: calc(100dvh - 54px);
+        z-index: 9800;
+        background: rgba(10, 10, 20, 0.98);
+        box-shadow: 6px 0 24px rgba(0, 0, 0, 0.85);
+        transform: translate3d(0, 0, 0);
+    }
+
+    .dashboard-container.collapsed .sidebar {
+        width: min(272px, 82vw);
+        padding: 12px 8px;
+        transform: translate3d(-105%, 0, 0);
+        opacity: 0;
+        pointer-events: none;
+    }
+}
+
 .nav-btn {
+    min-height: 44px;
     background: transparent;
     border: 1px solid var(--neon-cyan);
     color: var(--neon-cyan);
-    padding: 12px;
+    padding: 10px 12px;
     font-family: var(--cyber-font);
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     text-align: left;
     cursor: pointer;
     text-transform: uppercase;
-    transition: all 0.3s ease;
+    transition: background-color 0.2s ease, color 0.2s ease;
     position: relative;
-    clip-path: polygon(0 0, 90% 0, 100% 30%, 100% 100%, 0 100%);
+    clip-path: polygon(0 0, 92% 0, 100% 28%, 100% 100%, 0 100%);
     white-space: nowrap;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     width: 100%;
+    flex-shrink: 0;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
 }
 
 .nav-btn i {
-    font-size: 1.1rem;
+    font-size: 1.05rem;
     width: 20px;
     text-align: center;
+    flex-shrink: 0;
     transition: transform 0.2s ease, color 0.2s ease;
 }
 
 .nav-btn:hover,
+.nav-btn:active,
 .nav-btn.active {
     background: var(--neon-cyan);
     color: var(--bg-color);
-    box-shadow: 0 0 15px var(--neon-cyan);
     font-weight: bold;
 }
 
@@ -63,22 +97,22 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding-left: 15px;
-    transition: max-height 0.3s ease-in-out, opacity 0.3s ease;
+    gap: 6px;
+    padding-left: 12px;
+    transition: max-height 0.28s ease-in-out, opacity 0.22s ease;
     opacity: 0;
 }
 
 .menu-item-has-submenu.open > .submenu {
-    max-height: 300px;
+    max-height: 480px;
     opacity: 1;
-    margin-top: 5px;
+    margin-top: 6px;
 }
 
 .arrow-icon {
     margin-left: auto;
-    font-size: 0.7rem !important;
-    transition: transform 0.3s ease;
+    font-size: 0.72rem !important;
+    transition: transform 0.25s ease;
 }
 
 .menu-item-has-submenu.open > .btn-submenu-toggle .arrow-icon {
@@ -86,13 +120,18 @@
 }
 
 .sub-nav-btn {
-    font-size: 0.85rem;
-    padding: 8px 10px;
-    border-color: rgba(0, 243, 255, 0.4);
-    background: rgba(0, 0, 0, 0.4);
+    min-height: 44px;
+    font-size: 0.84rem;
+    padding: 9px 10px;
+    border-color: rgba(0, 229, 255, 0.45);
+    background: rgba(0, 0, 0, 0.45);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
 }
 
-.sub-nav-btn:hover {
+.sub-nav-btn:hover,
+.sub-nav-btn:active {
     border-color: var(--neon-magenta);
-    box-shadow: 0 0 10px var(--neon-magenta);
+    background: rgba(255, 51, 102, 0.16);
+    color: #ffffff;
 }

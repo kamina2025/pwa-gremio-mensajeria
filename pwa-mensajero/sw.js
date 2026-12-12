@@ -4,7 +4,7 @@
  * Arquitectura: Precache Core Completo + Leaflet Offline + Caché Dinámica ES6 + Bypass RTDB/OSRM
  */
 
-const CACHE_NAME = "pwa-mensajero-v2.8.1";
+const CACHE_NAME = "pwa-mensajero-v2.8.2";
 const PRECACHE_TIMEOUT_MS = 8000;
 
 const CORE_ASSETS = [
@@ -52,6 +52,7 @@ const CORE_ASSETS = [
     "./style/mapa-marcadores.css",
     "./style/planillas.css",
     "./style/monedero-overlays.css",
+    "./style/cyber-pin.css",
 
     // Componentes Persistentes
     "./componentes/sidebar.html",

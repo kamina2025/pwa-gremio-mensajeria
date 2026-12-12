@@ -2,26 +2,29 @@
 
 /* ==========================================================================
    SISTEMA DE DISEÑO CYBERPUNK - VARIABLES GLOBALES Y RESETEO
-   Ruta: style/layout.css
+   Ruta: pwa-mensajero/style/layout.css
    ========================================================================== */
 :root {
     --bg-color: #030308;
-    --panel-bg: rgba(10, 10, 20, 0.85);
+    --panel-bg: rgba(10, 10, 20, 0.92);
     --border-rigid: #2d3748;
     --cyber-border: #30363d;
-    
+
     /* Colores Neón Cyberpunk */
     --neon-cyan: #00e5ff;
+    --neon-blue: #00e5ff;
     --neon-cyan-hover: #255a5c;
     --neon-magenta: #ff3366;
+    --neon-red: #ff3366;
     --neon-yellow: #ffb300;
     --neon-green: #39ff14;
     --neon-purple: #b359ff;
     --amber-alert: #ffb300;
     --alert-fail: #ff3333;
-    
+
     --text-color: #c3ccdb;
     --cyber-font: "Share Tech Mono", "Fira Code", monospace;
+    --font-machine: "Fira Code", "Share Tech Mono", monospace;
 }
 
 * {
@@ -34,16 +37,27 @@ html,
 body {
     height: 100%;
     height: 100dvh;
-    width: 100vw;
+    width: 100%;
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
     touch-action: manipulation;
     user-select: none;
+    -webkit-user-select: none;
     -webkit-tap-highlight-color: transparent;
     background-color: var(--bg-color);
     color: var(--text-color);
     font-family: var(--cyber-font);
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"],
+.selectable-text {
+    user-select: text;
+    -webkit-user-select: text;
 }
 
 /* ==========================================================================
@@ -53,32 +67,40 @@ body {
 .btn-crypto,
 .nav-item,
 input[type="file"]::file-selector-button {
+    min-height: 44px;
     background: transparent;
     border: 1px solid var(--neon-cyan);
     color: var(--neon-cyan);
-    padding: 12px;
+    padding: 10px 12px;
     font-family: var(--cyber-font);
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     text-align: left;
     cursor: pointer;
     text-transform: uppercase;
-    transition: all 0.3s ease;
+    transition:
+        background-color 0.2s ease,
+        color 0.2s ease,
+        box-shadow 0.2s ease;
     position: relative;
-    clip-path: polygon(0 0, 90% 0, 100% 30%, 100% 100%, 0 100%);
+    clip-path: polygon(0 0, 92% 0, 100% 28%, 100% 100%, 0 100%);
     white-space: nowrap;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 8px;
     touch-action: manipulation;
 }
 
 .btn-cyber-bevel:hover,
+.btn-cyber-bevel:active,
 .btn-crypto:hover,
+.btn-crypto:active,
 .nav-item:hover,
-input[type="file"]::file-selector-button:hover {
-    background: var(--neon-cyan-hover);
+.nav-item:active,
+input[type="file"]::file-selector-button:hover,
+input[type="file"]::file-selector-button:active {
+    background: var(--neon-cyan);
     color: var(--bg-color);
-    box-shadow: 0 0 15px var(--neon-cyan);
+    box-shadow: 0 0 12px rgba(0, 229, 255, 0.45);
     font-weight: bold;
 }
 
@@ -89,17 +111,18 @@ input[type="file"]::file-selector-button:hover {
     display: grid;
     height: 100dvh;
     grid-template-columns: 240px 1fr;
-    grid-template-rows: 55px 1fr;
+    grid-template-rows: 54px 1fr;
     grid-template-areas:
         "header header"
         "sidebar main";
-    padding: 5px;
-    gap: 8px;
-    transition: grid-template-columns 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    padding: 4px;
+    gap: 6px;
+    transition: grid-template-columns 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .dashboard-container.collapsed {
-    grid-template-columns: 1px 1fr;
+    grid-template-columns: 0px 1fr;
+    gap: 6px 0;
 }
 
 .main-container,
@@ -113,6 +136,7 @@ input[type="file"]::file-selector-button:hover {
     padding: 1px;
     height: 100%;
     width: 100%;
+    min-width: 0;
 }
 
 .header-principal {
@@ -121,17 +145,20 @@ input[type="file"]::file-selector-button:hover {
     justify-content: space-between;
     align-items: center;
     border-bottom: 2px solid var(--neon-cyan);
-    padding: 0 15px;
+    padding: 0 calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px));
     box-shadow: 0 0 10px rgba(0, 229, 255, 0.2);
 }
 
 .logo {
     color: var(--neon-yellow);
-    font-size: 1.5rem;
+    font-size: clamp(1.1rem, 4.2vw, 1.5rem);
     font-weight: bold;
     text-transform: uppercase;
     text-shadow: 0 0 8px rgba(255, 179, 0, 0.6);
     animation: glitch 4s infinite;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* ==========================================================================
@@ -141,11 +168,14 @@ input[type="file"]::file-selector-button:hover {
     display: none;
     width: 100%;
     height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
 }
 
 .contenedor-pestana.activa {
     display: block;
-    animation: fadeIn 0.3s ease-in-out;
+    animation: fadeIn 0.22s ease-in-out;
 }
 
 /* ==========================================================================
@@ -153,57 +183,95 @@ input[type="file"]::file-selector-button:hover {
    ========================================================================== */
 .cyber-toast-container {
     position: fixed;
-    bottom: 85px;
-    right: 16px;
-    left: 16px;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    left: 12px;
     max-width: 480px;
     margin: 0 auto;
     z-index: 9998;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     pointer-events: none;
 }
 
 .cyber-toast {
     pointer-events: auto;
-    background: var(--bg-color);
+    background: #0d1117;
     border: 1px solid var(--neon-cyan);
-    box-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
-    border-radius: 4px;
-    padding: 12px 16px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.75);
+    border-radius: 6px;
+    padding: 10px 14px;
     color: var(--text-color);
-    animation: slideInUp 0.3s ease-out forwards;
+    animation: slideInUp 0.25s ease-out forwards;
 }
 
-.cyber-toast.toast-exito { border-color: var(--neon-green); box-shadow: 0 0 12px rgba(57, 255, 20, 0.35); }
-.cyber-toast.toast-error { border-color: var(--neon-magenta); box-shadow: 0 0 12px rgba(255, 51, 102, 0.45); }
-.cyber-toast.toast-advertencia { border-color: var(--neon-yellow); box-shadow: 0 0 12px rgba(255, 179, 0, 0.35); }
+.cyber-toast.toast-exito {
+    border-color: var(--neon-green);
+}
+.cyber-toast.toast-error {
+    border-color: var(--neon-magenta);
+}
+.cyber-toast.toast-advertencia {
+    border-color: var(--neon-yellow);
+}
 
 .cyber-modal-overlay {
     position: fixed;
     inset: 0;
-    background: rgba(3, 3, 8, 0.88);
-    backdrop-filter: blur(8px);
+    height: 100dvh;
+    background: rgba(3, 3, 8, 0.9);
     z-index: 10000;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 16px;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(14px + env(safe-area-inset-bottom, 0px)) 14px;
+    overscroll-behavior: contain;
 }
 
-.cyber-modal-overlay.hidden { display: none !important; }
+.cyber-modal-overlay.hidden {
+    display: none !important;
+}
 
 .cyber-modal-card {
     background: #0d1117;
     border: 1.5px solid var(--neon-cyan);
-    box-shadow: 0 0 25px rgba(0, 229, 255, 0.4);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.8);
     width: 100%;
-    max-width: 420px;
-    padding: 24px;
-    border-radius: 6px;
+    max-width: 440px;
+    max-height: 88dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 18px;
+    border-radius: 8px;
 }
 
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes slideInUp { from { transform: translateY(100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-@keyframes glitch { 0%, 100% { text-shadow: 0 0 8px rgba(255, 179, 0, 0.6); } 50% { text-shadow: -2px 0 var(--neon-magenta), 2px 0 var(--neon-cyan); } }
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+@keyframes slideInUp {
+    from {
+        transform: translateY(100%);
+        opacity: 0;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+@keyframes glitch {
+    0%,
+    100% {
+        text-shadow: 0 0 8px rgba(255, 179, 0, 0.6);
+    }
+    50% {
+        text-shadow:
+            -2px 0 var(--neon-magenta),
+            2px 0 var(--neon-cyan);
+    }
+}

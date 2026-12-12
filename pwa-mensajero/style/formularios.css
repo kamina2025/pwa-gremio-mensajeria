@@ -1,60 +1,67 @@
 /* ==========================================================================
-   ESTILOS DE FORMULARIOS Y CAMPOS DE ENTRADA TERMINAL
-   Ruta: style/formularios.css
+   ESTILOS DE FORMULARIOS Y CAMPOS DE ENTRADA TERMINAL (ANDROID OPTIMIZED)
+   Ruta: pwa-mensajero/style/formularios.css
    ========================================================================== */
 .input-terminal,
 .input-cyber {
     width: 100%;
+    min-height: 44px;
     background-color: #12131a;
     border: 1px solid var(--border-rigid, #2d3748);
+    border-radius: 4px;
     color: var(--neon-cyan);
     font-family: var(--cyber-font);
     padding: 10px 12px;
-    font-size: 0.85rem;
-    resize: none;
+    font-size: 16px; /* Evita auto-zoom en WebViews móviles */
+    resize: vertical;
     margin-bottom: 8px;
     outline: none;
-    transition: all 0.2s ease-in-out;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    user-select: text;
+    -webkit-user-select: text;
 }
 
 .input-terminal::placeholder,
 .input-cyber::placeholder {
-    color: rgba(0, 240, 255, 0.4);
+    color: rgba(0, 229, 255, 0.45);
+    font-size: 0.85rem;
 }
 
 .input-terminal:focus,
 .input-cyber:focus {
     border-color: var(--neon-cyan);
-    box-shadow: 0 0 8px rgba(0, 240, 255, 0.6);
+    box-shadow: 0 0 8px rgba(0, 229, 255, 0.45);
     color: #ffffff;
 }
 
 .cyber-fieldset {
     border: 1px solid var(--neon-cyan);
-    padding: 15px;
-    margin-bottom: 15px;
-    background: rgba(10, 10, 20, 0.5);
-    clip-path: polygon(0 0, 98% 0, 100% 2%, 100% 100%, 0 100%);
+    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 14px;
+    background: rgba(10, 10, 20, 0.65);
 }
 
 .grid-form {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+    gap: 10px;
 }
 
 .input-file-cyber {
     background: rgba(0, 0, 0, 0.6);
     border: 1px dashed var(--neon-cyan);
+    border-radius: 4px;
     color: var(--text-color);
     padding: 8px;
     width: 100%;
+    min-height: 44px;
     font-family: var(--cyber-font);
     margin: 5px 0 10px 0;
 }
 
 .input-group-doc {
-    background: rgba(0, 243, 255, 0.03);
+    background: rgba(0, 229, 255, 0.04);
     border-left: 3px solid var(--neon-cyan);
     padding: 10px;
     margin-bottom: 12px;
@@ -62,23 +69,30 @@
 
 .img-preview-cyber {
     max-width: 100%;
-    max-height: 100px;
+    max-height: 120px;
+    object-fit: contain;
     border: 1px solid var(--neon-magenta);
-    box-shadow: 0 0 8px var(--neon-magenta);
+    border-radius: 4px;
 }
 
 .btn-guardar-perfil {
     width: 100%;
-    background: rgba(0, 243, 255, 0.15);
-    border: 1px solid var(--neon-cyan);
+    min-height: 48px;
+    background: rgba(0, 229, 255, 0.15);
+    border: 1.5px solid var(--neon-cyan);
+    border-radius: 6px;
     color: var(--neon-cyan);
-    font-size: 1.1rem;
+    font-family: var(--cyber-font);
+    font-size: 1rem;
+    font-weight: bold;
     padding: 12px;
     cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-.btn-guardar-perfil:hover {
+.btn-guardar-perfil:hover,
+.btn-guardar-perfil:active {
     background: var(--neon-cyan);
     color: var(--bg-color);
-    box-shadow: 0 0 15px var(--neon-cyan);
 }

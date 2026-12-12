@@ -1,25 +1,24 @@
-<!-- Navegación por pestañas internas -->
-<div class="tabs-header-cyber">
-    <button class="tab-btn active" data-tab="tab-generar-planilla" onclick="cambiarPestanaPlanillas('tab-generar-planilla')">
+<!-- Ruta: pwa-mensajero/vistas/notificaciones/planillas.html -->
+<div class="tabs-header-cyber" style="display: flex; gap: 8px; flex-wrap: wrap;">
+    <button type="button" class="tab-btn active" data-tab="tab-generar-planilla" onclick="window.cambiarPestanaPlanillas?.('tab-generar-planilla')" style="min-height: 44px; touch-action: manipulation;">
         _GENERAR_PLANILLA
     </button>
-    <button class="tab-btn" data-tab="tab-planillas-reportadas" onclick="cambiarPestanaPlanillas('tab-planillas-reportadas')">
+    <button type="button" class="tab-btn" data-tab="tab-planillas-reportadas" onclick="window.cambiarPestanaPlanillas?.('tab-planillas-reportadas')" style="min-height: 44px; touch-action: manipulation;">
         _PLANILLAS_REPORTADAS
     </button>
 </div>
 
 <!-- Pestaña 1: Generación de Planilla -->
 <div id="tab-generar-planilla" class="tab-content active">
-    <header class="cyber-header flex-between">
+    <header class="cyber-header flex-between" style="flex-wrap: wrap; gap: 8px;">
         <h3>_GENERACIÓN DE PLANILLAS ZONIFICADAS</h3>
-        <button class="tab-btn" onclick="renderizarModuloPlanillas()">
+        <button type="button" class="tab-btn" onclick="window.renderizarModuloPlanillas?.()" style="min-height: 44px; touch-action: manipulation;">
             <i class="fa-solid fa-rotate-right"></i> _ACTUALIZAR_ZONAS
         </button>
     </header>
     <div class="panel-contenido">
         <p class="cyber-text">Seleccione los envíos o confirme la zona para conformar y emitir la planilla oficial en PDF.</p>
         
-        <!-- CONTENEDOR DINÁMICO CON SCROLLMASTER UNIFICADO Y PADDING DE SEGURIDAD -->
         <div id="contenedor-planillado-zonas" class="zonas-accordion-container cyber-scroll-container" style="margin-top: 15px;">
             <div class="text-center text-muted" style="padding: 20px;">
                 🔍 Cargando zonas pendientes para planillar...
@@ -30,15 +29,15 @@
 
 <!-- Pestaña 2: Planillas Reportadas Historial -->
 <div id="tab-planillas-reportadas" class="tab-content">
-    <header class="cyber-header flex-between">
+    <header class="cyber-header flex-between" style="flex-wrap: wrap; gap: 8px;">
         <h3>_PLANILLAS_REPORTADAS_HISTORIAL</h3>
-        <button id="btn-rescanalizar-planillas" class="cyber-btn btn-sm" onclick="cargarPlanillasReportadasUI()">
+        <button type="button" id="btn-rescanalizar-planillas" class="cyber-btn btn-sm" onclick="window.cargarPlanillasReportadasUI?.()" style="min-height: 44px; touch-action: manipulation;">
             <i class="fa-solid fa-rotate-right"></i> _RESCANALIZAR
         </button>
     </header>
 
-    <div class="tabla-contenedor-cyber">
-        <table class="tabla-cyber">
+    <div class="tabla-contenedor-cyber" style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
+        <table class="tabla-cyber" style="width: 100%; min-width: 440px;">
             <thead>
                 <tr>
                     <th>SCC / SEGUIMIENTO</th>

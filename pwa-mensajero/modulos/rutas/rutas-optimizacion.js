@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - SUBSISTEMA DE OPTIMIZACIÓN Y SECUENCIACIÓN EN CASCADA
  * Ubicación: pwa-mensajero/modulos/rutas/rutas-optimizacion.js
- * Arquitectura: Cascada $0.00 COP (Nivel 1: OSRM -> Nivel 2: Haversine Local -> Nivel 3: Google Maps)
+ * Arquitectura: Cascada 100% OpenStreetMap $0.00 COP (Nivel 1: OSRM -> Nivel 2: Haversine Local Offline)
  */
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../mensajero-persistencia.js";
@@ -43,8 +43,9 @@ function ordenarPorSecuenciaActual(paradas) {
 
 function prepararEstructuraInicioFin(paradasZona, targetCanonico) {
     const ordenadas = ordenarPorSecuenciaActual(paradasZona);
-    const selectInicio = document.getElementById(`select-inicio-${targetCanonico}`);
-    const selectFin = document.getElementById(`select-fin-${targetCanonico}`);
+    const zonaIdSeguro = targetCanonico.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const selectInicio = document.getElementById(`select-inicio-${zonaIdSeguro}`);
+    const selectFin = document.getElementById(`select-fin-${zonaIdSeguro}`);
 
     const idInicio = selectInicio?.value || "";
     const idFin = selectFin?.value || "";
@@ -117,10 +118,10 @@ async function aplicarYPersistirNuevoOrden(paradasZonaOrdenadas, todasLasParadas
 }
 
 // =========================================================================
-// NIVEL 1: OSRM OPEN SOURCE ROUTING MACHINE ($0.00 USD)
+// NIVEL 1: OSRM OPEN SOURCE ROUTING MACHINE ($0.00 COP)
 // =========================================================================
 async function optimizarNivel1OSRM(nodoInicio, intermedios, nodoFin) {
-    console.log("🌐 [NIVEL_1_OSRM]: Intentando optimización de ruta vía OSRM ($0 USD)...");
+    console.log("🌐 [NIVEL_1_OSRM]: Intentando optimización de ruta vía OSRM ($0.00 COP)...");
 
     const secuenciaMapeo = [];
     if (nodoInicio) secuenciaMapeo.push(nodoInicio);
@@ -177,7 +178,7 @@ async function optimizarNivel1OSRM(nodoInicio, intermedios, nodoFin) {
 }
 
 // =========================================================================
-// NIVEL 2: ALGORITMO GEODÉSICO LOCAL HAVERSINE (OFFLINE / $0.00 USD)
+// NIVEL 2: ALGORITMO GEODÉSICO LOCAL HAVERSINE (OFFLINE / $0.00 COP)
 // =========================================================================
 function optimizarNivel2Haversine(nodoInicio, intermedios, nodoFin) {
     console.log("📐 [NIVEL_2_HAVERSINE]: Ejecutando reordenamiento local geodésico...");
@@ -229,64 +230,6 @@ function optimizarNivel2Haversine(nodoInicio, intermedios, nodoFin) {
 }
 
 // =========================================================================
-// NIVEL 3: GOOGLE MAPS DIRECTIONS API (RESPALDO OPCIONAL)
-// =========================================================================
-async function optimizarNivel3GoogleMaps(nodoInicio, intermedios, nodoFin) {
-    if (typeof google === "undefined" || !google.maps || !google.maps.DirectionsService) {
-        throw new Error("SDK de Google Maps Directions no disponible");
-    }
-
-    const origenCoords = obtenerCoordenadasValidas(nodoInicio);
-    const destinoBase = nodoFin || intermedios[intermedios.length - 1];
-    const destinoCoords = obtenerCoordenadasValidas(destinoBase);
-
-    if (!origenCoords || !destinoCoords) {
-        throw new Error("Faltan coordenadas para Nivel 3 Google Maps");
-    }
-
-    const waypointsIntermedios = nodoFin ? intermedios : intermedios.slice(0, -1);
-    const waypointsValidos = [];
-    const indicesValidos = [];
-
-    waypointsIntermedios.forEach((p, idx) => {
-        const c = obtenerCoordenadasValidas(p);
-        if (c) {
-            waypointsValidos.push({ location: new google.maps.LatLng(c.lat, c.lng), stopover: true });
-            indicesValidos.push(idx);
-        }
-    });
-
-    const directionsService = new google.maps.DirectionsService();
-    const result = await new Promise((resolve, reject) => {
-        directionsService.route(
-            {
-                origin: new google.maps.LatLng(origenCoords.lat, origenCoords.lng),
-                destination: new google.maps.LatLng(destinoCoords.lat, destinoCoords.lng),
-                waypoints: waypointsValidos,
-                optimizeWaypoints: true,
-                travelMode: google.maps.TravelMode.DRIVING
-            },
-            (res, status) => {
-                if (status === "OK" && res?.routes?.[0]) resolve(res);
-                else reject(new Error(`Google Directions status: ${status}`));
-            }
-        );
-    });
-
-    const ordenGoogle = result.routes[0].waypoint_order || [];
-    const reordenados = ordenGoogle.map((i) => waypointsIntermedios[indicesValidos[i]]).filter(Boolean);
-    const usados = new Set(reordenados.map((p) => obtenerIdUnicoParada(p)));
-    const restantes = waypointsIntermedios.filter((p) => !usados.has(obtenerIdUnicoParada(p)));
-
-    const salida = [];
-    if (nodoInicio) salida.push(nodoInicio);
-    salida.push(...reordenados, ...restantes);
-    if (destinoBase) salida.push(destinoBase);
-
-    return salida;
-}
-
-// =========================================================================
 // CONTROLADORES PÚBLICOS DE INVERSIÓN Y OPTIMIZACIÓN EN CASCADA
 // =========================================================================
 
@@ -327,13 +270,8 @@ export async function optimizarRutaPorProximidadZona(zonaNombre) {
     try {
         paradasOptimizadas = await optimizarNivel1OSRM(nodoInicio, intermedios, nodoFin);
     } catch (errOSRM) {
-        console.warn(`⚠️ [OPTIMIZADOR_EN_CASCADA]: Falló Nivel 1 (OSRM): ${errOSRM.message}`);
-        try {
-            paradasOptimizadas = optimizarNivel2Haversine(nodoInicio, intermedios, nodoFin);
-        } catch (errHaversine) {
-            console.warn(`⚠️ [OPTIMIZADOR_EN_CASCADA]: Falló Nivel 2 (Haversine): ${errHaversine.message}`);
-            paradasOptimizadas = await optimizarNivel3GoogleMaps(nodoInicio, intermedios, nodoFin);
-        }
+        console.warn(`⚠️ [OPTIMIZADOR_EN_CASCADA]: Falló Nivel 1 (OSRM), conmutando a Haversine offline: ${errOSRM.message}`);
+        paradasOptimizadas = optimizarNivel2Haversine(nodoInicio, intermedios, nodoFin);
     }
 
     const resultadoGlobal = await aplicarYPersistirNuevoOrden(paradasOptimizadas, todasLasParadas);

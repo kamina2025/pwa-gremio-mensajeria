@@ -643,6 +643,9 @@ vincularHandlersModalesGlobales();
 export function registrarHandlersGlobales() {
     if (typeof window === "undefined") return;
 
+    // Reafirmar siempre los handlers modales desacoplados sobre posibles definiciones legadas de mensajero-ui.js
+    vincularHandlersModalesGlobales();
+
     if (window.__RUTAS_HANDLERS_INITIALIZED__) {
         return;
     }

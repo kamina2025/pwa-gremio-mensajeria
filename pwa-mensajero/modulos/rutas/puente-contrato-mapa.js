@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - PUENTE TELEMÁTICO CONTRATO POOL -> PEDIDO ACTUAL / RUTA ACTIVA / MAPA
  * Ubicación: pwa-mensajero/modulos/rutas/puente-contrato-mapa.js
- * Arquitectura: 100% OSRM + AdvancedMarkerElement (Zero Deprecation Warnings)
+ * Arquitectura: 100% OpenStreetMap + Leaflet + Nominatim + OSRM ($0.00 COP)
  */
 
 import {
@@ -33,8 +33,7 @@ function contextualizarDireccionCali(direccion) {
 }
 
 /**
- * Geocodifica una dirección usando el servicio gratuito unificado (Nominatim / Photon)
- * con respaldo en Google Maps Geocoder si está disponible.
+ * Geocodifica una dirección usando exclusivamente el servicio abierto Nominatim ($0.00 COP).
  */
 async function resolverCoordenadasDireccion(direccion) {
     const query = contextualizarDireccionCali(direccion);
@@ -45,27 +44,7 @@ async function resolverCoordenadasDireccion(direccion) {
             return { lat: Number(resGratis.lat), lng: Number(resGratis.lng) };
         }
     } catch (e) {
-        console.warn("⚠️ [PUENTE_MAPA]: Falló geocodificación gratuita:", query, e);
-    }
-
-    if (typeof google !== "undefined" && google.maps && google.maps.Geocoder) {
-        try {
-            const geocoder = new google.maps.Geocoder();
-            return await new Promise((resolve) => {
-                geocoder.geocode({ address: query }, (results, status) => {
-                    if (status === "OK" && results?.[0]) {
-                        resolve({
-                            lat: results[0].geometry.location.lat(),
-                            lng: results[0].geometry.location.lng()
-                        });
-                    } else {
-                        resolve(null);
-                    }
-                });
-            });
-        } catch {
-            return null;
-        }
+        console.warn("⚠️ [PUENTE_MAPA]: Falló geocodificación Nominatim:", query, e);
     }
 
     return null;
@@ -151,7 +130,7 @@ export function actualizarTarjetaCoordenadasUI(paradas = []) {
 }
 
 /**
- * Proyecta las paradas en el lienzo táctico usando el ID real del contenedor de mapa
+ * Proyecta las paradas en el lienzo táctico Leaflet usando el ID real del contenedor de mapa
  */
 export async function enfocarRecorridoContratoEnMapa() {
     const paradas = await hidratarCoordenadasRutaActiva();

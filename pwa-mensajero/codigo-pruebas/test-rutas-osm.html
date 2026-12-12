@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test Refactorización modulos/rutas/* (100% OSM)</title>
+    <style>
+        :root {
+            --bg: #0b0e14;
+            --panel: #121824;
+            --border: #1f2a40;
+            --cyan: #00e5ff;
+            --green: #00ff66;
+            --red: #ff3b5c;
+            --text: #e6edf3;
+            --muted: #8b949e;
+        }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: "Consolas", "Courier New", monospace;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 {
+            color: var(--cyan);
+            font-size: 1.25rem;
+            margin-top: 0;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 10px;
+        }
+        .toolbar {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            margin-bottom: 16px;
+        }
+        button {
+            background: #102a38;
+            color: var(--cyan);
+            border: 1px solid var(--cyan);
+            padding: 10px 18px;
+            border-radius: 6px;
+            font-family: inherit;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        button:hover {
+            background: var(--cyan);
+            color: #051017;
+        }
+        #resumen-badge {
+            padding: 8px 14px;
+            border-radius: 6px;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            font-weight: bold;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: var(--panel);
+            margin-bottom: 18px;
+            font-size: 0.86rem;
+        }
+        th, td {
+            border: 1px solid var(--border);
+            padding: 10px;
+            text-align: left;
+            vertical-align: top;
+        }
+        th {
+            color: var(--cyan);
+            background: #0f1520;
+        }
+        .pass { color: var(--green); font-weight: bold; }
+        .fail { color: var(--red); font-weight: bold; }
+        pre {
+            background: #070a0f;
+            border: 1px solid var(--border);
+            padding: 12px;
+            border-radius: 6px;
+            max-height: 280px;
+            overflow-y: auto;
+            font-size: 0.8rem;
+            color: var(--muted);
+        }
+    </style>
+</head>
+<body>
+    <h1>🧪 AUDITORÍA Y SUITE DE PRUEBAS — <code>modulos/rutas/*</code> (100% OpenStreetMap)</h1>
+
+    <div class="toolbar">
+        <button id="btn-ejecutar">▶ Ejecutar Suite Completa</button>
+        <div id="resumen-badge">Estado: Esperando ejecución...</div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 90px;">Estado</th>
+                <th style="width: 340px;">Prueba</th>
+                <th>Diagnóstico Detallado</th>
+            </tr>
+        </thead>
+        <tbody id="tabla-resultados"></tbody>
+    </table>
+
+    <pre id="consola-visual"></pre>
+
+    <script type="module">
+        // 1. Trampa Anti-Google Maps en tiempo de ejecución
+        let intentosAccesoGoogleMaps = 0;
+        if (typeof window.google === "undefined") {
+            Object.defineProperty(window, "google", {
+                configurable: true,
+                get() {
+                    intentosAccesoGoogleMaps++;
+                    return undefined;
+                }
+            });
+        }
+
+        import * as FachadaRutas from "../modulos/mensajero-rutas.js";
+        import {
+            obtenerIdUnicoParada,
+            normalizarYOrdenarColeccionParadas,
+            recalcularSecuenciasGlobales,
+            garantizarPrecedenciaContratos,
+            buscarIndiceActivo
+        } from "../modulos/rutas/rutas-normalizador.js";
+        import {
+            optimizarRutaPorProximidadZona,
+            invertirSecuenciaRutaZona
+        } from "../modulos/rutas/rutas-optimizacion.js";
+        import { calcularRutaAisladaPorZona } from "../modulos/rutas/rutas-aislamiento.js";
+        import {
+            inicializarRutaPayload,
+            ejecutarPasoAceptarPedido,
+            ejecutarPasoNotificarLlegada,
+            ejecutarPasoFinalizarPedido,
+            obtenerListaPedidosGlobal,
+            obtenerIndicePedidoActivo
+        } from "../modulos/rutas/rutas-orquestador-flujo.js";
+        import { renderizarParadasZonificadasUI } from "../modulos/rutas/rutas-ui-acordeon.js";
+        import {
+            hidratarCoordenadasRutaActiva,
+            actualizarTarjetaCoordenadasUI,
+            enfocarRecorridoContratoEnMapa
+        } from "../modulos/rutas/puente-contrato-mapa.js";
+        import {
+            obtenerParadasGuardadas,
+            guardarRutaZonificada
+        } from "../modulos/mensajero-persistencia.js";
+
+        // En la cabecera de imports de test-rutas-osm.html:
+        import { vincularHandlersModalesGlobales } from "../modulos/rutas/rutas-handlers.js";
+        
+        const logEl = document.getElementById("consola-visual");
+        const tbodyEl = document.getElementById("tabla-resultados");
+        const badgeEl = document.getElementById("resumen-badge");
+
+        function log(msg) {
+            const line = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            logEl.textContent += line + "\n";
+            logEl.scrollTop = logEl.scrollHeight;
+            console.log(line);
+        }
+
+        function assert(condicion, mensaje) {
+            if (!condicion) throw new Error(mensaje);
+        }
+
+        function assertEqual(actual, esperado, mensaje) {
+            if (actual !== esperado) {
+                throw new Error(`${mensaje} (Esperado: ${JSON.stringify(esperado)}, Recibido: ${JSON.stringify(actual)})`);
+            }
+        }
+
+        function crearDatasetPrueba() {
+            return [
+                {
+                    id: "#PNT-101",
+                    ssc: "N/A",
+                    destinatario: "Carlos Pérez",
+                    direccion: "Calle 70N # 2N - 15",
+                    zona: "NORTE-1",
+                    lat: 3.4850,
+                    lng: -76.5120,
+                    estado: "ASIGNADO"
+                },
+                {
+                    id: "PNT-102",
+                    ssc: "SIN_SSC",
+                    destinatario: "María Gómez",
+                    direccion: "Avenida 6N # 35 - 20",
+                    zona: "NORTE-1",
+                    lat: 3.4710,
+                    lng: -76.5280,
+                    estado: "ASIGNADO"
+                },
+                {
+                    id: "PNT-103",
+                    ssc: "SCC-9003",
+                    destinatario: "Jorge Ramírez",
+                    direccion: "Calle 44N # 4N - 10",
+                    zona: "NORTE-1",
+                    lat: 3.4790,
+                    lng: -76.5190,
+                    estado: "ASIGNADO"
+                },
+                {
+                    id: "PNT-104",
+                    ssc: "SCC-9004",
+                    destinatario: "Ana Torres",
+                    direccion: "Carrera 1 # 62 - 40",
+                    zona: "NORTE-1",
+                    lat: 3.4820,
+                    lng: -76.5050,
+                    estado: "ASIGNADO"
+                },
+                {
+                    id: "SOL-500-FIN",
+                    contratoId: "SOL-500",
+                    tipoParada: "ENTREGA",
+                    destinatario: "Receptor Contrato",
+                    direccion: "Calle 5 # 66 - 12",
+                    zona: "SUR-1",
+                    lat: 3.3980,
+                    lng: -76.5450,
+                    estado: "ASIGNADO"
+                },
+                {
+                    id: "SOL-500-INI",
+                    contratoId: "SOL-500",
+                    tipoParada: "RECOGIDA",
+                    destinatario: "Remitente Contrato",
+                    direccion: "Carrera 66 # 9 - 20",
+                    zona: "SUR-1",
+                    lat: null,
+                    lng: null,
+                    estado: "ASIGNADO"
+                }
+            ];
+        }
+
+        export async function ejecutarSuiteRutasOSM() {
+            tbodyEl.innerHTML = "";
+            logEl.textContent = "";
+            intentosAccesoGoogleMaps = 0;
+
+            const backupIndexedDB = structuredClone((await obtenerParadasGuardadas()) || []);
+            const backupLocalStorageRuta = localStorage.getItem("ruta_zonificada");
+            const backupLocalStorageZona = localStorage.getItem("zona_activa_operacion");
+            const fetchOriginal = window.fetch;
+
+            // Contenedores DOM auxiliares
+            let contAcordeon = document.getElementById("lista-paradas-zonificadas");
+            let creoAcordeon = false;
+            if (!contAcordeon) {
+                contAcordeon = document.createElement("div");
+                contAcordeon.id = "lista-paradas-zonificadas";
+                contAcordeon.style.display = "none";
+                document.body.appendChild(contAcordeon);
+                creoAcordeon = true;
+            }
+
+            const visorCoordsMock = document.createElement("div");
+            visorCoordsMock.id = "visor-coordenadas-contrato";
+            document.body.appendChild(visorCoordsMock);
+
+            const mapaContainerMock = document.createElement("div");
+            mapaContainerMock.id = "mapa-fullscreen-container";
+            document.body.appendChild(mapaContainerMock);
+
+            const resultados = [];
+
+            async function correrTest(nombre, fn) {
+                try {
+                    const detalle = await fn();
+                    resultados.push({ ok: true, nombre, detalle: detalle || "Verificado correctamente" });
+                    log(`✅ [PASS] ${nombre} -> ${detalle || "OK"}`);
+                } catch (err) {
+                    resultados.push({ ok: false, nombre, detalle: err.message });
+                    log(`❌ [FAIL] ${nombre} -> ${err.message}`);
+                }
+            }
+
+            try {
+                // TEST 0: Auditoría estática de código fuente (0 Google Maps)
+                await correrTest("0. Auditoría Estática: 0 referencias a Google Maps en 8 archivos", async () => {
+                    const archivos = [
+                        "../modulos/mensajero-rutas.js",
+                        "../modulos/rutas/rutas-normalizador.js",
+                        "../modulos/rutas/rutas-optimizacion.js",
+                        "../modulos/rutas/rutas-aislamiento.js",
+                        "../modulos/rutas/rutas-orquestador-flujo.js",
+                        "../modulos/rutas/rutas-ui-acordeon.js",
+                        "../modulos/rutas/rutas-handlers.js",
+                        "../modulos/rutas/puente-contrato-mapa.js"
+                    ];
+                    const patronGoogle = /(google\.maps|maps\.googleapis\.com|google\.com\/maps|optimizarNivel3GoogleMaps)/i;
+                    const contaminados = [];
+
+                    for (const ruta of archivos) {
+                        const res = await fetchOriginal(ruta, { cache: "no-store" });
+                        assert(res.ok, `No se pudo leer ${ruta} (HTTP ${res.status})`);
+                        const codigo = await res.text();
+                        if (patronGoogle.test(codigo)) {
+                            contaminados.push(ruta);
+                        }
+                    }
+
+                    assertEqual(contaminados.length, 0, `Archivos con residuos de Google Maps: ${contaminados.join(", ")}`);
+                    return `8/8 archivos limpios; accesos runtime a window.google = ${intentosAccesoGoogleMaps}`;
+                });
+
+                // TEST 1: Contrato de Fachada mensajero-rutas.js
+                await correrTest("1. Fachada ES6: Exportaciones y bindings en mensajero-rutas.js", async () => {
+                    const requeridas = [
+                        "normalizarClaveZona",
+                        "obtenerIdUnicoParada",
+                        "garantizarPrecedenciaContratos",
+                        "normalizarYOrdenarColeccionParadas",
+                        "procesarPayloadOStorage",
+                        "buscarIndiceActivo",
+                        "calcularRutaAisladaPorZona",
+                        "optimizarRutaPorProximidadZona",
+                        "invertirSecuenciaRutaZona",
+                        "renderizarParadasZonificadasUI",
+                        "hidratarCoordenadasRutaActiva",
+                        "actualizarTarjetaCoordenadasUI",
+                        "enfocarRecorridoContratoEnMapa"
+                    ];
+                    const faltantes = requeridas.filter((fn) => typeof FachadaRutas[fn] !== "function");
+                    assertEqual(faltantes.length, 0, `Faltan exportaciones en mensajero-rutas.js: ${faltantes.join(", ")}`);
+                    assert(typeof window.optimizarRutaPorProximidadZona === "function", "Binding window.optimizarRutaPorProximidadZona ausente");
+                    return `${requeridas.length}/${requeridas.length} funciones exportadas y enlazadas`;
+                });
+
+                // TEST 2: Normalizador, IDs únicos, Coords null y Precedencia RECOGIDA -> ENTREGA
+                await correrTest("2. Normalizador: IDs sin colisión, coords null y precedencia contratos", async () => {
+                    assertEqual(obtenerIdUnicoParada({ ssc: "N/A", id: "#PNT-101" }), "101", "Debe ignorar N/A y limpiar prefijo");
+                    assertEqual(obtenerIdUnicoParada("NULL"), "", "Token NULL debe devolverse vacío");
+
+                    const normalizadas = recalcularSecuenciasGlobales(
+                        normalizarYOrdenarColeccionParadas(crearDatasetPrueba())
+                    );
+                    assertEqual(new Set(normalizadas.map((p) => p.id)).size, 6, "Las 6 paradas deben tener IDs únicos");
+
+                    const sinGps = normalizadas.find((p) => p.id === "SOL-500-INI");
+                    assertEqual(sinGps.lat, null, "Latitud faltante debe preservar null");
+                    assertEqual(sinGps.lng, null, "Longitud faltante debe preservar null");
+
+                    const sur = garantizarPrecedenciaContratos(normalizadas.filter((p) => p.zona === "SUR-1"));
+                    assertEqual(sur[0].tipoParada, "RECOGIDA", "RECOGIDA debe preceder a ENTREGA en el mismo contrato");
+                    assertEqual(sur[1].tipoParada, "ENTREGA", "ENTREGA debe ir después de RECOGIDA");
+                    return "IDs únicos, null preservado y precedencia SOL-500 (RECOGIDA -> ENTREGA) validada";
+                });
+
+                // TEST 3: Optimización Nivel 1 (OSRM /trip/v1/)
+                await correrTest("3. Optimización Nivel 1 (OSRM): Mapeo inverso waypoint_index", async () => {
+                    const dataset = normalizarYOrdenarColeccionParadas(crearDatasetPrueba());
+                    await guardarRutaZonificada(dataset);
+
+                    window.fetch = async (url) => {
+                        if (String(url).includes("router.project-osrm.org/trip")) {
+                            return {
+                                ok: true,
+                                json: async () => ({
+                                    code: "Ok",
+                                    waypoints: [
+                                        { waypoint_index: 0 },
+                                        { waypoint_index: 2 },
+                                        { waypoint_index: 1 },
+                                        { waypoint_index: 3 }
+                                    ]
+                                })
+                            };
+                        }
+                        return fetchOriginal(url);
+                    };
+
+                    const global = await optimizarRutaPorProximidadZona("NORTE-1");
+                    const norte = global
+                        .filter((p) => p.zona === "NORTE-1")
+                        .sort((a, b) => a.consecutivoZona - b.consecutivoZona);
+
+                    assertEqual(norte.map((p) => p.id).join("->"), "101->SCC-9003->102->SCC-9004", "Orden OSRM incorrecto");
+                    return "Secuencia reconstruida: 101 -> SCC-9003 -> 102 -> SCC-9004";
+                });
+
+                // TEST 4: Optimización Nivel 2 (Haversine Offline + Inicio/Fin fijados)
+                await correrTest("4. Optimización Nivel 2 (Haversine): Fallback offline e Inicio/Fin", async () => {
+                    const dataset = normalizarYOrdenarColeccionParadas(crearDatasetPrueba());
+                    await guardarRutaZonificada(dataset);
+                    await renderizarParadasZonificadasUI(dataset);
+
+                    window.fetch = async (url) => {
+                        if (String(url).includes("router.project-osrm.org")) {
+                            throw new Error("Simulated OSRM Offline");
+                        }
+                        return fetchOriginal(url);
+                    };
+
+                    const selIni = document.getElementById("select-inicio-NORTE-1");
+                    const selFin = document.getElementById("select-fin-NORTE-1");
+                    assert(selIni && selFin, "Faltan selectores #select-inicio-NORTE-1 / #select-fin-NORTE-1");
+
+                    selIni.value = "SCC-9004";
+                    selFin.value = "101";
+
+                    const global = await optimizarRutaPorProximidadZona("NORTE-1");
+                    const norte = global
+                        .filter((p) => p.zona === "NORTE-1")
+                        .sort((a, b) => a.consecutivoZona - b.consecutivoZona);
+
+                    assertEqual(norte[0].id, "SCC-9004", "Inicio fijado debe quedar primero");
+                    assertEqual(norte[norte.length - 1].id, "101", "Fin fijado debe quedar último");
+                    return "Conmutación a Nivel 2 Haversine respetando Inicio=SCC-9004 y Fin=101";
+                });
+
+                // TEST 5: Puente Contrato Pool (Nominatim + Sanitización XSS + Enfoque Mapa)
+                await correrTest("5. Puente Contrato Mapa: Geocoding Nominatim, XSS y proyección", async () => {
+                    const dataset = normalizarYOrdenarColeccionParadas(crearDatasetPrueba());
+                    dataset.find((p) => p.id === "SOL-500-INI").direccion = `<img src=x onerror=alert(1)> Calle 9 # 66-20`;
+                    await guardarRutaZonificada(dataset);
+
+                    window.fetch = async (url) => {
+                        if (String(url).includes("nominatim.openstreetmap.org")) {
+                            return {
+                                ok: true,
+                                json: async () => [{ lat: "3.4050", lon: "-76.5410", display_name: "Cali, Valle del Cauca" }]
+                            };
+                        }
+                        return fetchOriginal(url);
+                    };
+
+                    const hidratadas = await hidratarCoordenadasRutaActiva();
+                    const recogida = hidratadas.find((p) => p.id === "SOL-500-INI");
+                    assertEqual(recogida.lat, 3.4050, "Debe geocodificar la recogida vía Nominatim");
+                    assert(!visorCoordsMock.innerHTML.includes("<img"), "Debe escapar HTML malicioso en el visor de coordenadas");
+
+                    let marcadoresInvocados = false;
+                    window.renderizarMarcadoresInteractivos = async () => { marcadoresInvocados = true; };
+                    await enfocarRecorridoContratoEnMapa();
+                    await new Promise((r) => setTimeout(r, 220));
+                    assert(marcadoresInvocados, "Debe delegar proyección de marcadores al mapa Leaflet");
+                    return "Geocoding Nominatim=3.405,-76.541, anti-XSS activo y proyección invocada";
+                });
+
+               // TEST 6: Inversión de Ruta, Aislamiento y Modal Manual
+                await correrTest("6. Aislamiento, Inversión y Modal Manual: Persistencia limpia", async () => {
+                    vincularHandlersModalesGlobales();
+
+                    await invertirSecuenciaRutaZona("NORTE-1");
+                    const aislada = await calcularRutaAisladaPorZona("NORTE-1", true);
+                    assertEqual(aislada.length, 4, "Aislamiento NORTE-1 debe retornar 4 paradas");
+                    assertEqual(aislada[0].id, "SCC-9004", "La última parada (SCC-9004) debe quedar primera tras invertir");
+                    assertEqual(aislada[3].id, "101", "La primera parada (101) debe quedar última tras invertir");
+
+                    const backupGeoCaches = {};
+                    Object.keys(localStorage).forEach((k) => {
+                        if (k.toLowerCase().includes("geocode")) {
+                            backupGeoCaches[k] = localStorage.getItem(k);
+                            localStorage.removeItem(k);
+                        }
+                    });
+
+                    window.fetch = async (url, opts) => {
+                        const u = String(url);
+                        if (u.includes("nominatim.openstreetmap.org")) {
+                            return {
+                                ok: true,
+                                json: async () => [{
+                                    lat: "3.4120",
+                                    lon: "-76.5390",
+                                    type: "house",
+                                    class: "place",
+                                    display_name: "Cali, Valle del Cauca, Colombia"
+                                }]
+                            };
+                        }
+                        if (u.includes("photon.komoot.io")) {
+                            return {
+                                ok: true,
+                                json: async () => ({
+                                    features: [{
+                                        geometry: { coordinates: [-76.5390, 3.4120] },
+                                        properties: { city: "Cali" }
+                                    }]
+                                })
+                            };
+                        }
+                        if (u.includes("overpass-api.de")) {
+                            return {
+                                ok: true,
+                                json: async () => ({
+                                    elements: [{ type: "node", id: 1, lat: 3.4120, lon: -76.5390 }]
+                                })
+                            };
+                        }
+                        return fetchOriginal(url, opts);
+                    };
+
+                    const dialogMock = document.createElement("dialog");
+                    dialogMock.id = "modal-gestion-parada";
+                    dialogMock.innerHTML = `
+                        <form id="form-gestion-parada">
+                            <input id="input-parada-id" value="" />
+                            <input id="input-parada-destinatario" value="" />
+                            <input id="input-parada-cliente" value="" />
+                            <input id="input-parada-direccion" value="" />
+                            <input id="input-parada-telefono" value="" />
+                            <input id="input-parada-ssc" value="" />
+                            <input id="input-parada-cuota" value="" />
+                            <textarea id="input-parada-observaciones"></textarea>
+                        </form>
+                    `;
+                    document.body.appendChild(dialogMock);
+
+                    try {
+                        await window.mostrarModalGestionParadaUI();
+
+                        const placaUnica = (Date.now() % 89) + 10;
+                        const direccionUnica = `Calle 25N # 6N - ${placaUnica}`;
+
+                        document.getElementById("input-parada-destinatario").value = "Prueba OSM Modal";
+                        document.getElementById("input-parada-cliente").value = "Prueba OSM Modal";
+                        document.getElementById("input-parada-direccion").value = direccionUnica;
+                        document.getElementById("input-parada-telefono").value = "3101234567";
+                        document.getElementById("input-parada-ssc").value = "SCC-OSM-99";
+                        document.getElementById("input-parada-cuota").value = "6000";
+                        document.getElementById("input-parada-observaciones").value = "Sin novedad";
+
+                        const selVia = dialogMock.querySelector("#modal-dir-via");
+                        const inpNum1 = dialogMock.querySelector("#modal-dir-num1");
+                        const inpNum2 = dialogMock.querySelector("#modal-dir-num2");
+                        const inpPlaca = dialogMock.querySelector("#modal-dir-placa");
+                        if (selVia && inpNum1 && inpNum2 && inpPlaca) {
+                            selVia.value = "Calle";
+                            inpNum1.value = "25N";
+                            inpNum2.value = "6N";
+                            inpPlaca.value = String(placaUnica);
+                            inpPlaca.dispatchEvent(new Event("input", { bubbles: true }));
+                        }
+
+                        await window.guardarYcerrarParadaManualUI();
+                        const guardadas = await obtenerParadasGuardadas();
+                        const nueva = guardadas.find((p) => p.ssc === "SCC-OSM-99");
+                        assert(Boolean(nueva), "La parada creada desde el modal debe persistir en IndexedDB");
+                        assertEqual(nueva.id, "SCC-OSM-99", "El ID normalizado debe corresponder al SSC");
+
+                        const latGuardada = Number(nueva.lat ?? nueva.coordenadas?.lat);
+                        assertEqual(latGuardada, 3.4120, "Debe asignar coordenadas de Nominatim");
+                    } finally {
+                        dialogMock.remove();
+                        Object.keys(localStorage).forEach((k) => {
+                            if (k.toLowerCase().includes("geocode")) localStorage.removeItem(k);
+                        });
+                        Object.entries(backupGeoCaches).forEach(([k, v]) => localStorage.setItem(k, v));
+                    }
+
+                    return "Inversión, aislamiento y alta manual geocodificada en IndexedDB verificados";
+                });
+                // TEST 7: Orquestador de Flujo y Cola Offline (gpsValido sin ReferenceError)
+                await correrTest("7. Orquestador de Flujo: Estados y cierre offline con gpsValido", async () => {
+                    const dataset = normalizarYOrdenarColeccionParadas(crearDatasetPrueba());
+                    await guardarRutaZonificada(dataset);
+                    await inicializarRutaPayload();
+
+                    assertEqual(obtenerIndicePedidoActivo(), 0, "Índice inicial debe ser 0");
+                    const primerId = obtenerListaPedidosGlobal()[0].id;
+
+                    await ejecutarPasoAceptarPedido(primerId);
+                    assertEqual(obtenerListaPedidosGlobal()[0].estado, "EN_CAMINO", "Debe transicionar a EN_CAMINO");
+
+                    await ejecutarPasoNotificarLlegada(primerId);
+                    assertEqual(obtenerListaPedidosGlobal()[0].estado, "LLEGADO", "Debe transicionar a LLEGADO");
+
+                    await ejecutarPasoFinalizarPedido(primerId);
+                    assertEqual(obtenerListaPedidosGlobal()[0].estado, "FINALIZADO", "Debe transicionar a FINALIZADO");
+                    assertEqual(obtenerIndicePedidoActivo(), 1, "Debe avanzar automáticamente al índice 1");
+                    assertEqual(await buscarIndiceActivo(obtenerListaPedidosGlobal()), 1, "buscarIndiceActivo debe apuntar a 1");
+
+                    assertEqual(intentosAccesoGoogleMaps, 0, "No debe haber ningún acceso a window.google durante la ejecución");
+                    return "Ciclo completo ejecutado sin ReferenceError y con 0 accesos a Google Maps";
+                });
+
+            } finally {
+                window.fetch = fetchOriginal;
+                await guardarRutaZonificada(backupIndexedDB);
+
+                if (backupLocalStorageRuta !== null) localStorage.setItem("ruta_zonificada", backupLocalStorageRuta);
+                else localStorage.removeItem("ruta_zonificada");
+
+                if (backupLocalStorageZona !== null) localStorage.setItem("zona_activa_operacion", backupLocalStorageZona);
+                else localStorage.removeItem("zona_activa_operacion");
+
+                visorCoordsMock.remove();
+                mapaContainerMock.remove();
+                if (creoAcordeon && contAcordeon) {
+                    contAcordeon.remove();
+                } else if (typeof renderizarParadasZonificadasUI === "function") {
+                    await renderizarParadasZonificadasUI(backupIndexedDB);
+                }
+            }
+
+            resultados.forEach((r) => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td class="${r.ok ? "pass" : "fail"}">${r.ok ? "✅ PASS" : "❌ FAIL"}</td>
+                    <td>${r.nombre}</td>
+                    <td>${r.detalle}</td>
+                `;
+                tbodyEl.appendChild(tr);
+            });
+
+            const aprobados = resultados.filter((r) => r.ok).length;
+            const total = resultados.length;
+            badgeEl.textContent = `Resultado: ${aprobados}/${total} pruebas superadas`;
+            badgeEl.style.color = aprobados === total ? "var(--green)" : "var(--red)";
+            log(`🏁 [FIN_SUITE]: ${aprobados}/${total} pruebas superadas.`);
+        }
+
+        document.getElementById("btn-ejecutar").addEventListener("click", ejecutarSuiteRutasOSM);
+        window.ejecutarSuiteRutasOSM = ejecutarSuiteRutasOSM;
+        window.addEventListener("DOMContentLoaded", ejecutarSuiteRutasOSM);
+    </script>
+</body>
+</html>

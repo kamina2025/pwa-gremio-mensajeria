@@ -297,7 +297,7 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
             await registrarOperacionPendienteDefensivo("finalizar_pedido", {
                 id: idPedido,
                 contratoId: paradaCerrada?.contratoId || null,
-                coords,
+                coords: gpsValido,
                 estado: "FINALIZADO"
             });
         }

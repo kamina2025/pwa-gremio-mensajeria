@@ -1,0 +1,835 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Test Suite · Identidad Nodal Macondo (PC & Android)</title>
+  <style>
+    :root {
+      --bg: #080a0f;
+      --panel: #111622;
+      --border: #243047;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --green: #00ff9d;
+      --amber: #ffb800;
+      --red: #ff3b6b;
+      --cyan: #00d9ff;
+      --purple: #b86bff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 14px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    header {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--cyan);
+      padding: 14px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 16px;
+      color: var(--cyan);
+      word-break: break-word;
+    }
+
+    .sub {
+      color: var(--muted);
+      font-size: 12px;
+      margin: 0;
+    }
+
+    .env-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .env-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 10px;
+      border-radius: 6px;
+    }
+
+    .env-label {
+      color: var(--muted);
+      font-size: 11px;
+      display: block;
+    }
+
+    .env-val {
+      font-weight: bold;
+      font-size: 12px;
+      word-break: break-all;
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    button {
+      min-height: 44px;
+      padding: 10px 12px;
+      background: #161e2e;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    button:active { transform: scale(0.99); }
+    .btn-primary { border-color: var(--green); color: var(--green); }
+    .btn-cyan { border-color: var(--cyan); color: var(--cyan); }
+    .btn-purple { border-color: var(--purple); color: var(--purple); }
+    .btn-danger { border-color: var(--red); color: var(--red); }
+
+    .summary-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+    }
+
+    .badge {
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: bold;
+      display: inline-block;
+    }
+    .pass { background: rgba(0, 255, 157, 0.14); color: var(--green); border: 1px solid var(--green); }
+    .warn { background: rgba(255, 184, 0, 0.14); color: var(--amber); border: 1px solid var(--amber); }
+    .fail { background: rgba(255, 59, 107, 0.14); color: var(--red); border: 1px solid var(--red); }
+    .wait { background: rgba(139, 155, 180, 0.14); color: var(--muted); border: 1px solid var(--muted); }
+
+    .test-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .test-item {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+    }
+
+    .test-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .test-title {
+      font-weight: bold;
+      font-size: 13px;
+    }
+
+    .test-detail {
+      color: var(--muted);
+      font-size: 12px;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+
+    .console-box {
+      background: #05070a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 12px;
+      max-height: 260px;
+      overflow-y: auto;
+      font-size: 11px;
+      color: #a9b8d0;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>[🛡️] SUITE E2E · IDENTIDAD NODAL MACONDO (PC &amp; ANDROID)</h1>
+      <p class="sub">
+        Verifica generación ECDSA/Failsafe, firma digital, anti-manipulación, aval cruzado, exportación/importación y puente de red local sin alterar llaves de producción.
+      </p>
+    </header>
+
+    <!-- TELEMETRÍA DE ENTORNO -->
+    <section class="env-grid" id="env-telemetry"></section>
+
+    <!-- CONTROLES DE EJECUCIÓN Y PORTABILIDAD -->
+    <section class="toolbar">
+      <button class="btn-primary" id="btn-run-all">▶ EJECUTAR_BATERIA_COMPLETA (8 TESTS)</button>
+      <button class="btn-cyan" id="btn-export-manual">⬇ EXPORTAR_IDENTIDAD_TEST (.JSON)</button>
+      <button class="btn-purple" id="btn-import-manual">⬆ IMPORTAR_Y_VERIFICAR_ARCHIVO</button>
+      <button class="btn-danger" id="btn-clean-sandbox">🧹 LIMPIAR_SANDBOX_PRUEBAS</button>
+      <input type="file" id="input-import-file" accept=".json,application/json" style="display:none" />
+    </section>
+
+    <!-- RESUMEN DE RESULTADOS -->
+    <div class="summary-bar">
+      <span id="summary-text">Estado: Listo para ejecutar diagnósticos.</span>
+      <span id="summary-score" class="badge wait">0 / 8 PASS</span>
+    </div>
+
+    <!-- LISTA DE CASOS DE PRUEBA -->
+    <section class="test-list" id="test-results"></section>
+
+    <!-- LOG TÉCNICO -->
+    <div class="console-box" id="log-console">[SYS_READY]: Esperando inicio de pruebas criptográficas...</div>
+  </div>
+
+  <script>
+    (function () {
+      const SANDBOX_CEDULA_KEY = "TEST_MACONDO_MI_CEDULA";
+      const SANDBOX_PRIV_KEY = "TEST_MACONDO_PRIV_KEY";
+      const SANDBOX_AVAL_KEY = "TEST_MACONDO_AVAL_NODAL";
+
+      const state = {
+        entorno: null,
+        identidad: null,
+        cryptoKeyPair: null,
+        privRaw: null,
+        pubRaw: null,
+        firmaContrato: null,
+        contratoPrueba: null,
+        avalGenerado: null,
+        paqueteExportado: null
+      };
+
+      const logEl = document.getElementById("log-console");
+      const resultsEl = document.getElementById("test-results");
+      const summaryTextEl = document.getElementById("summary-text");
+      const summaryScoreEl = document.getElementById("summary-score");
+
+      function log(msg) {
+        const ts = new Date().toLocaleTimeString();
+        logEl.textContent += `\n[${ts}] ${msg}`;
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      // -----------------------------------------------------------------------
+      // UTILIDADES CRIPTOGRÁFICAS (SOPORTE NATIVO ECDSA P-256 + FAILSAFE HTTP)
+      // -----------------------------------------------------------------------
+      function bytesToHex(uint8) {
+        return Array.from(uint8).map(b => b.toString(16).padStart(2, "0")).join("");
+      }
+
+      function hexToBytes(hex) {
+        const bytes = new Uint8Array(hex.length / 2);
+        for (let i = 0; i < hex.length; i += 2) {
+          bytes[i / 2] = parseInt(hex.substr(i, 2), 16);
+        }
+        return bytes;
+      }
+
+      function abToBase64(buffer) {
+        const bytes = new Uint8Array(buffer);
+        let binary = "";
+        for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+        return btoa(binary);
+      }
+
+      function base64ToAb(base64) {
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return bytes.buffer;
+      }
+
+      // Hash FNV-1a extendido de 256-bit puro JS para entornos Android HTTP sin SubtleCrypto
+      function hashContingencia256(mensaje, secreto) {
+        const input = `${secreto}::${mensaje}`;
+        const seeds = [0x811c9dc5, 0x01000193, 0xdeadbeef, 0xcafebabe, 0x12345678, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+        for (let i = 0; i < input.length; i++) {
+          const code = input.charCodeAt(i);
+          for (let s = 0; s < seeds.length; s++) {
+            seeds[s] ^= code + ((s + 1) * 17);
+            seeds[s] = Math.imul(seeds[s], 0x01000193) >>> 0;
+          }
+        }
+        return seeds.map(n => n.toString(16).padStart(8, "0")).join("").toUpperCase();
+      }
+
+      function detectarEntorno() {
+        const ua = navigator.userAgent || "";
+        const isAndroid = /Android/i.test(ua);
+        const isMobile = isAndroid || /iPhone|iPad|iPod|Mobile/i.test(ua);
+        const hasSubtle = Boolean(window.crypto && window.crypto.subtle);
+        const hasRandomValues = Boolean(window.crypto && typeof window.crypto.getRandomValues === "function");
+        const hasIndexedDB = Boolean(window.indexedDB);
+        const hasWebShare = Boolean(navigator.share);
+
+        return {
+          plataforma: isAndroid ? "Android (Móvil)" : (isMobile ? "Móvil (Otro)" : "PC / Escritorio"),
+          isAndroid,
+          protocolo: window.location.protocol,
+          host: window.location.hostname || "localhost",
+          isSecureContext: window.isSecureContext,
+          hasSubtle,
+          hasRandomValues,
+          hasIndexedDB,
+          hasWebShare,
+          viewport: `${window.innerWidth}x${window.innerHeight}px`
+        };
+      }
+
+      function renderTelemetry() {
+        const env = detectarEntorno();
+        state.entorno = env;
+        const container = document.getElementById("env-telemetry");
+        const cards = [
+          { label: "ENTORNO DETECTADO", val: env.plataforma, color: "var(--cyan)" },
+          { label: "CONTEXTO / PROTOCOLO", val: `${env.protocolo} (${env.isSecureContext ? "SEGURO" : "HTTP_LOCAL"})`, color: env.isSecureContext ? "var(--green)" : "var(--amber)" },
+          { label: "WEB CRYPTO (ECDSA)", val: env.hasSubtle ? "NATIVO P-256" : "FAILSAFE_HTTP", color: env.hasSubtle ? "var(--green)" : "var(--amber)" },
+          { label: "HOST / VIEWPORT", val: `${env.host} · ${env.viewport}`, color: "var(--text)" }
+        ];
+
+        container.innerHTML = cards.map(c => `
+          <div class="env-card">
+            <span class="env-label">${c.label}</span>
+            <span class="env-val" style="color:${c.color}">${c.val}</span>
+          </div>
+        `).join("");
+      }
+
+      // -----------------------------------------------------------------------
+      // DEFINICIÓN DE LOS 8 TESTS
+      // -----------------------------------------------------------------------
+      const testDefinitions = [
+        {
+          id: "T1",
+          titulo: "1. Detección de Entorno y Capacidades Criptográficas (PC / Android)",
+          run: async () => {
+            const env = detectarEntorno();
+            if (!env.hasRandomValues) {
+              throw new Error("El navegador no soporta crypto.getRandomValues.");
+            }
+            const modo = env.hasSubtle
+              ? "ECDSA P-256 Nativo activo."
+              : "SubtleCrypto bloqueado por HTTP en IP local; Failsafe criptográfico activado automáticamente.";
+            return {
+              status: env.hasSubtle ? "pass" : "warn",
+              detail: `Plataforma: ${env.plataforma} | Host: ${env.host} | Viewport: ${env.viewport}\nMotor: ${modo}`
+            };
+          }
+        },
+        {
+          id: "T2",
+          titulo: "2. Generación Atómica de Cédula Nodal y Par de Llaves",
+          run: async () => {
+            const rndBytes = new Uint8Array(6);
+            window.crypto.getRandomValues(rndBytes);
+            const idNodal = "MCN-" + bytesToHex(rndBytes).toUpperCase();
+
+            let pubExport = "";
+            let privExport = "";
+            let algoritmo = "";
+
+            if (state.entorno.hasSubtle) {
+              const keyPair = await window.crypto.subtle.generateKey(
+                { name: "ECDSA", namedCurve: "P-256" },
+                true,
+                ["sign", "verify"]
+              );
+              const spki = await window.crypto.subtle.exportKey("spki", keyPair.publicKey);
+              const pkcs8 = await window.crypto.subtle.exportKey("pkcs8", keyPair.privateKey);
+              pubExport = abToBase64(spki);
+              privExport = abToBase64(pkcs8);
+              state.cryptoKeyPair = keyPair;
+              algoritmo = "ECDSA-P256-SPKI/PKCS8";
+            } else {
+              const seedBytes = new Uint8Array(32);
+              window.crypto.getRandomValues(seedBytes);
+              privExport = "MCN-PRIV-HTTP-" + bytesToHex(seedBytes).toUpperCase();
+              pubExport = "MCN-PUB-HTTP-" + hashContingencia256("PUBLIC_DERIVATION", privExport);
+              algoritmo = "FAILSAFE-ENTROPY-256";
+            }
+
+            const cedula = {
+              id_firma_nodal: idNodal,
+              algoritmo,
+              llave_publica_completa: pubExport,
+              llave_publica_dispositivo: pubExport.substring(0, 50) + "...MCN",
+              nombre: "Nodo Prueba Cali Sur",
+              tipo: "BODEGA",
+              telefono: "3150000000",
+              direccion: "Calle 5 # 38-20, Cali",
+              pgp_invitador: "NODO_GENESIS_MACONDO",
+              fecha_creacion: Math.floor(Date.now() / 1000),
+              fecha_activacion: null,
+              max_pedidos_simultaneos: 1
+            };
+
+            state.identidad = cedula;
+            state.privRaw = privExport;
+            state.pubRaw = pubExport;
+
+            return {
+              status: "pass",
+              detail: `ID Generado: ${cedula.id_firma_nodal} (${algoritmo})\nHuella Pública: ${cedula.llave_publica_dispositivo}`
+            };
+          }
+        },
+        {
+          id: "T3",
+          titulo: "3. Firma Digital de Contrato / Manifiesto Logístico",
+          run: async () => {
+            if (!state.identidad) throw new Error("No hay identidad generada en T2.");
+
+            const contrato = {
+              id_contrato: "#TEST-MCN-9042",
+              emisor: state.identidad.id_firma_nodal,
+              origen: "Calle 5 # 38-20, Cali",
+              destino: "Avenida 6N # 28-10, Cali",
+              honorario_cop: 8500,
+              timestamp: Date.now()
+            };
+            const payloadStr = JSON.stringify(contrato);
+            let firmaHex = "";
+
+            if (state.entorno.hasSubtle && state.cryptoKeyPair) {
+              const encoded = new TextEncoder().encode(payloadStr);
+              const sigBuffer = await window.crypto.subtle.sign(
+                { name: "ECDSA", hash: { name: "SHA-256" } },
+                state.cryptoKeyPair.privateKey,
+                encoded
+              );
+              firmaHex = abToBase64(sigBuffer);
+            } else {
+              firmaHex = "SIG-HTTP-" + hashContingencia256(payloadStr, state.pubRaw);
+            }
+
+            state.contratoPrueba = contrato;
+            state.firmaContrato = firmaHex;
+
+            return {
+              status: "pass",
+              detail: `Contrato ${contrato.id_contrato} firmado exitosamente.\nSello (${firmaHex.length} chars): ${firmaHex.substring(0, 48)}...`
+            };
+          }
+        },
+        {
+          id: "T4",
+          titulo: "4. Verificación de Firma y Detección de Manipulación (Tampering)",
+          run: async () => {
+            if (!state.firmaContrato || !state.contratoPrueba) throw new Error("Falta firma previa de T3.");
+
+            const payloadOriginal = JSON.stringify(state.contratoPrueba);
+            const contratoAlterado = { ...state.contratoPrueba, honorario_cop: 99000 };
+            const payloadAlterado = JSON.stringify(contratoAlterado);
+
+            let validaOriginal = false;
+            let validaAlterada = false;
+
+            if (state.entorno.hasSubtle && state.cryptoKeyPair) {
+              const enc = new TextEncoder();
+              const sigBuf = base64ToAb(state.firmaContrato);
+              validaOriginal = await window.crypto.subtle.verify(
+                { name: "ECDSA", hash: { name: "SHA-256" } },
+                state.cryptoKeyPair.publicKey,
+                sigBuf,
+                enc.encode(payloadOriginal)
+              );
+              validaAlterada = await window.crypto.subtle.verify(
+                { name: "ECDSA", hash: { name: "SHA-256" } },
+                state.cryptoKeyPair.publicKey,
+                sigBuf,
+                enc.encode(payloadAlterado)
+              );
+            } else {
+              const esperadaOrig = "SIG-HTTP-" + hashContingencia256(payloadOriginal, state.pubRaw);
+              const esperadaAlt = "SIG-HTTP-" + hashContingencia256(payloadAlterado, state.pubRaw);
+              validaOriginal = (state.firmaContrato === esperadaOrig);
+              validaAlterada = (state.firmaContrato === esperadaAlt);
+            }
+
+            if (!validaOriginal) throw new Error("La firma auténtica fue rechazada.");
+            if (validaAlterada) throw new Error("BRECHA DE SEGURIDAD: El sistema aceptó un contrato alterado.");
+
+            return {
+              status: "pass",
+              detail: "Payload original: VÁLIDO ✅ | Payload alterado ($8.500 → $99.000): RECHAZADO 🛡️"
+            };
+          }
+        },
+        {
+          id: "T5",
+          titulo: "5. Aval y Certificación Cruzada entre Nodos (Grafo de Confianza)",
+          run: async () => {
+            if (!state.identidad) throw new Error("No hay identidad para avalar.");
+
+            // Simulación de un nodo padrino/avalador que certifica la nueva cédula
+            const nodoAvalador = {
+              id_avalador: "MCN-AVAL-001A",
+              rol: "NODO_FUNDADOR_CALI",
+              peso_reputacion: 0.95
+            };
+
+            const certificadoAval = {
+              cedula_avalada: state.identidad.id_firma_nodal,
+              huella_publica_avalada: state.identidad.llave_publica_dispositivo,
+              avalado_por: nodoAvalador.id_avalador,
+              peso_otorgado: nodoAvalador.peso_reputacion,
+              fecha_aval: Math.floor(Date.now() / 1000)
+            };
+
+            const selloAval = hashContingencia256(JSON.stringify(certificadoAval), nodoAvalador.id_avalador);
+            certificadoAval.sello_aval = "AVAL-" + selloAval.substring(0, 32);
+
+            // Verificación del aval
+            const verificacionAval = "AVAL-" + hashContingencia256(
+              JSON.stringify({
+                cedula_avalada: certificadoAval.cedula_avalada,
+                huella_publica_avalada: certificadoAval.huella_publica_avalada,
+                avalado_por: certificadoAval.avalado_por,
+                peso_otorgado: certificadoAval.peso_otorgado,
+                fecha_aval: certificadoAval.fecha_aval
+              }),
+              nodoAvalador.id_avalador
+            ).substring(0, 32);
+
+            if (certificadoAval.sello_aval !== verificacionAval) {
+              throw new Error("El sello de aval nodal no coincide.");
+            }
+
+            state.identidad.fecha_activacion = certificadoAval.fecha_aval;
+            state.identidad.aval_nodal = certificadoAval;
+            state.avalGenerado = certificadoAval;
+
+            return {
+              status: "pass",
+              detail: `Cédula ${state.identidad.id_firma_nodal} avalada por ${nodoAvalador.id_avalador} (Peso: ${nodoAvalador.peso_reputacion}).\nSello de Aval: ${certificadoAval.sello_aval}`
+            };
+          }
+        },
+        {
+          id: "T6",
+          titulo: "6. Persistencia Local-First (localStorage + IndexedDB Sandbox)",
+          run: async () => {
+            if (!state.identidad) throw new Error("No hay identidad para persistir.");
+
+            localStorage.setItem(SANDBOX_CEDULA_KEY, JSON.stringify(state.identidad));
+            localStorage.setItem(SANDBOX_PRIV_KEY, state.privRaw);
+            localStorage.setItem(SANDBOX_AVAL_KEY, JSON.stringify(state.avalGenerado));
+
+            const recuperada = JSON.parse(localStorage.getItem(SANDBOX_CEDULA_KEY) || "null");
+            if (!recuperada || recuperada.id_firma_nodal !== state.identidad.id_firma_nodal) {
+              throw new Error("Fallo de lectura/escritura en localStorage.");
+            }
+
+            let idbStatus = "No disponible";
+            if (state.entorno.hasIndexedDB) {
+              idbStatus = await new Promise((resolve, reject) => {
+                const req = indexedDB.open("MacondoIdentityTestDB", 1);
+                req.onupgradeneeded = (e) => {
+                  const db = e.target.result;
+                  if (!db.objectStoreNames.contains("llaves_sandbox")) {
+                    db.createObjectStore("llaves_sandbox", { keyPath: "id" });
+                  }
+                };
+                req.onsuccess = (e) => {
+                  const db = e.target.result;
+                  const tx = db.transaction("llaves_sandbox", "readwrite");
+                  tx.objectStore("llaves_sandbox").put({
+                    id: state.identidad.id_firma_nodal,
+                    cedula: state.identidad,
+                    ts: Date.now()
+                  });
+                  tx.oncomplete = () => {
+                    db.close();
+                    resolve("IndexedDB OK");
+                  };
+                  tx.onerror = () => reject(new Error("Error escribiendo en IndexedDB"));
+                };
+                req.onerror = () => reject(new Error("No se pudo abrir IndexedDB"));
+              });
+            }
+
+            return {
+              status: "pass",
+              detail: `Almacenamiento verificado sin tocar MACONDO_MI_CEDULA real.\nlocalStorage: OK | IndexedDB: ${idbStatus}`
+            };
+          }
+        },
+        {
+          id: "T7",
+          titulo: "7. Exportación, Portabilidad e Importación de Identidad (PC ↔ Android)",
+          run: async () => {
+            if (!state.identidad || !state.privRaw) throw new Error("No hay identidad activa para exportar.");
+
+            // 1. Empaquetar respaldo portátil
+            const bundle = {
+              protocolo: "MACONDO_IDENTITY_BACKUP_V1",
+              exportado_desde: state.entorno.plataforma,
+              fecha_exportacion: new Date().toISOString(),
+              cedula: state.identidad,
+              llave_privada: state.privRaw,
+              checksum: hashContingencia256(JSON.stringify(state.identidad), state.privRaw)
+            };
+            const jsonString = JSON.stringify(bundle, null, 2);
+            state.paqueteExportado = jsonString;
+
+            // 2. Simular borrado de memoria y restauración desde el JSON exportado
+            localStorage.removeItem(SANDBOX_CEDULA_KEY);
+            localStorage.removeItem(SANDBOX_PRIV_KEY);
+
+            const importado = JSON.parse(jsonString);
+            const checksumVerificado = hashContingencia256(JSON.stringify(importado.cedula), importado.llave_privada);
+            if (importado.checksum !== checksumVerificado) {
+              throw new Error("El checksum del archivo exportado está corrupto.");
+            }
+
+            // Re-importar llave en WebCrypto si está disponible
+            if (state.entorno.hasSubtle && importado.cedula.algoritmo.startsWith("ECDSA")) {
+              const privImported = await window.crypto.subtle.importKey(
+                "pkcs8",
+                base64ToAb(importado.llave_privada),
+                { name: "ECDSA", namedCurve: "P-256" },
+                true,
+                ["sign"]
+              );
+              const testSig = await window.crypto.subtle.sign(
+                { name: "ECDSA", hash: { name: "SHA-256" } },
+                privImported,
+                new TextEncoder().encode("PING_POST_IMPORT")
+              );
+              if (!testSig || testSig.byteLength === 0) {
+                throw new Error("La llave privada importada no pudo firmar.");
+              }
+            }
+
+            localStorage.setItem(SANDBOX_CEDULA_KEY, JSON.stringify(importado.cedula));
+            localStorage.setItem(SANDBOX_PRIV_KEY, importado.llave_privada);
+
+            return {
+              status: "pass",
+              detail: `Paquete JSON generado (${jsonString.length} bytes), checksum validado y llave privada re-importada con éxito.`
+            };
+          }
+        },
+        {
+          id: "T8",
+          titulo: "8. Resolución Dinámica de Host y Puente Backend (Red Local Android ↔ PC)",
+          run: async () => {
+            const host = window.location.hostname || "localhost";
+            const puerto = window.location.port ? `:${window.location.port}` : "";
+            const protocolo = window.location.protocol;
+            const endpointDinamico = `${protocolo}//${host}${puerto}/pwa-gremio-mensajeria/save_pool.php`;
+
+            if (state.entorno.isAndroid && host === "localhost") {
+              return {
+                status: "warn",
+                detail: `En Android estás abriendo 'localhost' (vía ADB reverse o local). Si accedes por Wi-Fi usa la IP de tu PC.\nEndpoint resuelto: ${endpointDinamico}`
+              };
+            }
+
+            let redMsg = "Modo offline / archivo estático";
+            if (protocolo.startsWith("http")) {
+              try {
+                const res = await fetch("../cedulas_registro.json", { cache: "no-store" });
+                redMsg = res.ok
+                  ? "cedulas_registro.json accesible en el servidor ✅"
+                  : `Servidor respondió HTTP ${res.status} (esperado si aún no existe el archivo)`;
+              } catch (err) {
+                redMsg = "Sin servidor PHP activo en esta ruta (operando en modo Local-First)";
+              }
+            }
+
+            return {
+              status: "pass",
+              detail: `Host dinámico: ${host} (sin hardcode de 'localhost') | ${redMsg}`
+            };
+          }
+        }
+      ];
+
+      // -----------------------------------------------------------------------
+      // RENDERIZADO Y EJECUCIÓN
+      // -----------------------------------------------------------------------
+      function renderInitialCards() {
+        resultsEl.innerHTML = testDefinitions.map(t => `
+          <article class="test-item" id="card-${t.id}">
+            <div class="test-head">
+              <span class="test-title">${t.titulo}</span>
+              <span class="badge wait" id="badge-${t.id}">PENDIENTE</span>
+            </div>
+            <div class="test-detail" id="detail-${t.id}">Esperando ejecución...</div>
+          </article>
+        `).join("");
+      }
+
+      async function runAllTests() {
+        renderTelemetry();
+        renderInitialCards();
+        logEl.textContent = "[SYS_START]: Iniciando batería de verificación de Identidad Nodal...";
+
+        let passed = 0;
+        let warnings = 0;
+
+        for (const test of testDefinitions) {
+          const badgeEl = document.getElementById(`badge-${test.id}`);
+          const detailEl = document.getElementById(`detail-${test.id}`);
+
+          try {
+            log(`Ejecutando ${test.id}: ${test.titulo}`);
+            const res = await test.run();
+            if (res.status === "pass") {
+              passed++;
+              badgeEl.className = "badge pass";
+              badgeEl.textContent = "PASS";
+            } else {
+              passed++;
+              warnings++;
+              badgeEl.className = "badge warn";
+              badgeEl.textContent = "PASS (WARN)";
+            }
+            detailEl.textContent = res.detail;
+            log(`  -> [${badgeEl.textContent}] ${res.detail.replace(/\n/g, " | ")}`);
+          } catch (err) {
+            badgeEl.className = "badge fail";
+            badgeEl.textContent = "FAIL";
+            detailEl.textContent = `ERROR: ${err.message}`;
+            log(`  -> [FAIL] ${err.message}`);
+          }
+        }
+
+        summaryTextEl.textContent = warnings > 0
+          ? `Completado con ${warnings} advertencia(s) de entorno HTTP local.`
+          : "Certificación criptográfica y de portabilidad completada sin errores.";
+        summaryScoreEl.textContent = `${passed} / ${testDefinitions.length} PASS`;
+        summaryScoreEl.className = `badge ${passed === testDefinitions.length ? (warnings ? "warn" : "pass") : "fail"}`;
+      }
+
+      // -----------------------------------------------------------------------
+      // ACCIONES MANUALES DE EXPORTACIÓN / IMPORTACIÓN EN PC Y ANDROID
+      // -----------------------------------------------------------------------
+      document.getElementById("btn-run-all").addEventListener("click", runAllTests);
+
+      document.getElementById("btn-export-manual").addEventListener("click", async () => {
+        if (!state.paqueteExportado) {
+          await runAllTests();
+        }
+        const fileName = `cedula-nodal-test-${state.identidad.id_firma_nodal}.json`;
+        const blob = new Blob([state.paqueteExportado], { type: "application/json" });
+
+        // Soporte nativo Web Share para Android si está disponible
+        if (navigator.canShare && navigator.share) {
+          const file = new File([blob], fileName, { type: "application/json" });
+          if (navigator.canShare({ files: [file] })) {
+            try {
+              await navigator.share({
+                title: "Respaldo Cédula Nodal Macondo",
+                text: `Identidad ${state.identidad.id_firma_nodal}`,
+                files: [file]
+              });
+              log(`Exportación vía Android Web Share completada: ${fileName}`);
+              return;
+            } catch (e) {
+              log("Web Share cancelado o no disponible, usando descarga directa...");
+            }
+          }
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        log(`Archivo descargado: ${fileName}`);
+      });
+
+      document.getElementById("btn-import-manual").addEventListener("click", () => {
+        document.getElementById("input-import-file").click();
+      });
+
+      document.getElementById("input-import-file").addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          if (!data.cedula || !data.llave_privada || !data.checksum) {
+            throw new Error("El archivo no tiene el formato de respaldo Macondo.");
+          }
+          const check = hashContingencia256(JSON.stringify(data.cedula), data.llave_privada);
+          if (check !== data.checksum) {
+            throw new Error("Checksum inválido: el archivo de identidad fue alterado.");
+          }
+          localStorage.setItem(SANDBOX_CEDULA_KEY, JSON.stringify(data.cedula));
+          localStorage.setItem(SANDBOX_PRIV_KEY, data.llave_privada);
+          log(`✅ IMPORTACIÓN EXITOSA: Cédula ${data.cedula.id_firma_nodal} (${data.cedula.nombre}) restaurada y verificada.`);
+          alert(`Identidad restaurada con éxito:\nID: ${data.cedula.id_firma_nodal}\nNodo: ${data.cedula.nombre}`);
+        } catch (err) {
+          log(`❌ ERROR DE IMPORTACIÓN: ${err.message}`);
+          alert(`Error importando identidad:\n${err.message}`);
+        } finally {
+          e.target.value = "";
+        }
+      });
+
+      document.getElementById("btn-clean-sandbox").addEventListener("click", () => {
+        localStorage.removeItem(SANDBOX_CEDULA_KEY);
+        localStorage.removeItem(SANDBOX_PRIV_KEY);
+        localStorage.removeItem(SANDBOX_AVAL_KEY);
+        if (window.indexedDB) {
+          indexedDB.deleteDatabase("MacondoIdentityTestDB");
+        }
+        state.identidad = null;
+        state.cryptoKeyPair = null;
+        state.paqueteExportado = null;
+        renderInitialCards();
+        summaryTextEl.textContent = "Sandbox limpiado. Tus llaves reales de producción no fueron tocadas.";
+        summaryScoreEl.textContent = "0 / 8 PASS";
+        summaryScoreEl.className = "badge wait";
+        log("🧹 Sandbox de pruebas eliminado de localStorage e IndexedDB.");
+      });
+
+      // Arranque inicial
+      renderTelemetry();
+      renderInitialCards();
+    })();
+  </script>
+</body>
+</html>

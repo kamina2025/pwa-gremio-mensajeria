@@ -1,10 +1,21 @@
 /**
  * PROTOCOLO MACONDO SOLAR - SERVICE WORKER LOCAL-FIRST
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/sw.js
- * Estrategia: App Shell Precache + Stale-While-Revalidate + Fallback Deep-Link (?track=)
+ * Estrategia: App Shell Precache + Stale-While-Revalidate + Bypass Firebase RTDB & Geocoding
  */
-const CACHE_NAME = "macondo-cliente-solar-v2.2.2";
-const ALLOWED_CDN_HOSTS = new Set(["unpkg.com"]);
+const CACHE_NAME = "macondo-cliente-solar-v2.4.0";
+const PRECACHE_TIMEOUT_MS = 8000;
+const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
+
+const HOSTS_NETWORK_ONLY = [
+  "firebaseio.com",
+  "firebasedatabase.app",
+  "project-osrm.org",
+  "openstreetmap.org",
+  "overpass-api.de",
+  "nominatim",
+  "photon.komoot.io"
+];
 
 const CORE_ASSETS = [
   "./",
@@ -12,23 +23,66 @@ const CORE_ASSETS = [
   "./style.css",
   "./script.js",
   "./manifest.json",
+
+  // Subsistemas Modulares Cliente ES6
   "./modulos/cliente-config.js",
   "./modulos/cliente-persistencia.js",
   "./modulos/cliente-tarifas-gps.js",
   "./modulos/cliente-negocios.js",
-  "./modulos/cliente-mapa-verificacion.js"
+  "./modulos/cliente-mapa-verificacion.js",
+  "./modulos/cliente-envios-remitente.js",
+  "./modulos/cliente-geocode-db.js",
+  "./modulos/cliente-constructor-direccion.js",
+  "./modulos/cliente-view-loader.js",
+  "./modulos/cliente-ui-router.js",
+  "./modulos/cliente-dom-utils.js",
+  "./modulos/cliente-receptor-bitacora.js",
+  "./modulos/cliente-perfil-ui.js",
+
+  // Vistas Parciales Modulares
+  "./vistas/solicitar.html",
+  "./vistas/negocios.html",
+  "./vistas/recibir.html",
+  "./vistas/envios.html",
+  "./vistas/perfil.html",
+  "./vistas/config.html",
+
+  // Identidad Nodal Compartida y Motor QR Offline
+  "../shared/macondo-identidad-wot.js",
+  "../shared/macondo-respaldo-ui.js",
+  "../shared/macondo-perfil-carne-ui.js",
+  "../shared/carne-ui/arbol-confianza-svg.js",
+  "../shared/carne-ui/carne-config-sanitizador.js",
+  "../shared/carne-ui/carne-estilos.js",
+  "../shared/carne-ui/qr-scanner-modal.js",
+  "../shared/carne-ui/qr-svg-generator.js"
 ];
+
+async function fetchConTimeout(url, init = {}, timeoutMs = PRECACHE_TIMEOUT_MS) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller ? controller.signal : undefined
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 // 1. Instalación y precaché tolerante del App Shell
 self.addEventListener("install", (event) => {
   console.log(`🌱 [SW_CLIENTE]: Instalando caché ${CACHE_NAME}...`);
-  self.skipWaiting();
 
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
       const resultados = await Promise.allSettled(
         CORE_ASSETS.map(async (url) => {
-          const response = await fetch(url, { cache: "reload" });
-          if (!response.ok) throw new Error(`HTTP ${response.status} en ${url}`);
+          const response = await fetchConTimeout(url, { cache: "reload" });
+          if (!response || !response.ok) {
+            throw new Error(`HTTP ${response ? response.status : "NO_RES"} en ${url}`);
+          }
           await cache.put(url, response);
         })
       );
@@ -38,6 +92,8 @@ self.addEventListener("install", (event) => {
           console.warn(`⚠️ [SW_CLIENTE_WARN]: No se precacheó ${CORE_ASSETS[idx]}:`, res.reason);
         }
       });
+
+      await self.skipWaiting();
     })
   );
 });
@@ -55,6 +111,7 @@ self.addEventListener("activate", (event) => {
               console.log(`🧹 [SW_CLIENTE]: Purgando caché antigua -> ${key}`);
               return caches.delete(key);
             }
+            return Promise.resolve(false);
           })
         )
       )
@@ -62,25 +119,33 @@ self.addEventListener("activate", (event) => {
   );
 });
 
-// 3. Interceptación de peticiones (Offline-First + Deep-Links de Destinatario)
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+// 3. Interceptación de peticiones (Network-Only para Firebase/APIs + SWR para App Shell)
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
   const url = new URL(event.request.url);
+  if (!url.protocol.startsWith("http")) return;
 
-  // Bypass estricto para Backend PHP y archivos dinámicos de estado JSON
-  if (
+  const esHostDinamico = HOSTS_NETWORK_ONLY.some((host) => url.hostname.includes(host));
+  const esBackendLocal =
     url.pathname.endsWith(".php") ||
     url.pathname.endsWith("_pedidos.json") ||
-    url.pathname.endsWith("cedulas_registro.json")
-  ) {
+    url.pathname.endsWith("cedulas_registro.json");
+
+  if (esHostDinamico || esBackendLocal) {
     event.respondWith(
-      fetch(event.request).catch(
+      fetch(event.request, { cache: "no-store" }).catch(
         () =>
-          new Response(JSON.stringify({ status: "offline", message: "Nodo operando en modo local sin conexión." }), {
-            status: 503,
-            headers: { "Content-Type": "application/json" }
-          })
+          new Response(
+            JSON.stringify({ status: "offline", message: "Nodo operando en modo local sin conexión." }),
+            { status: 503, headers: { "Content-Type": "application/json" } }
+          )
       )
     );
     return;
@@ -98,7 +163,7 @@ self.addEventListener("fetch", (event) => {
           return networkRes;
         })
         .catch(async () => {
-          const cachedApp = await caches.match("./index.html");
+          const cachedApp = await caches.match("./index.html", { ignoreSearch: true });
           return (
             cachedApp ||
             new Response("Macondo Solar: Sin conexión y sin copia local.", {
@@ -112,13 +177,15 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Recursos estáticos (CSS, JS, fuentes): Stale-While-Revalidate
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      const esOrigenCacheable = url.origin === self.location.origin || ALLOWED_CDN_HOSTS.has(url.hostname);
+  const esOrigenLocal = url.origin === self.location.origin;
+  const esOrigenCacheable = esOrigenLocal || ALLOWED_CDN_HOSTS.has(url.hostname);
 
+  event.respondWith(
+    caches.match(event.request, { ignoreSearch: esOrigenLocal }).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.ok && esOrigenCacheable) {
+          const esTipoValido = networkResponse.type === "basic" || networkResponse.type === "cors";
+          if (networkResponse && networkResponse.ok && esOrigenCacheable && esTipoValido) {
             const responseClone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
           }
@@ -128,7 +195,15 @@ self.addEventListener("fetch", (event) => {
 
       return (
         cachedResponse ||
-        fetchPromise.then((res) => res || new Response("", { status: 503, statusText: "Offline Resource Unavailable" }))
+        fetchPromise.then(
+          (res) =>
+            res ||
+            new Response("Offline Resource Unavailable", {
+              status: 503,
+              statusText: "Offline Resource Unavailable",
+              headers: { "Content-Type": "text/plain; charset=utf-8" }
+            })
+        )
       );
     })
   );

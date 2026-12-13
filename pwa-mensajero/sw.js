@@ -4,7 +4,7 @@
  * Arquitectura: Precache Core Completo + Leaflet Offline + Caché Dinámica ES6 + Bypass RTDB/OSRM
  */
 
-const CACHE_NAME = "pwa-mensajero-v2.8.2";
+const CACHE_NAME = "pwa-mensajero-v2.8.4";
 const PRECACHE_TIMEOUT_MS = 8000;
 
 const CORE_ASSETS = [
@@ -22,8 +22,12 @@ const CORE_ASSETS = [
     "./modulos/mensajero-ui.js",
     "./modulos/mensajero-rutas.js",
     "./modulos/mensajero-pwa.js",
+    "./modulos/mensajero-sidebar.js",
+    "./modulos/mensajero-importer.js",
     "./modulos/db/indexed-store.js",
     "./modulos/rutas/puente-contrato-mapa.js",
+    "./modulos/rutas/rutas-aislamiento.js",
+    "./modulos/rutas/rutas-ui-acordeon.js",
     "./modulos/ui/avisos/visor-animaciones.js",
     "./modulos/ui/avisos/avisos-controller.js",
 
@@ -34,6 +38,7 @@ const CORE_ASSETS = [
     "./modulos/mapa/mapa-mensajero-zonas.js",
     "./modulos/mapa/mapa-iconos.js",
     "./modulos/mapa/mapa-eventos.js",
+    "./modulos/mapa/mapa-buscador.js",
     "./modulos/mapa/geocoding-service.js",
     "./modulos/mapa/marcadores/mapa-overlay-orbital.js",
     "./modulos/mapa/marcadores/mapa-marcadores-acciones.js",
@@ -73,6 +78,16 @@ const CORE_ASSETS = [
     "./vistas/notificaciones/planillas.html",
     "./vistas/notificaciones/reportes.html",
 
+    // Identidad Nodal Compartida y Motor QR Offline
+    "../shared/macondo-identidad-wot.js",
+    "../shared/macondo-respaldo-ui.js",
+    "../shared/macondo-perfil-carne-ui.js",
+    "../shared/carne-ui/arbol-confianza-svg.js",
+    "../shared/carne-ui/carne-config-sanitizador.js",
+    "../shared/carne-ui/carne-estilos.js",
+    "../shared/carne-ui/qr-scanner-modal.js",
+    "../shared/carne-ui/qr-svg-generator.js",
+
     // Activos CDN Leaflet para disponibilidad offline inmediata
     "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
     "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
@@ -84,13 +99,11 @@ const HOSTS_NETWORK_ONLY = [
     "project-osrm.org",
     "openstreetmap.org",
     "overpass-api.de",
-    "nominatim"
+    "nominatim",
+    "photon.komoot.io"
 ];
 
-const CDNS_CACHEABLES = [
-    "cdnjs.cloudflare.com",
-    "cdn.jsdelivr.net"
-];
+const CDNS_CACHEABLES = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"];
 
 async function fetchConTimeout(url, init = {}, timeoutMs = PRECACHE_TIMEOUT_MS) {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -173,10 +186,10 @@ self.addEventListener("fetch", (event) => {
     if (esHostDinamico || esEndpointBackend) {
         event.respondWith(
             fetch(event.request, { cache: "no-store" }).catch(() => {
-                return new Response(
-                    JSON.stringify({ error: "offline", status: "ERR_INTERNET_DISCONNECTED" }),
-                    { status: 503, headers: { "Content-Type": "application/json" } }
-                );
+                return new Response(JSON.stringify({ error: "offline", status: "ERR_INTERNET_DISCONNECTED" }), {
+                    status: 503,
+                    headers: { "Content-Type": "application/json" }
+                });
             })
         );
         return;
@@ -194,7 +207,7 @@ self.addEventListener("fetch", (event) => {
                     return networkRes;
                 })
                 .catch(async () => {
-                    const cachedShell = await caches.match("./index2.html");
+                    const cachedShell = await caches.match("./index2.html", { ignoreSearch: true });
                     return (
                         cachedShell ||
                         new Response("Macondo Runner: Sin conexión y sin copia local.", {
@@ -215,7 +228,8 @@ self.addEventListener("fetch", (event) => {
         caches.match(event.request, { ignoreSearch: esOrigenLocal }).then((cachedResponse) => {
             const fetchPromise = fetch(event.request)
                 .then((networkResponse) => {
-                    if (networkResponse && networkResponse.ok && (esOrigenLocal || esCdnPermitido)) {
+                    const esTipoValido = networkResponse.type === "basic" || networkResponse.type === "cors";
+                    if (networkResponse && networkResponse.ok && (esOrigenLocal || esCdnPermitido) && esTipoValido) {
                         const responseToCache = networkResponse.clone();
                         caches.open(CACHE_NAME).then((cache) => {
                             cache.put(event.request, responseToCache);

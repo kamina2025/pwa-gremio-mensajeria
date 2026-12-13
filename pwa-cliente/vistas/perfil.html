@@ -1,25 +1,31 @@
+<!-- Ruta: pwa-gremio-mensajeria/pwa-cliente/vistas/perfil.html -->
+<!-- 1. CARNÉ DIGITAL UNIVERSAL, COPIA DE SEGURIDAD, CÍRCULO DE CONFIANZA, MINGAS Y MITAS -->
+<div id="macondo-perfil-universal"></div>
+
+<!-- 2. DIRECCIÓN HABITUAL Y DATOS DE AUTOCOMPLETADO PARA ENVÍOS -->
 <article class="card-solar">
   <div class="perfil-cabecera">
-    <div class="perfil-avatar" aria-hidden="true">🌻</div>
+    <div class="perfil-avatar" aria-hidden="true">📍</div>
     <div>
-      <h2 id="perfil-display-nombre" class="m-0">Ciudadano Macondo</h2>
-      <span class="texto-suave" id="perfil-display-nodo">Identidad soberana dual · Remitente y Receptor</span>
+      <h2 id="perfil-display-nombre" class="m-0">Dirección Habitual de Envío</h2>
+      <span class="texto-suave" id="perfil-display-nodo">Autocompletado rápido · Remitente y Receptor</span>
     </div>
   </div>
 
   <form id="form-perfil-ciudadano" class="mt-4" novalidate>
     <div class="form-grid-2">
       <div class="campo-grupo">
-        <label for="perfil-nombre">Tu nombre completo</label>
-        <input type="text" class="input-solar" id="perfil-nombre" placeholder="Ej: Camila Restrepo" />
+        <label for="perfil-nombre">Nombre para entregas</label>
+        <input type="text" class="input-solar" id="perfil-nombre" autocomplete="name" placeholder="Ej: Camila Restrepo" />
       </div>
       <div class="campo-grupo">
-        <label for="perfil-telefono">Tu número celular</label>
+        <label for="perfil-telefono">Celular WhatsApp (10 dígitos)</label>
         <input
           type="tel"
           class="input-solar"
           id="perfil-telefono"
           inputmode="numeric"
+          autocomplete="tel"
           maxlength="10"
           placeholder="Ej: 3151234567" />
       </div>
@@ -32,6 +38,7 @@
         type="text"
         class="input-solar"
         id="perfil-direccion"
+        autocomplete="street-address"
         placeholder="Ej: Cra 15 # 28-40, Barrio Obrero, Cali" />
     </div>
 
@@ -41,7 +48,7 @@
     </div>
 
     <div class="acciones-formulario mt-4">
-      <button type="submit" class="btn-solar btn-solar-primario">💾 Guardar Identidad en este Dispositivo</button>
+      <button type="submit" class="btn-solar btn-solar-primario">🌻 Guardar Dirección y Sincronizar Carné</button>
     </div>
   </form>
 </article>

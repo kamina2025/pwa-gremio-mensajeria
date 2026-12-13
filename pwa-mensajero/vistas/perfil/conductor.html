@@ -1,13 +1,17 @@
 <!-- Ruta: pwa-mensajero/vistas/perfil/conductor.html -->
 <header class="cyber-header">
-    <h3>_PERFIL_CONDUCTOR_Y_VEHICULO</h3>
+    <h3>_IDENTIDAD_NODAL_Y_VEHICULO</h3>
 </header>
 
+<!-- 1. CARNÉ DIGITAL UNIVERSAL, COPIA DE SEGURIDAD, CÍRCULO DE CONFIANZA, MINGAS Y MITAS -->
+<div id="macondo-perfil-mensajero"></div>
+
+<!-- 2. FICHA OPERATIVA DEL CONDUCTOR Y VEHÍCULO -->
 <form id="form-perfil-conductor" class="form-cyber" onsubmit="window.manejarGuardarPerfil?.(event)">
     
     <!-- DATOS PERSONALES -->
     <fieldset class="cyber-fieldset">
-        <legend class="label">_DATOS_PERSONALES</legend>
+        <legend class="label">_FICHA_OPERATIVA_CONDUCTOR</legend>
         <div class="grid-form">
             <div class="input-group">
                 <label for="perfil-nombre">NOMBRE COMPLETO</label>
@@ -29,7 +33,7 @@
         <legend class="label">_DATOS_VEHICULO</legend>
         <div class="grid-form">
             <div class="input-group">
-                <label for="perfil-placa">PLACA DE LA MOTO</label>
+                <label for="perfil-placa">PLACA DE LA MOTO / VEHÍCULO</label>
                 <input type="text" id="perfil-placa" class="input-cyber input-terminal uppercase" autocapitalize="characters" autocomplete="off" placeholder="Ej. ABC123D" maxlength="8" required />
             </div>
         </div>
@@ -50,7 +54,7 @@
         <div class="input-group-doc">
             <label for="doc-soat">SOAT (FOTO / PDF)</label>
             <input type="file" id="doc-soat" class="input-file-cyber" accept="image/*,application/pdf" />
-            <label for="perfil-soat-vencimiento">FECHA VENCIMIENTO SOAT</label>
+            <label for="perfil-soat-vencimiento">FECHA VENCIMIENTO SOAT <span id="badge-vigencia-soat"></span></label>
             <input type="date" id="perfil-soat-vencimiento" class="input-cyber input-terminal" />
             <div id="prev-soat" class="preview-box"></div>
         </div>
@@ -59,7 +63,7 @@
         <div class="input-group-doc">
             <label for="doc-tecno">REVISIÓN TECNOMECÁNICA (FOTO / PDF)</label>
             <input type="file" id="doc-tecno" class="input-file-cyber" accept="image/*,application/pdf" />
-            <label for="perfil-tecno-vencimiento">FECHA VENCIMIENTO TECNOMECÁNICA</label>
+            <label for="perfil-tecno-vencimiento">FECHA VENCIMIENTO TECNOMECÁNICA <span id="badge-vigencia-tecno"></span></label>
             <input type="date" id="perfil-tecno-vencimiento" class="input-cyber input-terminal" />
             <div id="prev-tecno" class="preview-box"></div>
         </div>
@@ -67,7 +71,7 @@
 
     <div class="acciones-form">
         <button type="submit" class="cyber-btn btn-terminal btn-crypto btn-guardar-perfil" style="width: 100%; min-height: 46px; touch-action: manipulation;">
-            <i class="fa-solid fa-floppy-disk"></i> _GUARDAR_PERFIL
+            <i class="fa-solid fa-floppy-disk"></i> _GUARDAR_FICHA_Y_SINCRONIZAR
         </button>
     </div>
 

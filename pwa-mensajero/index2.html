@@ -5,7 +5,7 @@
         <meta charset="UTF-8" />
         <meta
             name="viewport"
-            content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+            content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
         <meta name="theme-color" content="#0c080f" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -38,41 +38,46 @@
             referrerpolicy="no-referrer"
             defer></script>
 
-        <!-- Librerías de Ingestión Local Diferidas -->
-        <script
-            src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"
-            crossorigin="anonymous"
-            defer></script>
-        <script
-            src="https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js"
-            crossorigin="anonymous"
-            defer></script>
-        <script
-            src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
-            crossorigin="anonymous"
-            referrerpolicy="no-referrer"
-            defer></script>
-
-        <!-- Librerías de Generación de Canvas y PDF Diferidas -->
-        <script
-            src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"
-            crossorigin="anonymous"
-            referrerpolicy="no-referrer"
-            defer></script>
-        <script
-            src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"
-            crossorigin="anonymous"
-            referrerpolicy="no-referrer"
-            defer></script>
-
-        <!-- Puente Diferido para Inicialización del Lienzo Leaflet -->
+        <!-- Cargador Bajo Demanda de Librerías Pesadas (Evita bloqueo en redes móviles/offline) -->
         <script>
-            window.inicializarMapaMensajero = function (idContenedor) {
-                if (typeof window.inicializarMapaMensajeroModulo === "function") {
-                    return window.inicializarMapaMensajeroModulo(idContenedor);
+            window.__LIBS_EXTERNAS__ = {
+                xlsx: "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js",
+                tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js",
+                pdfjs: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js",
+                html2canvas: "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js",
+                jspdf: "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"
+            };
+
+            window.cargarLibreriaBajoDemanda = function (clave) {
+                const url = window.__LIBS_EXTERNAS__[clave];
+                if (!url) return Promise.reject(new Error("Librería no registrada: " + clave));
+                const existente = document.querySelector(`script[data-lib-key="${clave}"]`);
+                if (existente) {
+                    return existente.dataset.loaded === "true"
+                        ? Promise.resolve()
+                        : new Promise((res, rej) => {
+                              existente.addEventListener("load", res, { once: true });
+                              existente.addEventListener("error", rej, { once: true });
+                          });
                 }
+                return new Promise((resolve, reject) => {
+                    const s = document.createElement("script");
+                    s.src = url;
+                    s.crossOrigin = "anonymous";
+                    s.dataset.libKey = clave;
+                    s.onload = () => {
+                        s.dataset.loaded = "true";
+                        resolve();
+                    };
+                    s.onerror = () => reject(new Error("Fallo cargando librería offline/red: " + clave));
+                    document.head.appendChild(s);
+                });
+            };
+
+            // Puente Diferido para Inicialización del Lienzo Leaflet
+            window.inicializarMapaMensajero = function (idContenedor) {
                 const intentarArranque = () => {
-                    if (typeof window.inicializarMapaMensajeroModulo === "function") {
+                    if (typeof window.L !== "undefined" && typeof window.inicializarMapaMensajeroModulo === "function") {
                         window.inicializarMapaMensajeroModulo(idContenedor);
                         return true;
                     }
@@ -80,6 +85,7 @@
                 };
                 if (!intentarArranque()) {
                     document.addEventListener("modulosCargados", intentarArranque, { once: true });
+                    window.addEventListener("load", intentarArranque, { once: true });
                 }
                 return null;
             };
@@ -169,7 +175,7 @@
                     class="contenedor-pestana"
                     data-include="vistas/notificaciones/reportes.html"></div>
 
-                <!-- Vista: Perfil del Conductor y Vehículo -->
+                <!-- Vista: Perfil del Conductor, Carné Digital y Mingas/Mitas -->
                 <div
                     id="pestana-perfil-conductor"
                     class="contenedor-pestana"
@@ -192,6 +198,11 @@
 
         <!-- Cargador de Vistas HTML y Registro de Service Worker -->
         <script src="./app.js"></script>
+
+        <!-- Ecosistema Universal de Identidad, Respaldo, Web of Trust, Minga y Mita (Diferido tras app.js) -->
+        <script src="../shared/macondo-identidad-wot.js" defer></script>
+        <script src="../shared/macondo-respaldo-ui.js" defer></script>
+        <script src="../shared/macondo-perfil-carne-ui.js" defer></script>
 
         <!-- Subsistemas Modulares ES6 -->
         <script type="module" src="./modulos/rutas/puente-contrato-mapa.js"></script>

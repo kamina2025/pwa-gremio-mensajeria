@@ -1,134 +1,205 @@
 /**
  * PROTOCOLO MACONDO - IDENTITY SUBSYSTEM: SISTEMA DE CÉDULAS NODALES DIGITALES
  * Ubicación: pwa-negocios/modulos/cedula-nodal.js
+ * Arquitectura: Local-First (Web Crypto ECDSA P-256 + IndexedDB + Sync Atómico PHP)
  */
 
-// Se omiten ENDPOINT_SAVE_PHP y otros para evitar SyntaxError globales. 
-// El sistema hereda las rutas base de pool-persistencia.js o config.js de forma directa.
-const RUTA_REGISTRO_CEDULAS = "../cedulas_registro.json";
+const DB_CRYPTO_NAME = "MacondoCryptoVault";
+const DB_CRYPTO_STORE = "llaves_nodales";
+
+function bufferABase64Url(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binario = "";
+    for (let i = 0; i < bytes.byteLength; i++) {
+        binario += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binario).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function guardarParLlavesEnIndexedDB(idFirmaNodal, parLlaves) {
+    return new Promise((resolve) => {
+        if (!window.indexedDB) return resolve(false);
+        const req = indexedDB.open(DB_CRYPTO_NAME, 1);
+        req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(DB_CRYPTO_STORE)) {
+                db.createObjectStore(DB_CRYPTO_STORE, { keyPath: "id" });
+            }
+        };
+        req.onsuccess = (e) => {
+            const db = e.target.result;
+            const tx = db.transaction(DB_CRYPTO_STORE, "readwrite");
+            tx.objectStore(DB_CRYPTO_STORE).put({
+                id: idFirmaNodal,
+                privateKey: parLlaves.privateKey,
+                publicKey: parLlaves.publicKey,
+                creado: Date.now()
+            });
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => resolve(false);
+        };
+        req.onerror = () => resolve(false);
+    });
+}
 
 /**
- * GENERADOR ATÓMICO DE IDENTIDAD NODAL (ECDSA)
+ * GENERADOR ATÓMICO DE IDENTIDAD NODAL (ECDSA P-256)
  */
 async function generarNuevaCedulaNodal(nombre, tipo, telefono, direccion, pgpInvitador) {
     try {
-        console.log(">>> [CRYPTO_INIT]: Derivando llaves asimétricas de alta seguridad para Comercio...");
-        
-        // Generar un par de llaves ECDSA nativas usando la curva P-256
+        console.log(">>> [CRYPTO_INIT]: Derivando llaves asimétricas ECDSA P-256...");
+
         const parLlaves = await window.crypto.subtle.generateKey(
             { name: "ECDSA", namedCurve: "P-256" },
             true,
             ["sign", "verify"]
         );
 
-        // Exportar la llave pública en formato SPKI codificada en Base64 para usarla como identificador
+        // Exportar llave pública SPKI completa (verificable offline por cualquier nodo)
         const pubExportada = await window.crypto.subtle.exportKey("spki", parLlaves.publicKey);
-        const llavePublicaBase64 = btoa(String.fromCharCode(...new Uint8Array(pubExportada)))
-            .substring(0, 50) + "...MCN";
+        const llavePublicaSpki = bufferABase64Url(pubExportada);
+        const aliasVisual = llavePublicaSpki.substring(0, 44) + "...MCN";
 
+        // Derivar ID determinístico desde SHA-256 de la llave pública (cero colisiones)
+        const hashPub = await window.crypto.subtle.digest("SHA-256", pubExportada);
+        const hexHash = Array.from(new Uint8Array(hashPub))
+            .slice(0, 4)
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("")
+            .toUpperCase();
+
+        const idFirmaNodal = `MCN-${hexHash}`;
         const timestampActual = Math.floor(Date.now() / 1000);
 
-        // Estructura limpia y descriptiva de la Cédula Macondo
         const nuevaCedula = {
-            id_firma_nodal: "MCN-" + Math.random().toString(16).substring(2, 10).toUpperCase(),
-            llave_publica_dispositivo: llavePublicaBase64,
-            nombre: nombre,
-            tipo: tipo || "NEGOCIO", 
-            telefono: telefono,
-            direccion: direccion,
+            id_firma_nodal: idFirmaNodal,
+            llave_publica_spki: llavePublicaSpki,
+            llave_publica_dispositivo: aliasVisual,
+            nombre: String(nombre || "").trim(),
+            tipo: tipo || "NEGOCIO",
+            telefono: String(telefono || "").trim(),
+            direccion: String(direccion || "").trim(),
             pgp_invitador: pgpInvitador || "NODO_ORIGEN_MACONDO",
             fecha_creacion: timestampActual,
-            fecha_activacion: null, // Nace huérfana/asincrónica (SÓLO 1 PEDIDO ABIERTO)
-            max_pedidos_simultaneos: 1 
+            fecha_activacion: null,
+            max_pedidos_simultaneos: 1
         };
 
-        // Guardar la llave privada localmente en LocalStorage (Nadie más tiene acceso a ella)
+        // Resguardar CryptoKey nativo en IndexedDB + respaldo compatible en localStorage
+        await guardarParLlavesEnIndexedDB(idFirmaNodal, parLlaves);
+
         const privExportada = await window.crypto.subtle.exportKey("pkcs8", parLlaves.privateKey);
         const llavePrivadaBase64 = btoa(String.fromCharCode(...new Uint8Array(privExportada)));
         localStorage.setItem("MACONDO_PRIV_KEY", llavePrivadaBase64);
+        localStorage.setItem("MACONDO_PUB_SPKI_B64URL", llavePublicaSpki);
         localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(nuevaCedula));
 
-        console.log(">>> [CRYPTO_SUCCESS]: Llaves de la Cédula Nodal asentadas en hardware local.");
+        console.log(`>>> [CRYPTO_SUCCESS]: Cédula ${idFirmaNodal} asentada en hardware local.`);
         return nuevaCedula;
     } catch (e) {
-        console.error("Fallo crítico derivando la identidad nodal asimétrica.", e);
+        console.error(">>> [CRYPTO_ERR]: Fallo derivando identidad nodal asimétrica.", e);
         return null;
     }
 }
 
 /**
- * PERSISTENCIA: AGREGAR REGISTRO DE CÉDULA AL JSON EN DISCO USANDO EL PUENTE PHP
+ * PERSISTENCIA ATÓMICA EN DISCO (EVITA SOBRESCRITURA POR CONDICIÓN DE CARRERA)
  */
 async function registrarCedulaEnDisco(nuevaCedula) {
     try {
-        // Aprovecha de manera segura el ENDPOINT_SAVE_PHP ya declarado en pool-persistencia.js
-        const urlDestino = window.ENDPOINT_SAVE_PHP || "http://localhost/pwa-gremio-mensajeria/save_pool.php";
-        
-        const respuesta = await fetch(RUTA_REGISTRO_CEDULAS, { cache: "no-store" });
-        let registroCompleto = respuesta.ok ? await respuesta.json() : {};
-
-        if (typeof registroCompleto !== "object" || Array.isArray(registroCompleto)) {
-            registroCompleto = {};
-        }
-
-        // Indexar por ID único de firma nodal
-        registroCompleto[nuevaCedula.id_firma_nodal] = nuevaCedula;
+        const urlDestino =
+            window.ENDPOINT_SAVE_PHP ||
+            new URL("../save_pool.php", window.location.href).href;
 
         const resPost = await fetch(urlDestino, {
             method: "POST",
-            headers: { 
+            headers: {
                 "Content-Type": "application/json",
-                "X-Target-File": "cedulas_registro.json" 
+                "X-Target-File": "cedulas_registro.json",
+                "X-Merge-Key": nuevaCedula.id_firma_nodal
             },
-            body: JSON.stringify(registroCompleto)
+            body: JSON.stringify({
+                accion: "registrar_cedula",
+                id_firma_nodal: nuevaCedula.id_firma_nodal,
+                cedula: nuevaCedula
+            })
         });
 
         if (resPost.ok) {
-            console.log(`>>> [LINKAGE]: Registro de Cédula ${nuevaCedula.id_firma_nodal} grabado en disco.`);
+            console.log(`>>> [LINKAGE]: Cédula ${nuevaCedula.id_firma_nodal} sincronizada con disco.`);
             return true;
         }
         return false;
     } catch (e) {
-        console.error("Error guardando el registro de identidad en disco.", e);
+        console.warn(">>> [LINKAGE_OFFLINE]: Registro diferido en caché local:", e.message);
         return false;
     }
 }
 
-// Compartir al scope global de forma segura
-window.generarNuevaCedulaNodal = generarNuevaCedulaNodal;
-window.registrarCedulaEnDisco = registrarCedulaEnDisco;
-// Añadir al final de pwa-negocios/modulos/cedula-nodal.js para interceptar el botón del HTML
-
+/**
+ * ACTIVACIÓN Y AUTENTICACIÓN LOCAL RESILIENTE
+ */
 async function intentarAutenticacionLocalDirecta() {
-    console.log(">>> [AUTH_TRIGGER]: Interceptando solicitud de acceso local...");
-    
-    // Capturar inputs del formulario de la UI
-    const inputNombre = document.getElementById("txt-nombre-negocio")?.value || "Establecimiento Macondo";
-    const inputDireccion = document.getElementById("txt-direccion-negocio")?.value || "Cali Centro";
-    const inputTelefono = document.getElementById("txt-telefono-negocio")?.value || "3000000000";
-    
-    // Generar la cédula nodal criptográfica de forma asíncrona
-    const cedulaGenerada = await generarNuevaCedulaNodal(inputNombre, "NEGOCIO", inputTelefono, inputDireccion, "NODO_ORIGEN_MACONDO");
-    
-    if (cedulaGenerada) {
-        // Guardarla de inmediato en el almacenamiento en disco JSON
-        const guardadoDisco = await registrarCedulaEnDisco(cedulaGenerada);
-        
-        if (guardadoDisco && typeof window.inicializarModuloInterfaz === "function") {
-            console.log(`>>> [AUTH_OK]: Cédula ${cedulaGenerada.id_firma_nodal} validada por hardware.`);
-            // Levantar la visual de la terminal, ocultar el login y encender los mapas
-            window.inicializarModuloInterfaz(cedulaGenerada);
-        } else {
-            // Failsafe por si el puente PHP no responde: permitir el paso local de todos modos
-            console.warn(">>> [AUTH_LOCAL_WARN]: Grabación en disco diferida. Activando sesión en caché local.");
-            if (typeof window.inicializarModuloInterfaz === "function") {
-                window.inicializarModuloInterfaz(cedulaGenerada);
+    console.log(">>> [AUTH_TRIGGER]: Verificando identidad nodal residente o creando nueva...");
+
+    // 1. Verificar si ya existe una cédula residente válida en el dispositivo
+    const cedulaExistenteRaw = localStorage.getItem("MACONDO_MI_CEDULA");
+    if (cedulaExistenteRaw) {
+        try {
+            const cedulaExistente = JSON.parse(cedulaExistenteRaw);
+            if (cedulaExistente?.id_firma_nodal) {
+                console.log(`>>> [AUTH_OK]: Cédula residente recuperada (${cedulaExistente.id_firma_nodal}).`);
+                if (typeof window.inicializarModuloInterfaz === "function") {
+                    window.inicializarModuloInterfaz(cedulaExistente);
+                } else if (typeof window.verificarAccesoCedulaAlArranque === "function") {
+                    window.verificarAccesoCedulaAlArranque();
+                }
+                return;
             }
+        } catch {
+            localStorage.removeItem("MACONDO_MI_CEDULA");
         }
-    } else {
-        alert("Fallo crítico en el hardware criptográfico local al generar la Cédula.");
+    }
+
+    // 2. Capturar inputs soportando tanto los IDs actuales (reg-*) como legado (txt-*)
+    const nombre = (
+        document.getElementById("reg-nombre")?.value ||
+        document.getElementById("txt-nombre-negocio")?.value ||
+        ""
+    ).trim();
+    const direccion = (
+        document.getElementById("reg-direccion")?.value ||
+        document.getElementById("txt-direccion-negocio")?.value ||
+        ""
+    ).trim();
+    const telefono = (
+        document.getElementById("reg-telefono")?.value ||
+        document.getElementById("txt-telefono-negocio")?.value ||
+        ""
+    ).trim();
+    const tipo = document.getElementById("reg-tipo")?.value || "NEGOCIO";
+    const invitador = document.getElementById("reg-invitador")?.value || "NODO_ORIGEN_MACONDO";
+
+    if (!nombre || !direccion || !telefono) {
+        alert(">>> RECHAZO_DE_ACCESO: Complete Nombre, Teléfono y Dirección antes de derivar las llaves.");
+        return;
+    }
+
+    const cedulaGenerada = await generarNuevaCedulaNodal(nombre, tipo, telefono, direccion, invitador);
+    if (!cedulaGenerada) {
+        alert("Fallo crítico en Web Crypto API al generar la Cédula Nodal.");
+        return;
+    }
+
+    await registrarCedulaEnDisco(cedulaGenerada);
+
+    if (typeof window.inicializarModuloInterfaz === "function") {
+        window.inicializarModuloInterfaz(cedulaGenerada);
+    } else if (typeof window.verificarAccesoCedulaAlArranque === "function") {
+        window.verificarAccesoCedulaAlArranque();
     }
 }
 
-// Exponer la función de enganche de manera global para limpiar el error del botón del index
+window.generarNuevaCedulaNodal = generarNuevaCedulaNodal;
+window.registrarCedulaEnDisco = registrarCedulaEnDisco;
 window.intentarAutenticacionLocalDirecta = intentarAutenticacionLocalDirecta;

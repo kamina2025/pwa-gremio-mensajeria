@@ -59,6 +59,33 @@ if (typeof window !== "undefined") {
     console.log(`🌐 [CONFIG_ENDPOINT]: API local configurada -> ${window.ENDPOINT_API_PHP}`);
 }
 
+// --- HELPER: MONTAR CARNÉ DIGITAL, WOT, MINGAS Y MITAS EN PERFIL MENSAJERO ---
+function montarCarneDigitalMensajeroUI() {
+    const vistaPerfil = document.getElementById("pestana-perfil-conductor");
+    if (!vistaPerfil) return;
+
+    let contenedor = document.getElementById("macondo-perfil-mensajero");
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = "macondo-perfil-mensajero";
+        contenedor.style.marginBottom = "16px";
+        vistaPerfil.prepend(contenedor);
+    }
+
+    if (typeof window.renderizarInterfazCarneMacondo === "function") {
+        window.renderizarInterfazCarneMacondo("macondo-perfil-mensajero", {
+            rol: "MENSAJERO",
+            onCarneListo: (carne) => {
+                // Autocompletar campos básicos del formulario de conductor si existen
+                const inpNombre = document.querySelector("#pestana-perfil-conductor input[name='nombre'], #perfil-nombre-conductor");
+                const inpTel = document.querySelector("#pestana-perfil-conductor input[name='telefono'], #perfil-telefono-conductor");
+                if (inpNombre && !inpNombre.value) inpNombre.value = carne.nombre;
+                if (inpTel && !inpTel.value) inpTel.value = carne.telefono;
+            }
+        });
+    }
+}
+
 // --- 2. CONTROL DE BARRA INFERIOR CON MUTEX ANTI-CARRERA ---
 let cargandoBarraPromesa = null;
 
@@ -131,6 +158,7 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
         planillas: "pestana-notificaciones-planillas",
         reportes: "pestana-notificaciones-reportes",
         conductor: "pestana-perfil-conductor",
+        carne: "pestana-perfil-conductor",
         "selector-modalidad": "pestana-selector-modalidad",
         "pedido-actual": "pestana-pedido-actual",
         "pedidos-en-pool": "pestana-en-pool",
@@ -192,6 +220,7 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
         cargarPlanillasReportadasUI();
     } else if (targetId === "pestana-perfil-conductor") {
         cargarPerfilUI();
+        montarCarneDigitalMensajeroUI();
     } else if (targetId === "pestana-monedero-saldo" || targetId === "pestana-monedero-historial") {
         if (typeof window.calcularYRenderizarLibro === "function") {
             window.calcularYRenderizarLibro();
@@ -275,6 +304,7 @@ Object.assign(window, {
     refrescarLienzoMapa,
     cargarPerfilUI,
     manejarGuardarPerfil,
+    montarCarneDigitalMensajeroUI,
     cambiarPestanaPlanillas,
     cargarPlanillasReportadasUI,
     ejecutarPasoAceptarPedido,
@@ -301,6 +331,7 @@ async function inicializarConsolaYMenu() {
     try {
         const vistaInicial = resolverVistaInicialPorModalidad();
         inicializarControlSidebar();
+        montarCarneDigitalMensajeroUI();
 
         if (ImportadorMasivoMensajero?.vincularEscuchas) {
             ImportadorMasivoMensajero.vincularEscuchas();
@@ -438,24 +469,33 @@ function resolverClaveParada(parada) {
 
 function obtenerDatosConductorLocal() {
     let perfilObj = {};
+    let carneObj = {};
     try {
         const raw = localStorage.getItem("perfil_conductor_macondo") || localStorage.getItem("MACONDO_PERFIL_CONDUCTOR");
         if (raw) perfilObj = JSON.parse(raw);
     } catch {
         perfilObj = {};
     }
+    try {
+        const rawCarne = localStorage.getItem("MACONDO_MI_CEDULA");
+        if (rawCarne) carneObj = JSON.parse(rawCarne);
+    } catch {
+        carneObj = {};
+    }
 
     return {
         nombre:
             perfilObj.nombreCompleto ||
             perfilObj.nombre ||
+            carneObj.nombre ||
             localStorage.getItem("nombreMensajero") ||
             "Mensajero Acreditado",
         placa:
             perfilObj.placa ||
             perfilObj.placaVehiculo ||
             localStorage.getItem("placaMensajero") ||
-            "MXX-000"
+            "MXX-000",
+        codigoCarne: carneObj.codigo || "SIN_CARNE"
     };
 }
 
@@ -628,6 +668,7 @@ window.generarPlanillaDesdeRuta = async () => {
         fecha: new Date().toLocaleDateString("es-CO"),
         nombreMensajero: conductor.nombre,
         placaMensajero: conductor.placa,
+        codigoCarneMacondo: conductor.codigoCarne,
         estadoScc: paradasActuales.every((p) => p.estado === "FINALIZADO" || p.estado === "ENTREGADO")
             ? "Entregado"
             : "Devuelto",

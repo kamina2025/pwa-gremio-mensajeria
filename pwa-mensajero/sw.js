@@ -4,11 +4,11 @@
  * Arquitectura: Precache Core Completo + Leaflet Offline + Caché Dinámica ES6 + Bypass RTDB/OSRM
  */
 
-const CACHE_NAME = "pwa-mensajero-v2.8.4";
+const CACHE_PREFIX = "pwa-mensajero-";
+const CACHE_NAME = `${CACHE_PREFIX}v2.9.6`;
 const PRECACHE_TIMEOUT_MS = 8000;
 
 const CORE_ASSETS = [
-    "./",
     "./index2.html",
     "./manifest.json",
     "./icon-512.png",
@@ -18,6 +18,9 @@ const CORE_ASSETS = [
     // Subsistemas Core ES6
     "./modulos/firebase-pool-config.js",
     "./modulos/mensajero-persistencia.js",
+    "./modulos/persistencia/contrato-normalizador.js",
+    "./modulos/persistencia/ruta-local-store.js",
+    "./modulos/persistencia/pool-transito-sync.js",
     "./modulos/libro-contable.js",
     "./modulos/mensajero-ui.js",
     "./modulos/mensajero-rutas.js",
@@ -28,6 +31,7 @@ const CORE_ASSETS = [
     "./modulos/rutas/puente-contrato-mapa.js",
     "./modulos/rutas/rutas-aislamiento.js",
     "./modulos/rutas/rutas-ui-acordeon.js",
+    "./modulos/rutas/modo-pedido-hud.js",
     "./modulos/ui/avisos/visor-animaciones.js",
     "./modulos/ui/avisos/avisos-controller.js",
 
@@ -38,7 +42,6 @@ const CORE_ASSETS = [
     "./modulos/mapa/mapa-mensajero-zonas.js",
     "./modulos/mapa/mapa-iconos.js",
     "./modulos/mapa/mapa-eventos.js",
-    "./modulos/mapa/mapa-buscador.js",
     "./modulos/mapa/geocoding-service.js",
     "./modulos/mapa/marcadores/mapa-overlay-orbital.js",
     "./modulos/mapa/marcadores/mapa-marcadores-acciones.js",
@@ -87,6 +90,11 @@ const CORE_ASSETS = [
     "../shared/carne-ui/carne-estilos.js",
     "../shared/carne-ui/qr-scanner-modal.js",
     "../shared/carne-ui/qr-svg-generator.js",
+    "../shared/identidad-wot/wot-crypto-core.js",
+    "../shared/identidad-wot/wot-identidad-respaldo.js",
+    "../shared/identidad-wot/wot-arbol-humanidad.js",
+    "../shared/identidad-wot/wot-minga-mita.js",
+    "../shared/identidad-wot/wot-qr-protocolo.js",
 
     // Activos CDN Leaflet para disponibilidad offline inmediata
     "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css",
@@ -126,7 +134,7 @@ self.addEventListener("install", (event) => {
             const resultados = await Promise.allSettled(
                 CORE_ASSETS.map(async (url) => {
                     const response = await fetchConTimeout(url, { cache: "reload" });
-                    if (!response || !response.ok) {
+                    if (!response || response.status !== 200) {
                         throw new Error(`HTTP ${response ? response.status : "NO_RES"} en ${url}`);
                     }
                     await cache.put(url, response);
@@ -151,13 +159,12 @@ self.addEventListener("activate", (event) => {
             .keys()
             .then((keys) =>
                 Promise.all(
-                    keys.map((key) => {
-                        if (key !== CACHE_NAME) {
+                    keys
+                        .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+                        .map((key) => {
                             console.log(`🗑️ [SW]: Eliminando caché obsoleta -> ${key}`);
                             return caches.delete(key);
-                        }
-                        return Promise.resolve(false);
-                    })
+                        })
                 )
             )
             .then(() => self.clients.claim())
@@ -172,6 +179,7 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("fetch", (event) => {
     if (event.request.method !== "GET") return;
+    if (event.request.headers.has("range")) return;
 
     const url = new URL(event.request.url);
     if (!url.protocol.startsWith("http")) return;
@@ -200,7 +208,7 @@ self.addEventListener("fetch", (event) => {
         event.respondWith(
             fetch(event.request)
                 .then((networkRes) => {
-                    if (networkRes && networkRes.ok) {
+                    if (networkRes && networkRes.status === 200) {
                         const clone = networkRes.clone();
                         caches.open(CACHE_NAME).then((cache) => cache.put("./index2.html", clone));
                     }
@@ -229,7 +237,7 @@ self.addEventListener("fetch", (event) => {
             const fetchPromise = fetch(event.request)
                 .then((networkResponse) => {
                     const esTipoValido = networkResponse.type === "basic" || networkResponse.type === "cors";
-                    if (networkResponse && networkResponse.ok && (esOrigenLocal || esCdnPermitido) && esTipoValido) {
+                    if (networkResponse && networkResponse.status === 200 && (esOrigenLocal || esCdnPermitido) && esTipoValido) {
                         const responseToCache = networkResponse.clone();
                         caches.open(CACHE_NAME).then((cache) => {
                             cache.put(event.request, responseToCache);

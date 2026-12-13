@@ -1,8 +1,37 @@
 <!-- Ruta: pwa-mensajero/vistas/pedidos/pedido-actual.html -->
 <div class="vista-header">
     <h2>// PEDIDO ACTUAL EN CURSO</h2>
-    <h3>Control paso a paso del recorrido: Recogida (Inicio) → Entrega (Final)</h3>
+    <h3>Control auditado paso a paso: Recogida (Inicio) → Entrega (Final)</h3>
 </div>
+
+<!-- PANEL DE CANDADOS OPERATIVOS EN TIEMPO REAL (GPS + LLAMADAS + FOTO SHA-256 + PGP) -->
+<section class="panel-maquina" style="margin-bottom: 12px; border-color: var(--neon-green, #39ff14);">
+    <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+        <span style="color: var(--neon-green, #39ff14); font-weight: bold;">[AUDITORÍA_DE_CAMPO_EN_VIVO]</span>
+        <button
+            type="button"
+            class="btn-terminal"
+            onclick="window.abrirModalNovedad?.()"
+            style="min-height: 36px; padding: 4px 10px; border-color: var(--neon-magenta, #ff3366); color: var(--neon-magenta, #ff3366); font-size: 0.72rem; touch-action: manipulation;">
+            ⚠️ REPORTAR NOVEDAD
+        </button>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 6px; font-family: 'Fira Code', monospace; font-size: 0.74rem;">
+        <div id="audit-badge-gps" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #00e5ff;">
+            📡 GPS: VERIFICANDO...
+        </div>
+        <div id="audit-badge-call" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #39ff14;">
+            📞 LLAMADAS: 0
+        </div>
+        <div id="audit-badge-foto" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #ffb300;">
+            📷 TESTIGO FOTO: PENDIENTE
+        </div>
+        <div id="audit-badge-pgp" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #d2a8ff;">
+            🔐 PGP / WoT: LISTO
+        </div>
+    </div>
+</section>
 
 <!-- VISOR DE VECTORES GPS INICIO Y FINAL -->
 <section class="panel-maquina" style="margin-bottom: 12px; border-color: var(--neon-blue, #00e5ff);">

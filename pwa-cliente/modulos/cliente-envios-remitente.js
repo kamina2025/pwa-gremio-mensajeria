@@ -28,6 +28,7 @@ import { actualizarResumenPedidoNegocio } from "./cliente-negocios.js";
 import { setTextoSeguro, generarIdContratoUnico } from "./cliente-dom-utils.js";
 
 const ultimasCoordsAprendidas = { ORIGEN: "", DESTINO: "" };
+const timersAprendizajePin = { ORIGEN: null, DESTINO: null };
 const secuenciaGeocoding = { ORIGEN: 0, DESTINO: 0, NEGOCIO: 0 };
 const ultimaFirmaConsulta = { ORIGEN: "", DESTINO: "", NEGOCIO: "" };
 let despachandoContrato = false;
@@ -55,27 +56,43 @@ export function guardarAprendizajePinMapa(tipoPunto, lat, lng, inmediato = false
     const inputId = tipoPunto === "ORIGEN" ? "comun-origen" : "comun-destino";
     const inputEl = document.getElementById(inputId);
     const direccion = inputEl?.value?.trim();
-    if (!direccion || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if (!direccion || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+        console.warn(`⚠️ [GEO_DB_LEARN]: Datos insuficientes para aprender pin ${tipoPunto}.`, { direccion, lat, lng });
+        return;
+    }
 
     const latFixed = Number(lat.toFixed(6));
     const lngFixed = Number(lng.toFixed(6));
     const firmaActual = `${direccion.toLowerCase()}|${latFixed},${lngFixed}`;
 
     if (ultimasCoordsAprendidas[tipoPunto] === firmaActual) return;
-    ultimasCoordsAprendidas[tipoPunto] = firmaActual;
 
-    const estructura = obtenerEstructuraDesdeInput(inputEl) || {};
-    console.log(
-        `📌 [GEO_DB_LEARN]: Guardando punto verificado ${tipoPunto} -> "${direccion}" (${latFixed}, ${lngFixed})`
-    );
+    const persistir = () => {
+        ultimasCoordsAprendidas[tipoPunto] = firmaActual;
+        const estructura = obtenerEstructuraDesdeInput(inputEl) || {};
+        console.log(
+            `📌 [GEO_DB_LEARN]: Guardando punto verificado ${tipoPunto} -> "${direccion}" (${latFixed}, ${lngFixed})`
+        );
 
-    registrarCoordenadaVerificada({
-        direccion,
-        estructura,
-        lat: latFixed,
-        lng: lngFixed,
-        fuente: inmediato ? "PEDIDO_CONFIRMADO" : "PIN_CLIENTE"
-    });
+        registrarCoordenadaVerificada({
+            direccion,
+            estructura,
+            lat: latFixed,
+            lng: lngFixed,
+            fuente: inmediato ? "PEDIDO_CONFIRMADO" : "PIN_CLIENTE"
+        });
+    };
+
+    if (timersAprendizajePin[tipoPunto]) {
+        clearTimeout(timersAprendizajePin[tipoPunto]);
+        timersAprendizajePin[tipoPunto] = null;
+    }
+
+    if (inmediato) {
+        persistir();
+    } else {
+        timersAprendizajePin[tipoPunto] = setTimeout(persistir, 600);
+    }
 }
 
 export function inicializarConstructoresDireccionCliente() {
@@ -251,6 +268,7 @@ export async function capturarGeolocalizacion(campo) {
 }
 
 export async function calcularTarifaSoberanaReal() {
+    console.log("🧮 [TARIFA_SOBERANA]: Iniciando cálculo de tarifa...");
     const remNombre = document.getElementById("remitente-nombre")?.value.trim() || "";
     const remTel = limpiarTelefonoColombia(document.getElementById("remitente-tel")?.value);
     const origen = document.getElementById("comun-origen")?.value.trim() || "";
@@ -261,7 +279,15 @@ export async function calcularTarifaSoberanaReal() {
     const tipoEnvio = document.getElementById("comun-tipo-envio")?.value || "paquete_pequeno";
 
     if (!remNombre || !remTel || !origen || !destNombre || !destTel || !destino || !carga) {
-        console.warn("⚠️ [TARIFA_SOBERANA]: Campos obligatorios incompletos en formulario.");
+        console.warn("⚠️ [TARIFA_SOBERANA]: Campos obligatorios incompletos en formulario.", {
+            remNombre: Boolean(remNombre),
+            remTel: Boolean(remTel),
+            origen: Boolean(origen),
+            destNombre: Boolean(destNombre),
+            destTel: Boolean(destTel),
+            destino: Boolean(destino),
+            carga: Boolean(carga)
+        });
         alert("🌿 Completa los datos de recogida, entrega y descripción del paquete para calcular tu envío.");
         return;
     }
@@ -329,7 +355,10 @@ export function recalcularSiActivo() {
 }
 
 export async function lanzarPedidoComun(onPedidoCreado) {
-    if (despachandoContrato) return;
+    if (despachandoContrato) {
+        console.warn("⏳ [POOL_TX]: Despacho en curso, ignorando doble envío.");
+        return;
+    }
 
     if (!estadoCliente.ultimaCotizacion) {
         await calcularTarifaSoberanaReal();
@@ -339,6 +368,7 @@ export async function lanzarPedidoComun(onPedidoCreado) {
     const remTelLimpio = limpiarTelefonoColombia(document.getElementById("remitente-tel")?.value);
     const destTelLimpio = limpiarTelefonoColombia(document.getElementById("destinatario-tel")?.value);
     if (!esCelularColombiaValido(remTelLimpio) || !esCelularColombiaValido(destTelLimpio)) {
+        console.warn("⚠️ [POOL_TX]: Teléfono inválido al lanzar pedido.", { remTelLimpio, destTelLimpio });
         alert("📱 Verifica los números de WhatsApp antes de lanzar el pedido (10 dígitos empezando en 3).");
         return;
     }
@@ -448,6 +478,7 @@ export async function lanzarPedidoComun(onPedidoCreado) {
 }
 
 function mostrarConfirmacionEnvio(pedido) {
+    console.log("🎉 [POOL_TX]: Mostrando panel de confirmación para contrato ->", pedido.id);
     const panel = document.getElementById("panel-contrato-activo");
     const btnWaMensajero = document.getElementById("btn-whatsapp-directo");
     const btnWaDestinatario = document.getElementById("btn-whatsapp-destinatario");

@@ -6,14 +6,22 @@
 
 <section class="panel-maquina" style="margin-bottom: 12px;">
     <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-        <div>
-            <span style="color: var(--crypto-secure, #00ff66); font-weight: bold;">[NODO_POOL: FIREBASE_LIVE]</span>
-            <span id="badge-pool-contador" style="margin-left: 8px; color: var(--neon-blue, #00e5ff); font-family: monospace;">
-                0 DISPONIBLES
-            </span>
+        <div style="display: flex; flex-direction: column; gap: 3px;">
+            <div>
+                <span id="badge-pool-estado-red" style="color: var(--crypto-secure, #00ff66); font-weight: bold;">
+                    [NODO_POOL: FIREBASE_LIVE]
+                </span>
+                <span id="badge-pool-contador" style="margin-left: 8px; color: var(--neon-blue, #00e5ff); font-family: monospace;">
+                    0 DISPONIBLES
+                </span>
+            </div>
+            <small id="badge-pool-ultima-sync" style="color: var(--text-muted, #9aa4b2); font-family: monospace; font-size: 0.72rem;">
+                Sincronización: pendiente...
+            </small>
         </div>
 
         <button
+            id="btn-actualizar-pool"
             type="button"
             class="btn-terminal btn-crypto"
             onclick="window.sincronizarYRenderizarPool?.()"
@@ -24,7 +32,7 @@
     </div>
 </section>
 
-<div id="pool-pedidos-dinamico">
+<div id="pool-pedidos-dinamico" aria-live="polite">
     <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
         [POOL_SYNC] Consultando ofertas abiertas en la red Macondo...
     </div>

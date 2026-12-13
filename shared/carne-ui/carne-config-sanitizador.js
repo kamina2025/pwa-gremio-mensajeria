@@ -81,7 +81,8 @@ export function leerJSONStorage(clave, fallback) {
     try {
         const raw = localStorage.getItem(clave);
         return raw ? JSON.parse(raw) : fallback;
-    } catch {
+    } catch (err) {
+        console.warn(`⚠️ [CARNE_SANITIZADOR]: Error leyendo JSON en [${clave}]:`, err);
         return fallback;
     }
 }
@@ -98,7 +99,8 @@ export function normalizarCodigoNodo(codigoRaw) {
             const b64 = b64Url.replace(/-/g, "+").replace(/_/g, "/");
             const json = JSON.parse(atob(b64));
             if (json?.iss) return String(json.iss).toUpperCase();
-        } catch {
+        } catch (err) {
+            console.warn("⚠️ [CARNE_SANITIZADOR]: Token MCNQR1 malformado:", err);
             return "MCN-VERIFICADO";
         }
     }

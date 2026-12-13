@@ -65,22 +65,50 @@ function inyectarEstilosTacticosOSM() {
     document.head.appendChild(style);
 }
 
-export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
+function limpiarInstanciaHuerfana(mapa) {
+    try {
+        if (mapa && typeof mapa.remove === "function") {
+            mapa.remove();
+        }
+    } catch (_) {}
+    window.mapaMensajero = null;
+    window.mapaInstancia = null;
+    window.mapaInstanciaGlobal = null;
+    window.mapaVisorInstancia = null;
+}
+
+function esInstanciaMapaConectada(mapa, contenedorEsperado) {
+    if (!mapa || typeof mapa.getContainer !== "function") return false;
+    const contActual = mapa.getContainer();
+    if (!contActual || !document.body.contains(contActual)) return false;
+    if (contenedorEsperado && contActual !== contenedorEsperado) return false;
+    return true;
+}
+
+export function inicializarMapaMensajero(idContenedor = "mapa-mensajero-view") {
+    // Priorizar el lienzo interno #mapa-mensajero-view inyectado por vistas/ruta/mapa-activa.html
     const contenedorMapa =
-        document.getElementById(idContenedor) ||
         document.getElementById("mapa-mensajero-view") ||
-        document.getElementById("mapa-fullscreen-container") ||
+        document.getElementById(idContenedor) ||
         document.getElementById("map");
 
+    // Si aún no se ha inyectado vistas/ruta/mapa-activa.html, esperar sin montar sobre el wrapper padre
     if (!contenedorMapa) return null;
 
-    if (window.mapaMensajero || window.mapaInstancia || window.mapaInstanciaGlobal) {
-        const mapaActivo = window.mapaMensajero || window.mapaInstancia || window.mapaInstanciaGlobal;
-        if (typeof mapaActivo.invalidateSize === "function") {
-            mapaActivo.invalidateSize();
+    const mapaExistente =
+        window.mapaMensajero || window.mapaInstancia || window.mapaInstanciaGlobal || window.mapaVisorInstancia;
+
+    if (mapaExistente) {
+        if (esInstanciaMapaConectada(mapaExistente, contenedorMapa)) {
+            if (typeof mapaExistente.invalidateSize === "function") {
+                mapaExistente.invalidateSize();
+            }
+            refrescarLienzoMapa();
+            return mapaExistente;
         }
-        refrescarLienzoMapa();
-        return mapaActivo;
+        // El DOM fue reemplazado por app.js: purgar la instancia desconectada antes de re-instanciar
+        console.warn("♻️ [MAPA_VISOR]: Contenedor DOM reemplazado detectado. Re-montando lienzo Leaflet...");
+        limpiarInstanciaHuerfana(mapaExistente);
     }
 
     if (typeof L === "undefined" || typeof L.map !== "function") {
@@ -94,8 +122,8 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
             observadorResizeContenedor = new ResizeObserver((entries) => {
                 for (const entry of entries) {
                     if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
-                        const mapa = window.mapaMensajero || window.mapaInstancia || window.mapaInstanciaGlobal;
-                        if (!mapa) {
+                        const mapa = obtenerInstanciaMapa();
+                        if (!mapa || !esInstanciaMapaConectada(mapa, entry.target)) {
                             inicializarMapaMensajero(entry.target.id || idContenedor);
                         } else {
                             mapa.invalidateSize();
@@ -119,6 +147,12 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
     try {
         inyectarEstilosTacticosOSM();
         contenedorMapa.classList.add("macondo-osm-dark");
+
+        // Evitar error de Leaflet si el nodo ya tenía _leaflet_id residual
+        if (contenedorMapa._leaflet_id) {
+            delete contenedorMapa._leaflet_id;
+            contenedorMapa.innerHTML = "";
+        }
 
         const instancia = L.map(contenedorMapa, {
             center: [3.4516467, -76.5319854],
@@ -153,8 +187,10 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
         }
 
         setTimeout(() => {
-            instancia.invalidateSize();
-            refrescarLienzoMapa();
+            if (esInstanciaMapaConectada(instancia, contenedorMapa)) {
+                instancia.invalidateSize();
+                refrescarLienzoMapa();
+            }
         }, 60);
 
         if (typeof desplegarZonaMensajeroEnMapa === "function") {
@@ -165,6 +201,8 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
             const { listaPedidos, indiceActivo } = window.pendientesParaRenderizar;
             window.pendientesParaRenderizar = null;
             actualizarPuntosEnMapa(listaPedidos, indiceActivo);
+        } else if (typeof recargarMapaCompleto === "function") {
+            recargarMapaCompleto();
         }
 
         inicializarSeguimientoGPS();
@@ -179,13 +217,14 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero") {
 }
 
 export function obtenerInstanciaMapa() {
-    return (
+    const mapa =
         window.mapaMensajero ||
         window.mapaInstancia ||
         window.mapaInstanciaGlobal ||
         window.mapaVisorInstancia ||
-        null
-    );
+        null;
+    const cont = document.getElementById("mapa-mensajero-view");
+    return esInstanciaMapaConectada(mapa, cont) ? mapa : null;
 }
 
 if (typeof window !== "undefined") {
@@ -202,7 +241,7 @@ if (typeof window !== "undefined") {
     window.obtenerInstanciaMapa = obtenerInstanciaMapa;
 
     document.addEventListener("modulosCargados", () => {
-        if (!obtenerInstanciaMapa()) inicializarMapaMensajero();
+        inicializarMapaMensajero("mapa-mensajero-view");
     });
 }
 

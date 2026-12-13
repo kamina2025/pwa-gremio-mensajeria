@@ -18,8 +18,12 @@ import { setTextoSeguro } from "./cliente-dom-utils.js";
 
 function obtenerCarneActivo() {
     try {
-        return JSON.parse(localStorage.getItem("MACONDO_MI_CEDULA") || "null");
-    } catch {
+        const raw = localStorage.getItem("MACONDO_MI_CEDULA");
+        const carne = raw ? JSON.parse(raw) : null;
+        console.log("🪪 [PERFIL_CIUDADANO]: Lectura de MACONDO_MI_CEDULA ->", carne ? { codigo: carne.codigo, direccion: carne.direccion, barrio: carne.barrio } : null);
+        return carne;
+    } catch (err) {
+        console.error("❌ [PERFIL_CIUDADANO]: Error parseando MACONDO_MI_CEDULA:", err);
         return null;
     }
 }
@@ -30,15 +34,19 @@ function sincronizarCarneConPerfilCiudadano(carne) {
     const actualizado = {
         nombre: carne.nombre || perfilActual.nombre || "",
         telefono: String(carne.telefono || perfilActual.telefono || "").replace(/\D/g, ""),
-        direccion: perfilActual.direccion || "",
+        direccion: carne.direccion || perfilActual.direccion || "",
         barrio: carne.barrio || perfilActual.barrio || ""
     };
+    console.log("🔄 [PERFIL_CIUDADANO]: Sincronizando Carné PGP -> Perfil Local:", actualizado);
     guardarPerfilLocal(actualizado);
 }
 
 function montarContenedorCarneEnVistaPerfil() {
     const vistaPerfil = document.getElementById("vista-perfil");
-    if (!vistaPerfil) return;
+    if (!vistaPerfil) {
+        console.warn("⚠️ [PERFIL_CIUDADANO]: No se encontró #vista-perfil en el DOM.");
+        return;
+    }
 
     let contenedor = document.getElementById("macondo-perfil-universal");
     if (!contenedor) {
@@ -52,15 +60,19 @@ function montarContenedorCarneEnVistaPerfil() {
         window.renderizarInterfazCarneMacondo("macondo-perfil-universal", {
             rol: "CIUDADANO",
             onCarneListo: (nuevoCarne) => {
+                console.log("🪪 [PERFIL_CIUDADANO]: Callback onCarneListo ejecutado ->", nuevoCarne);
                 sincronizarCarneConPerfilCiudadano(nuevoCarne);
                 cargarPerfilCiudadanoUI();
                 aplicarPreferenciasIniciales();
             }
         });
+    } else {
+        console.warn("⚠️ [PERFIL_CIUDADANO]: window.renderizarInterfazCarneMacondo aún no está disponible.");
     }
 }
 
 export function cargarPerfilCiudadanoUI() {
+    console.log("📋 [PERFIL_CIUDADANO]: Cargando UI de perfil ciudadano...");
     montarContenedorCarneEnVistaPerfil();
 
     const carne = obtenerCarneActivo();
@@ -68,17 +80,30 @@ export function cargarPerfilCiudadanoUI() {
 
     const nombreFinal = perfil.nombre || carne?.nombre || "";
     const telFinal = perfil.telefono || carne?.telefono || "";
+    const dirFinal = perfil.direccion || carne?.direccion || "";
     const barrioFinal = perfil.barrio || carne?.barrio || "";
+
+    console.log("📋 [PERFIL_CIUDADANO]: Valores resueltos para formulario ->", {
+        nombreFinal,
+        telFinal,
+        dirFinal,
+        barrioFinal
+    });
 
     const elNombre = document.getElementById("perfil-nombre");
     const elTel = document.getElementById("perfil-telefono");
     const elDir = document.getElementById("perfil-direccion");
     const elBarrio = document.getElementById("perfil-barrio");
 
-    if (elNombre && nombreFinal) elNombre.value = nombreFinal;
-    if (elTel && telFinal) elTel.value = telFinal;
-    if (elDir && perfil.direccion) elDir.value = perfil.direccion;
-    if (elBarrio && barrioFinal) elBarrio.value = barrioFinal;
+    if (elNombre) elNombre.value = nombreFinal;
+    if (elTel) elTel.value = telFinal;
+    if (elDir) {
+        elDir.value = dirFinal;
+        if (dirFinal) {
+            sincronizarValorEnConstructor("perfil-direccion", dirFinal);
+        }
+    }
+    if (elBarrio) elBarrio.value = barrioFinal;
 
     if (nombreFinal) setTextoSeguro("perfil-display-nombre", nombreFinal);
     if (barrioFinal || carne?.codigo) {
@@ -89,30 +114,57 @@ export function cargarPerfilCiudadanoUI() {
 
 export function guardarPerfilCiudadano(event) {
     if (event) event.preventDefault();
-    const telLimpio = String(document.getElementById("perfil-telefono")?.value || "").replace(/\D/g, "");
+    console.group("💾 [PERFIL_CIUDADANO]: Ejecutando guardarPerfilCiudadano...");
+
+    const elNombre = document.getElementById("perfil-nombre");
+    const elTel = document.getElementById("perfil-telefono");
+    const elDir = document.getElementById("perfil-direccion");
+    const elBarrio = document.getElementById("perfil-barrio");
+
+    console.log("🔍 [PERFIL_CIUDADANO]: Nodos DOM detectados ->", {
+        nombreExiste: Boolean(elNombre),
+        telExiste: Boolean(elTel),
+        dirExiste: Boolean(elDir),
+        barrioExiste: Boolean(elBarrio),
+        valorCrudoDir: elDir?.value
+    });
+
+    const telLimpio = String(elTel?.value || "").replace(/\D/g, "");
     if (telLimpio && !/^3\d{9}$/.test(telLimpio)) {
+        console.warn("⚠️ [PERFIL_CIUDADANO]: Guardado abortado por validación de teléfono:", telLimpio);
+        console.groupEnd();
         alert("📱 Verifica tu número de WhatsApp: debe tener 10 dígitos y empezar en 3 (ej. 3001234567).");
         return;
     }
 
     const perfil = {
-        nombre: document.getElementById("perfil-nombre")?.value.trim() || "",
+        nombre: elNombre?.value.trim() || "",
         telefono: telLimpio,
-        direccion: document.getElementById("perfil-direccion")?.value.trim() || "",
-        barrio: document.getElementById("perfil-barrio")?.value.trim() || ""
+        direccion: elDir?.value.trim() || "",
+        barrio: elBarrio?.value.trim() || ""
     };
-    guardarPerfilLocal(perfil);
 
-    // Sincronizar cambios básicos en el Carné Digital si ya está activo
+    const guardadoOk = guardarPerfilLocal(perfil);
+    console.log("✅ [PERFIL_CIUDADANO]: Resultado guardarPerfilLocal ->", guardadoOk, perfil);
+
+    // Sincronizar cambios (incluida la dirección) en el Carné Digital PGP
     const carne = obtenerCarneActivo();
     if (carne) {
         if (perfil.nombre) carne.nombre = perfil.nombre;
         if (perfil.telefono) carne.telefono = perfil.telefono;
+        carne.direccion = perfil.direccion;
         if (perfil.barrio) carne.barrio = perfil.barrio;
         localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carne));
+        console.log("🪪 [PERFIL_CIUDADANO]: MACONDO_MI_CEDULA actualizado con dirección ->", {
+            codigo: carne.codigo,
+            direccion: carne.direccion,
+            barrio: carne.barrio
+        });
+    } else {
+        console.info("ℹ️ [PERFIL_CIUDADANO]: No hay Carné PGP activo aún; dirección guardada solo en perfil local.");
     }
 
-    console.log("🌻 [PERFIL_CIUDADANO]: Perfil y Carné sincronizados ->", perfil);
+    console.groupEnd();
     cargarPerfilCiudadanoUI();
     alert("🌻 Datos guardados en tu dispositivo y sincronizados con tu Carné Digital.");
 }
@@ -124,7 +176,9 @@ export async function autocompletarDesdePerfil(navegarFn) {
     const nombre = perfil.nombre || carne?.nombre || "";
     const telefono = perfil.telefono || carne?.telefono || "";
     const barrio = perfil.barrio || carne?.barrio || "";
-    const direccion = perfil.direccion || "";
+    const direccion = perfil.direccion || carne?.direccion || "";
+
+    console.log("⚡ [PERFIL_AUTO]: Intentando autocompletar envío ->", { nombre, telefono, barrio, direccion });
 
     if (!nombre && !telefono && !direccion) {
         alert("🌻 Aún no has creado tu Carné ni guardado datos en 'Mi Perfil'. Complétalos una vez para usarlos con un toque.");
@@ -181,7 +235,7 @@ export function aplicarPreferenciasIniciales() {
         const nombre = perfil.nombre || carne?.nombre || "";
         const telefono = perfil.telefono || carne?.telefono || "";
         const barrio = perfil.barrio || carne?.barrio || "";
-        const direccion = perfil.direccion || "";
+        const direccion = perfil.direccion || carne?.direccion || "";
 
         const elRemNombre = document.getElementById("remitente-nombre");
         const elRemTel = document.getElementById("remitente-tel");
@@ -197,19 +251,21 @@ export function aplicarPreferenciasIniciales() {
             elOrigen.value = dirCompleta;
             sincronizarValorEnConstructor("comun-origen", dirCompleta);
             estadoCliente.coordsOrigen = null;
+            console.log("🌻 [PERFIL_PREFS]: Dirección inicial aplicada en #comun-origen ->", dirCompleta);
         }
     }
 }
 
 export async function exportarDatosLocales() {
-    // Si tiene Carné Digital activo, ofrece descargar el respaldo cifrado .macondo con PIN
-    if (obtenerCarneActivo() && typeof window.descargarArchivoCarneMacondo === "function") {
+    const carneActivo = obtenerCarneActivo();
+    if (carneActivo && typeof window.descargarArchivoCarneMacondo === "function") {
         const usarCifrado = confirm(
             "Tienes un Carné Digital activo.\n\n" +
             "• Aceptar: Descargar Copia de Seguridad Cifrada (.macondo) con PIN (Recomendado).\n" +
             "• Cancelar: Descargar solo historial de envíos en JSON."
         );
         if (usarCifrado) {
+            console.log("🔐 [BACKUP_CIUDADANO]: Exportando Carné PGP cifrado con dirección ->", carneActivo.direccion);
             await window.descargarArchivoCarneMacondo();
             return;
         }
@@ -220,7 +276,7 @@ export async function exportarDatosLocales() {
         perfil: obtenerPerfilCiudadano(),
         envios: obtenerEnviosLocales()
     };
-    console.log("💾 [BACKUP_CIUDADANO]: Exportando respaldo JSON local...");
+    console.log("💾 [BACKUP_CIUDADANO]: Exportando respaldo JSON local ->", respaldo.perfil);
     const blob = new Blob([JSON.stringify(respaldo, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

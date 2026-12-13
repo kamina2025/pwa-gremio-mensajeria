@@ -5,6 +5,7 @@
 
 import { cargarVistasModulares } from "./modulos/cliente-view-loader.js";
 import { inicializarDelegacionEventosUI } from "./modulos/cliente-ui-router.js";
+import { estadoCliente } from "./modulos/cliente-config.js";
 import {
     inicializarNegociosAliados,
     seleccionarCategoriaNegocio,
@@ -56,16 +57,26 @@ import {
 
 console.log("🌱 [CLIENTE_SCRIPT]: Módulo principal de Macondo Solar cargado.");
 
+const FIREBASE_RTDB_BASE = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
+const notificacionesMostradasCliente = new Set();
+let usarCanalRespaldoTransito = false;
+
 let appInicializada = false;
 
-const navegarVistaApp = (idVista) =>
-    navegarVista(idVista, {
+function sanitizarClaveFirebaseCliente(id) {
+    return String(id || "").trim().replace(/[.#$\[\]\/]/g, "_");
+}
+
+const navegarVistaApp = (idVista) => {
+    console.log("🧭 [CLIENTE_NAV]: Navegando a vista ->", idVista);
+    return navegarVista(idVista, {
         "vista-solicitar": () => actualizarMapaVerificacionCliente(),
         "vista-negocios": () => renderizarNegociosAliadosUI(),
         "vista-envios": () => renderizarMisEnviosUI(navegarVistaApp),
         "vista-recibir": () => renderizarChipsRapidosReceptor(),
         "vista-perfil": () => cargarPerfilCiudadanoUI()
     });
+};
 
 const refrescarBitacoraYReceptor = () => {
     renderizarMisEnviosUI(navegarVistaApp);
@@ -99,6 +110,131 @@ const handlersUI = {
     limpiarHistorialEnvios: () => limpiarHistorialEnvios(refrescarBitacoraYReceptor),
     guardarAprendizajePinMapa
 };
+
+function mostrarBannerPresenciaMensajero(texto) {
+    let banner = document.getElementById("banner-presencia-mensajero-pwa");
+    if (!banner) {
+        banner = document.createElement("div");
+        banner.id = "banner-presencia-mensajero-pwa";
+        banner.setAttribute("role", "status");
+        banner.setAttribute("aria-live", "assertive");
+        banner.style.cssText =
+            "position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:99999;width:min(94vw,460px);" +
+            "background:#0d1117;border:1.5px solid #39ff14;color:#e6ffed;padding:12px 14px;border-radius:10px;" +
+            "font-family:'Fira Code',monospace;font-size:0.8rem;box-shadow:0 8px 24px rgba(0,255,102,0.28);";
+        document.body.appendChild(banner);
+    }
+
+    banner.replaceChildren();
+
+    const wrapper = document.createElement("div");
+    wrapper.style.cssText = "display:flex;justify-content:space-between;align-items:flex-start;gap:10px;";
+
+    const info = document.createElement("div");
+    const titulo = document.createElement("strong");
+    titulo.style.cssText = "color:#39ff14;display:block;margin-bottom:4px;";
+    titulo.textContent = "📡 AVISO EN VIVO MACONDO";
+
+    const cuerpo = document.createElement("span");
+    cuerpo.textContent = texto;
+
+    info.append(titulo, cuerpo);
+
+    const btnCerrar = document.createElement("button");
+    btnCerrar.type = "button";
+    btnCerrar.setAttribute("aria-label", "Cerrar aviso");
+    btnCerrar.style.cssText = "background:transparent;border:none;color:#9ab;font-size:1rem;cursor:pointer;";
+    btnCerrar.textContent = "✕";
+    btnCerrar.addEventListener("click", () => banner.remove());
+
+    wrapper.append(info, btnCerrar);
+    banner.appendChild(wrapper);
+
+    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    if ("Notification" in window && Notification.permission === "granted") {
+        new Notification("Macondo Mensajería", { body: texto });
+    }
+}
+
+async function consultarNotificacionContrato(claveFb) {
+    const encodedKey = encodeURIComponent(claveFb);
+
+    if (!usarCanalRespaldoTransito) {
+        const resp = await fetch(`${FIREBASE_RTDB_BASE}/notificaciones_pedidos/${encodedKey}.json`, {
+            cache: "no-store"
+        });
+
+        if (resp.status === 401 || resp.status === 403) {
+            usarCanalRespaldoTransito = true;
+            console.info(
+                "ℹ️ [NOTIF_CLIENTE]: Nodo /notificaciones_pedidos sin permiso público; conmutando a /transito_pedidos."
+            );
+        } else if (resp.ok) {
+            return await resp.json();
+        }
+    }
+
+    // Respaldo automático sobre /transito_pedidos/{clave}/presenciaMensajero
+    const respTransito = await fetch(
+        `${FIREBASE_RTDB_BASE}/transito_pedidos/${encodedKey}/presenciaMensajero.json`,
+        { cache: "no-store" }
+    );
+    if (!respTransito.ok) return null;
+    return await respTransito.json();
+}
+
+export function iniciarMonitorNotificacionesPedidoCliente() {
+    if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => null);
+    }
+
+    const revisar = async () => {
+        if (!navigator.onLine) return;
+
+        const enviosLocales = JSON.parse(localStorage.getItem("macondo_envios_cliente") || "[]");
+        const idsRemitente = new Set(
+            enviosLocales
+                .filter((e) => !["FINALIZADA", "FINALIZADO", "ENTREGADO", "CANCELADO"].includes(String(e?.estado || "").toUpperCase()))
+                .map((e) => String(e?.id || "").trim().replace(/^#+/, "").toUpperCase())
+                .filter(Boolean)
+        );
+
+        const idReceptorActivo = String(estadoCliente?.contratoEnRecepcionId || "")
+            .trim()
+            .replace(/^#+/, "")
+            .toUpperCase();
+
+        const contratosAMonitorear = new Set(idsRemitente);
+        if (idReceptorActivo) contratosAMonitorear.add(idReceptorActivo);
+
+        // Si el usuario no tiene pedidos activos ni recepción abierta, no hacer peticiones
+        if (contratosAMonitorear.size === 0) return;
+
+        for (const idUpper of contratosAMonitorear) {
+            try {
+                const claveFb = sanitizarClaveFirebaseCliente(`#${idUpper}`);
+                const notif = await consultarNotificacionContrato(claveFb);
+                if (!notif || !notif.etapa || !notif.timestamp) continue;
+
+                const huella = `${idUpper}_${notif.etapa}_${notif.timestamp}`;
+                if (notificacionesMostradasCliente.has(huella)) continue;
+
+                notificacionesMostradasCliente.add(huella);
+                const esDestinatario = Boolean(idReceptorActivo) && idReceptorActivo === idUpper;
+                const mensaje = esDestinatario ? notif.mensajeDestinatario : notif.mensajeRemitente;
+                if (mensaje) mostrarBannerPresenciaMensajero(mensaje);
+            } catch {
+                // Silencioso en caso de microcorte de red
+            }
+        }
+    };
+
+    revisar();
+    if (window.__monitorNotifClienteInterval) {
+        clearInterval(window.__monitorNotifClienteInterval);
+    }
+    window.__monitorNotifClienteInterval = setInterval(revisar, 8000);
+}
 
 function registrarManejadoresGlobalesDeError() {
     window.addEventListener("error", (event) => {
@@ -134,11 +270,15 @@ async function inicializarAppCliente() {
         registrarManejadoresGlobalesDeError();
         iniciarRelojLocal();
 
-        // 1. Hidratar vistas HTML antes de enlazar DOM, constructores y eventos
+        console.log("🧩 [CLIENTE_INIT]: Hidratando plantillas HTML modulares...");
         await cargarVistasModulares();
+        console.log(
+            "🧩 [CLIENTE_INIT]: Plantillas inyectadas. Verificando #form-perfil-ciudadano ->",
+            Boolean(document.getElementById("form-perfil-ciudadano"))
+        );
 
-        // 2. Inicializar subsistemas y delegación declarativa de UI
         inicializarConstructoresDireccionCliente();
+        console.log("🔗 [CLIENTE_INIT]: Registrando handlersUI ->", Object.keys(handlersUI));
         inicializarDelegacionEventosUI(handlersUI);
         inicializarNegociosAliados();
         cargarConfiguracionesUI();
@@ -147,6 +287,7 @@ async function inicializarAppCliente() {
         inicializarMapaVerificacionCliente(() => recalcularSiActivo());
         renderizarMisEnviosUI(navegarVistaApp);
         procesarEnlaceEntranteDestinatario(navegarVistaApp);
+        iniciarMonitorNotificacionesPedidoCliente();
         registrarServiceWorkerSeguro();
 
         console.log("✅ [CLIENTE_INIT]: Subsistema ciudadano listo.");
@@ -164,7 +305,6 @@ if (document.readyState === "loading") {
     inicializarAppCliente();
 }
 
-// Espacio controlado para inspección o llamadas externas puntuales
 window.navegarVista = navegarVistaApp;
 window.toggleSidebar = toggleSidebar;
 window.__MACONDO_CLIENTE__ = Object.freeze(handlersUI);

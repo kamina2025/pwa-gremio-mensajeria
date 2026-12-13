@@ -1,24 +1,114 @@
-<!-- 📌 BARRA DE ACCIONES Y NAVEGACIÓN INFERIOR DEL MAPA -->
-<nav class="panel-inferior-mapa">
-    <button 
-        type="button" 
-        class="btn-terminal btn-crypto" 
-        onclick="abrirModalCargarRutaUI()">
-        📥 CARGAR RUTA
-    </button>
-    
-    <button 
-        type="button" 
-        id="btn-modo-crear-parada"
-        class="btn-terminal btn-crypto" 
-        onclick="activarModoSeleccionMapaUI()">
-        ➕ CREAR PARADA
-    </button>
-    
-    <button 
-        type="button" 
-        class="btn-terminal btn-crypto" 
-        onclick="if(typeof alternarVistaPestaña === 'function') { alternarVistaPestaña('pestana-ruta-activa'); }">
-        📋 VER RUTA
-    </button>
+<!-- ==========================================================================
+   PROTOCOLO MACONDO - BARRA INFERIOR POLIMÓRFICA DEL MAPA (MODO RUTA & MODO PEDIDO)
+   Ubicación: pwa-mensajero/componentes/barra-inferior/mapa-barra-infe.html
+   ========================================================================== -->
+<nav class="panel-inferior-mapa" id="panel-inferior-mapa" aria-label="Acciones inferiores del mapa">
+
+    <!-- ⚠️ BANNER DE BLOQUEO CUANDO SE INTENTA PASAR A RUTA CON UN PEDIDO ACTIVO -->
+    <div
+        id="aviso-bloqueo-modo-ruta"
+        role="alert"
+        aria-live="assertive"
+        style="display: none; width: 100%; background: rgba(255, 51, 102, 0.16); border: 1px solid var(--neon-magenta, #ff3366); color: #ffd6e0; font-family: 'Fira Code', monospace; font-size: 0.72rem; line-height: 1.35; padding: 6px 8px; border-radius: 6px; margin-bottom: 6px; box-sizing: border-box;">
+        ⚠️ El servicio actual es un pedido, no una ruta. Termina el servicio actual para pasar a modo ruta.
+    </div>
+
+    <!-- 🚚 BLOQUE A: MODO RUTA (BODEGA / COMERCIOS MULTI-PARADA) -->
+    <div id="barra-modo-ruta" style="display: flex; width: 100%; gap: 6px; align-items: center;">
+        <button
+            type="button"
+            class="btn-terminal btn-crypto"
+            onclick="window.abrirModalCargarRutaUI?.()"
+            style="flex: 1; min-width: 0; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
+            📥 CARGAR
+        </button>
+
+        <button
+            type="button"
+            id="btn-modo-crear-parada"
+            class="btn-terminal btn-crypto"
+            onclick="window.activarModoSeleccionMapaUI?.()"
+            style="flex: 1; min-width: 0; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
+            ➕ PARADA
+        </button>
+
+        <button
+            type="button"
+            class="btn-terminal btn-crypto"
+            onclick="window.alternarVistaPestaña?.('pestana-ruta-activa', true)"
+            style="flex: 1; min-width: 0; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
+            📋 RUTA
+        </button>
+
+        <button
+            type="button"
+            id="btn-cambiar-a-modo-pedido"
+            class="btn-terminal"
+            title="Cambiar a controles de Pedido P2P"
+            onclick="window.alternarModoRutaPedido?.('pedido')"
+            style="display: none; padding: 0 8px; border-color: var(--neon-green, #39ff14); color: var(--neon-green, #39ff14); font-size: 0.72rem; flex-shrink: 0; touch-action: manipulation;">
+            ⇄ PEDIDO
+        </button>
+    </div>
+
+    <!-- 🏍️ BLOQUE B: MODO PEDIDO (P2P / EXPRÉS RECOGIDA -> ENTREGA -> VALIDACIÓN PGP/FOTO) -->
+    <div id="barra-modo-pedido" style="display: none; width: 100%; flex-direction: column; gap: 6px;">
+        <!-- Cabecera compacta de estado y conmutador -->
+        <div style="display: flex; justify-content: space-between; align-items: center; font-family: 'Fira Code', monospace; font-size: 0.7rem; padding: 0 2px;">
+            <span
+                id="hud-pedido-titulo-estado"
+                title="Estado operativo del pedido activo"
+                style="color: var(--neon-green, #39ff14); font-weight: bold; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                [PEDIDO ACTIVO] • En ruta al punto de recogida
+            </span>
+            <button
+                type="button"
+                onclick="window.alternarModoRutaPedido?.('ruta')"
+                style="background: #131922; border: 1px solid #3a4659; color: #9ab; border-radius: 4px; padding: 3px 8px; font-size: 0.66rem; cursor: pointer; flex-shrink: 0; margin-left: 6px; touch-action: manipulation;">
+                ⇄ RUTA
+            </button>
+        </div>
+
+        <!-- Stepper visual táctil de 5 estados -->
+        <div id="hud-pedido-stepper" role="group" aria-label="Etapas del pedido" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;">
+            <button type="button" class="hud-step-pill" data-step="EN_RUTA" onclick="window.avanzarEstadoPedidoHUD?.('EN_RUTA')" style="min-width: 0; overflow: hidden;">🏍️<br>En Ruta</button>
+            <button type="button" class="hud-step-pill" data-step="RECOGIENDO" onclick="window.avanzarEstadoPedidoHUD?.('RECOGIENDO')" style="min-width: 0; overflow: hidden;">📦<br>Recogiendo</button>
+            <button type="button" class="hud-step-pill" data-step="TRASLADANDOSE" onclick="window.avanzarEstadoPedidoHUD?.('TRASLADANDOSE')" style="min-width: 0; overflow: hidden;">⚡<br>Traslado</button>
+            <button type="button" class="hud-step-pill" data-step="LLEGANDO" onclick="window.avanzarEstadoPedidoHUD?.('LLEGANDO')" style="min-width: 0; overflow: hidden;">📍<br>Llegando</button>
+            <button type="button" class="hud-step-pill" data-step="FINALIZAR_PEDIDO" onclick="window.avanzarEstadoPedidoHUD?.('FINALIZAR_PEDIDO')" style="min-width: 0; overflow: hidden;">🔐<br>Finalizar</button>
+        </div>
+
+        <!-- Fila de acción principal de 1 toque + Modal Detalle + Llamada -->
+        <div style="display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center;">
+            <button
+                type="button"
+                class="btn-terminal"
+                aria-label="Abrir consola de detalle y cierre PGP del pedido"
+                onclick="window.abrirModalModoPedido?.()"
+                style="min-height: 40px; padding: 0 10px; border-color: var(--neon-cyan, #00e5ff); color: var(--neon-cyan, #00e5ff); font-size: 0.74rem; touch-action: manipulation;">
+                📋 DETALLE
+            </button>
+
+            <button
+                type="button"
+                id="btn-hud-accion-principal"
+                class="btn-terminal btn-crypto"
+                onclick="window.avanzarEstadoPedidoHUD?.()"
+                style="min-height: 40px; min-width: 0; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: bold; font-size: 0.76rem; touch-action: manipulation;">
+                MARCAR: RECOGIENDO 📦
+            </button>
+
+            <a
+                id="btn-hud-llamar-activo"
+                href="#"
+                aria-label="Llamar al contacto de la fase actual"
+                title="Llamar al contacto de la fase actual"
+                onclick="return window.ejecutarLlamadaContactoActivo?.(event)"
+                style="min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: center; border-color: var(--neon-green, #39ff14); color: var(--neon-green, #39ff14); text-decoration: none; touch-action: manipulation;"
+                class="btn-terminal">
+                📞
+            </a>
+        </div>
+    </div>
+
 </nav>

@@ -142,21 +142,36 @@ export function limpiarEnviosLocales() {
 // PERFIL Y CONFIGURACIONES DEL CIUDADANO
 // ============================================================================
 export function obtenerPerfilCiudadano() {
+    const clave = STORAGE_KEYS.PERFIL_CIUDADANO || "MACONDO_PERFIL_CIUDADANO";
     try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEYS.PERFIL_CIUDADANO) || "{}");
-    } catch {
+        const raw = localStorage.getItem(clave);
+        const perfil = raw ? JSON.parse(raw) : {};
+        console.log(`📖 [PERSISTENCIA_PERFIL]: Leído desde [${clave}] ->`, perfil);
+        return perfil && typeof perfil === "object" ? perfil : {};
+    } catch (err) {
+        console.error(`❌ [PERSISTENCIA_PERFIL]: Error leyendo [${clave}]:`, err);
         return {};
     }
 }
 
 export function guardarPerfilLocal(perfil) {
-    localStorage.setItem(STORAGE_KEYS.PERFIL_CIUDADANO, JSON.stringify(perfil));
+    const clave = STORAGE_KEYS.PERFIL_CIUDADANO || "MACONDO_PERFIL_CIUDADANO";
+    try {
+        localStorage.setItem(clave, JSON.stringify(perfil));
+        const verificacion = localStorage.getItem(clave);
+        console.log(`💾 [PERSISTENCIA_PERFIL]: Guardado en [${clave}] ->`, JSON.parse(verificacion || "{}"));
+        return true;
+    } catch (err) {
+        console.error(`❌ [PERSISTENCIA_PERFIL]: Error escribiendo en [${clave}]:`, err);
+        return false;
+    }
 }
 
 export function obtenerConfigCiudadano() {
+    const clave = STORAGE_KEYS.CONFIG_CIUDADANO || "MACONDO_CONFIG_CIUDADANO";
     try {
         return JSON.parse(
-            localStorage.getItem(STORAGE_KEYS.CONFIG_CIUDADANO) || '{"autocompletar":true,"pagoDefault":"EFECTIVO_ORIGEN"}'
+            localStorage.getItem(clave) || '{"autocompletar":true,"pagoDefault":"EFECTIVO_ORIGEN"}'
         );
     } catch {
         return { autocompletar: true, pagoDefault: "EFECTIVO_ORIGEN" };
@@ -164,5 +179,13 @@ export function obtenerConfigCiudadano() {
 }
 
 export function guardarConfigLocal(cfg) {
-    localStorage.setItem(STORAGE_KEYS.CONFIG_CIUDADANO, JSON.stringify(cfg));
+    const clave = STORAGE_KEYS.CONFIG_CIUDADANO || "MACONDO_CONFIG_CIUDADANO";
+    try {
+        localStorage.setItem(clave, JSON.stringify(cfg));
+        console.log(`⚙️ [PERSISTENCIA_CONFIG]: Guardado en [${clave}] ->`, cfg);
+        return true;
+    } catch (err) {
+        console.error(`❌ [PERSISTENCIA_CONFIG]: Error escribiendo en [${clave}]:`, err);
+        return false;
+    }
 }

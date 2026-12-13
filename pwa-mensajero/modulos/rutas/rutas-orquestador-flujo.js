@@ -1,5 +1,5 @@
 /**
- * PROTOCOLO MACONDO - SUBSISTEMA DE ORQUESTACIÓN DE RUTAS Y PEDIDOS
+ * PROTOCOLO MACONDO - SUBSISTEMA DE ORQUESTACIÓN DE RUTAS Y PEDIDOS CON CANDADOS DE CAMPO
  * Ubicación: pwa-mensajero/modulos/rutas/rutas-orquestador-flujo.js
  */
 
@@ -7,13 +7,23 @@ import {
     obtenerRutaZonificada,
     guardarRutaZonificada,
     capturarCoordenadasGPS,
-    borrarRutaCompletaLocal
+    borrarRutaCompletaLocal,
+    capturarTestigoOpticoCampo,
+    calcularHashEvidenciaSHA256
 } from "../mensajero-persistencia.js";
-import { procesarPayloadOStorage, buscarIndiceActivo, obtenerIdUnicoParada, recalcularSecuenciasGlobales } from "./rutas-normalizador.js";
+import {
+    procesarPayloadOStorage,
+    buscarIndiceActivo,
+    obtenerIdUnicoParada,
+    recalcularSecuenciasGlobales
+} from "./rutas-normalizador.js";
 import { renderizarConsolaOperaciones } from "../mensajero-ui.js";
 import { indexedStore } from "../db/indexed-store.js";
+import { verificarProximidadParadaGPS } from "../mapa/gps/mapa-gps.js";
+import { obtenerBitacoraLlamadasParada } from "../mensajero-flujo.js";
 
 const FIREBASE_RTDB_URL = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
+const RADIO_GEOCERCA_METROS = 80;
 
 let listaPedidosGlobal = [];
 let indicePedidoActivo = 0;
@@ -36,10 +46,6 @@ async function registrarOperacionPendienteDefensivo(accion, payload) {
     }
 }
 
-/**
- * Propaga el progreso operativo de la parada hacia Firebase RTDB (transito_pedidos)
- * para que pwa-cliente visualice en tiempo real el avance del mensajero.
- */
 async function sincronizarEstadoContratoEnFirebase(paradaObj, nuevoEstado, extra = {}) {
     if (!paradaObj?.contratoId || !navigator.onLine) return;
 
@@ -62,6 +68,60 @@ async function sincronizarEstadoContratoEnFirebase(paradaObj, nuevoEstado, extra
     }
 }
 
+/**
+ * Valida la geocerca GPS de la parada (<= 80 m). Si el mensajero está fuera de rango o en modo estimado,
+ * exige una justificación explícita auditada antes de permitir continuar.
+ */
+function validarCandadoGeocercaConOverride(paradaObj, nombreEtapa) {
+    const checkGps = verificarProximidadParadaGPS(paradaObj, RADIO_GEOCERCA_METROS);
+    if (checkGps.cumple) {
+        return { aprobado: true, gps: checkGps.coordsMensajero, override: null };
+    }
+
+    const justificacion = prompt(
+        `📡 RESTRICCIÓN DE GEOCERCA GPS (${nombreEtapa} - máx. ${RADIO_GEOCERCA_METROS} m):\n\n` +
+            `${checkGps.motivo}\n\n` +
+            `Para continuar sin coincidencia satelital exacta, escribe el motivo de campo (mín. 8 caracteres) o pulsa Cancelar:`
+    );
+
+    if (!justificacion || justificacion.trim().length < 8) {
+        window.notificarMensajeroUI?.(`⛔ ${nombreEtapa} bloqueada: ${checkGps.motivo}`, "error");
+        return { aprobado: false, gps: null, override: null };
+    }
+
+    return {
+        aprobado: true,
+        gps: checkGps.coordsMensajero || window.posicionActualMensajero || null,
+        override: {
+            motivo: justificacion.trim(),
+            distanciaMetros: checkGps.distanciaMetros,
+            esEstimado: checkGps.esEstimado,
+            timestamp: new Date().toISOString()
+        }
+    };
+}
+
+/**
+ * Obtiene evidencia fotográfica verificada con SHA-256 (ya capturada o solicitando cámara en vivo).
+ */
+async function asegurarTestigoFotograficoEtapa(paradaObj, tipoEvidencia, tituloCamara) {
+    const yaCargada = paradaObj?.evidenciasOperativas?.[tipoEvidencia];
+    if (yaCargada?.sha256) {
+        return yaCargada;
+    }
+
+    const captura = await capturarTestigoOpticoCampo(tituloCamara);
+    if (!captura || !captura.sha256) {
+        window.notificarMensajeroUI?.(
+            `📷 Evidencia fotográfica obligatoria (${tituloCamara}) cancelada.`,
+            "advertencia"
+        );
+        return null;
+    }
+
+    return captura;
+}
+
 async function sincronizarAtomicamenteRAM(nuevaLista = []) {
     listaPedidosGlobal = Array.isArray(nuevaLista) ? structuredClone(nuevaLista) : [];
 
@@ -69,6 +129,9 @@ async function sincronizarAtomicamenteRAM(nuevaLista = []) {
     window.paradasMemoriaLocal = structuredClone(listaPedidosGlobal);
     window.paradasRutaActiva = structuredClone(listaPedidosGlobal);
     window.pedidosGlobales = structuredClone(listaPedidosGlobal);
+
+    const paradaActiva = listaPedidosGlobal[indicePedidoActivo] || listaPedidosGlobal[0] || null;
+    window.__PARADA_ACTIVA_ID__ = paradaActiva ? obtenerIdUnicoParada(paradaActiva) : null;
 
     try {
         await guardarRutaZonificada(listaPedidosGlobal);
@@ -109,6 +172,14 @@ export function refrescarUI() {
     if (typeof window.actualizarTarjetaCoordenadasUI === "function") {
         window.actualizarTarjetaCoordenadasUI(listaPedidosGlobal);
     }
+
+    if (typeof window.sincronizarHUDModoPedido === "function") {
+        window.sincronizarHUDModoPedido(listaPedidosGlobal, indicePedidoActivo);
+    }
+    if (typeof window.sincronizarBarraInferiorMapa === "function") {
+        window.sincronizarBarraInferiorMapa();
+    }
+    window.dispatchEvent(new CustomEvent("macondo:ruta-actualizada"));
 }
 
 export async function determinarSiguientePedidoActivo() {
@@ -133,8 +204,8 @@ export async function ejecutarPasoAceptarPedido(idPedido) {
     const toastId = `aceptar-${idPedido}`;
     window.mostrarAvisoProceso?.({
         id: toastId,
-        titulo: "Aceptando Pedido",
-        mensaje: "Actualizando estado en base local y red...",
+        titulo: "Iniciando Desplazamiento",
+        mensaje: "Firmando inicio de recorrido y vinculando telemetría GPS...",
         estado: "procesando",
         progreso: 50
     });
@@ -145,7 +216,13 @@ export async function ejecutarPasoAceptarPedido(idPedido) {
 
         const listaActualizada = listaPedidosGlobal.map((p) => {
             if (p && obtenerIdUnicoParada(p) === cleanTargetId) {
-                paradaAfectada = { ...p, estado: "EN_CAMINO", status: "en-camino", updated_at: new Date().toISOString() };
+                paradaAfectada = {
+                    ...p,
+                    estado: "EN_CAMINO",
+                    status: "en-camino",
+                    gpsInicioDesplazamiento: window.posicionActualMensajero || null,
+                    updated_at: new Date().toISOString()
+                };
                 return paradaAfectada;
             }
             return p;
@@ -156,40 +233,78 @@ export async function ejecutarPasoAceptarPedido(idPedido) {
         refrescarUI();
 
         if (paradaAfectada) {
-            await sincronizarEstadoContratoEnFirebase(paradaAfectada, "EN_CAMINO");
+            await sincronizarEstadoContratoEnFirebase(paradaAfectada, "EN_CAMINO", {
+                gpsMensajero: window.posicionActualMensajero || null
+            });
         }
 
         if (esEntornoEstatico()) {
             await registrarOperacionPendienteDefensivo("aceptar_pedido", { id: idPedido, estado: "EN_CAMINO" });
         }
 
-        window.actualizarProgresoProceso?.(toastId, 100, "¡Pedido En Camino!", "exito");
+        window.actualizarProgresoProceso?.(toastId, 100, "¡En ruta hacia el punto!", "exito");
         window.cerrarAvisoProceso?.(toastId, 1200);
+        return true;
     } catch (err) {
         console.error("❌ Error aceptando pedido:", err);
-        window.actualizarProgresoProceso?.(toastId, 100, "Error al aceptar pedido", "error");
+        window.actualizarProgresoProceso?.(toastId, 100, "Error al iniciar ruta", "error");
         window.cerrarAvisoProceso?.(toastId, 2000);
+        return false;
     }
 }
 
 export async function ejecutarPasoNotificarLlegada(idPedido) {
+    const cleanTargetId = obtenerIdUnicoParada(idPedido);
+    const paradaObjetivo = listaPedidosGlobal.find((p) => p && obtenerIdUnicoParada(p) === cleanTargetId);
+    if (!paradaObjetivo) return false;
+
+    const esRecogida = String(paradaObjetivo.tipoParada || "").toUpperCase() === "RECOGIDA";
+    const etiquetaFase = esRecogida ? "ARRIBO A RECOGIDA" : "ARRIBO A DESTINO";
+
+    // 1. Candado de Geocerca GPS (<= 80 m)
+    const validacionGps = validarCandadoGeocercaConOverride(paradaObjetivo, etiquetaFase);
+    if (!validacionGps.aprobado) return false;
+
+    // 2. Emitir notificación en vivo PWA al remitente y destinatario si es contrato P2P
+    if (paradaObjetivo.contratoId && typeof window.validarGeocercaYNotificarPresencia === "function") {
+        const etapa = esRecogida ? "RECOGIENDO" : "LLEGANDO";
+        await window.validarGeocercaYNotificarPresencia(paradaObjetivo, etapa).catch(() => null);
+    }
+
     const toastId = `llegada-${idPedido}`;
     window.mostrarAvisoProceso?.({
         id: toastId,
-        titulo: "Notificando Llegada",
-        mensaje: "Registrando estado de arribo...",
+        titulo: "Certificando Llegada en Sitio",
+        mensaje: "Registrando coordenada GPS y sello PGP de arribo...",
         estado: "procesando",
         progreso: 50
     });
 
     try {
         llamadasRealizadas = 0;
-        const cleanTargetId = obtenerIdUnicoParada(idPedido);
-        let paradaAfectada = null;
+        let actaLlegadaPGP = null;
 
+        if (window.MacondoIdentidad?.firmarHitoServicioPGP) {
+            actaLlegadaPGP = await window.MacondoIdentidad.firmarHitoServicioPGP({
+                contratoId: paradaObjetivo.contratoId || idPedido,
+                fase: esRecogida ? "LLEGADA_RECOGIDA" : "LLEGADA_ENTREGA",
+                gps: validacionGps.gps,
+                llamadasRegistradas: obtenerBitacoraLlamadasParada(cleanTargetId).length
+            });
+        }
+
+        let paradaAfectada = null;
         const listaActualizada = listaPedidosGlobal.map((p) => {
             if (p && obtenerIdUnicoParada(p) === cleanTargetId) {
-                paradaAfectada = { ...p, estado: "LLEGADO", status: "llegado", updated_at: new Date().toISOString() };
+                paradaAfectada = {
+                    ...p,
+                    estado: "LLEGADO",
+                    status: "llegado",
+                    gpsArribo: validacionGps.gps,
+                    overrideGpsArribo: validacionGps.override,
+                    actaLlegadaPGP,
+                    updated_at: new Date().toISOString()
+                };
                 return paradaAfectada;
             }
             return p;
@@ -199,65 +314,132 @@ export async function ejecutarPasoNotificarLlegada(idPedido) {
         refrescarUI();
 
         if (paradaAfectada) {
-            await sincronizarEstadoContratoEnFirebase(paradaAfectada, "LLEGADO");
+            await sincronizarEstadoContratoEnFirebase(paradaAfectada, "LLEGADO", {
+                gpsArribo: validacionGps.gps,
+                actaLlegadaPGP
+            });
         }
 
         if (esEntornoEstatico()) {
-            await registrarOperacionPendienteDefensivo("notificar_llegada", { id: idPedido, estado: "LLEGADO" });
+            await registrarOperacionPendienteDefensivo("notificar_llegada", {
+                id: idPedido,
+                estado: "LLEGADO",
+                gpsArribo: validacionGps.gps
+            });
         }
 
-        window.actualizarProgresoProceso?.(toastId, 100, "¡Arribo Registrado!", "exito");
+        window.actualizarProgresoProceso?.(toastId, 100, "¡Arribo verificado por GPS y PGP!", "exito");
         window.cerrarAvisoProceso?.(toastId, 1200);
+        return true;
     } catch (err) {
         console.error("❌ Error notificando llegada:", err);
         window.actualizarProgresoProceso?.(toastId, 100, "Error al notificar llegada", "error");
         window.cerrarAvisoProceso?.(toastId, 2000);
+        return false;
     }
 }
 
 export async function ejecutarPasoFinalizarPedido(idPedido) {
     const cleanTargetId = obtenerIdUnicoParada(idPedido);
     const paradaObjetivo = listaPedidosGlobal.find((p) => p && obtenerIdUnicoParada(p) === cleanTargetId);
+    if (!paradaObjetivo) return false;
 
-    // Validación de Llave Token Macondo (MCD-XXXXX-SIG) en la entrega final de pedidos pwa-cliente
     const esEntregaFinalCliente =
-        paradaObjetivo?.contratoId &&
+        (paradaObjetivo?.contratoId || /-FINAL$/i.test(cleanTargetId)) &&
         (!paradaObjetivo.tipoParada || String(paradaObjetivo.tipoParada).toUpperCase() === "ENTREGA");
 
+    const etiquetaCierre = esEntregaFinalCliente ? "ENTREGA FINAL" : "CUSTODIA DE RECOGIDA";
+
+    // 1. Candado de Geocerca GPS (<= 80 m)
+    const validacionGps = validarCandadoGeocercaConOverride(paradaObjetivo, etiquetaCierre);
+    if (!validacionGps.aprobado) return false;
+
+    // 2. Candado de Testigo Fotográfico con SHA-256
+    const tipoFoto = esEntregaFinalCliente ? "fotoEntrega" : "fotoRecogida";
+    const tituloFoto = esEntregaFinalCliente
+        ? "Foto del Paquete Entregado / Fachada"
+        : "Foto del Paquete Recibido en Origen";
+
+    const testigoFoto = await asegurarTestigoFotograficoEtapa(paradaObjetivo, tipoFoto, tituloFoto);
+    if (!testigoFoto) return false;
+
+    // 3. Candado de Co-Firma PGP / Token Cliente (en entrega final)
+    let tokenIngresado = "";
     if (esEntregaFinalCliente && paradaObjetivo.tokenCierre) {
-        const tokenIngresado = prompt(
-            `>>> PROTOCOLO DE CIERRE MACONDO (${paradaObjetivo.contratoId}):\n\n` +
-            `Solicite al destinatario (${paradaObjetivo.destinatario}) su LLAVE TOKEN de entrega (Ej: MCD-XXXXX-SIG):`
+        const promptToken = prompt(
+            `🔐 PROTOCOLO DE CO-FIRMA PGP MACONDO (${paradaObjetivo.contratoId}):\n\n` +
+                `Solicita al destinatario (${paradaObjetivo.destinatario}) su LLAVE TOKEN de entrega (Ej: MCD-XXXXX-SIG):`
         );
+        if (promptToken === null) return false;
+        tokenIngresado = promptToken.trim().toUpperCase();
 
-        if (tokenIngresado === null) return;
-
-        if (tokenIngresado.trim().toUpperCase() !== String(paradaObjetivo.tokenCierre).trim().toUpperCase()) {
-            alert(`❌ LLAVE TOKEN INVÁLIDA.\n\nEl código ingresado no coincide con el sello del contrato ${paradaObjetivo.contratoId}.`);
-            return;
+        if (tokenIngresado !== String(paradaObjetivo.tokenCierre).trim().toUpperCase()) {
+            alert(
+                `❌ LLAVE TOKEN PGP INVÁLIDA.\n\nEl código ingresado no coincide con el sello criptográfico del contrato ${paradaObjetivo.contratoId}.`
+            );
+            return false;
         }
     }
 
     const toastId = `fin-${idPedido}`;
     window.mostrarAvisoProceso?.({
         id: toastId,
-        titulo: "Finalizando Pedido",
-        mensaje: "Obteniendo coordenadas GPS de entrega...",
+        titulo: esEntregaFinalCliente ? "Cerrando Entrega con PGP" : "Certificando Recogida",
+        mensaje: "Sellando GPS, hash SHA-256, llamada y firma WoT...",
         estado: "procesando",
-        progreso: 30
+        progreso: 35
     });
 
     try {
-       const coordsRaw = await capturarCoordenadasGPS().catch(() => null);
+        const coordsRaw = validacionGps.gps || (await capturarCoordenadasGPS().catch(() => null));
         const gpsValido =
             coordsRaw &&
             Number.isFinite(Number(coordsRaw.lat)) &&
             Number.isFinite(Number(coordsRaw.lng)) &&
             Math.abs(Number(coordsRaw.lat)) > 0.1 &&
             Math.abs(Number(coordsRaw.lng)) > 0.1
-                ? { lat: Number(Number(coordsRaw.lat).toFixed(6)), lng: Number(Number(coordsRaw.lng).toFixed(6)) }
+                ? {
+                      lat: Number(Number(coordsRaw.lat).toFixed(6)),
+                      lng: Number(Number(coordsRaw.lng).toFixed(6)),
+                      timestamp: new Date().toISOString()
+                  }
                 : null;
-        window.actualizarProgresoProceso?.(toastId, 70, "Guardando evidencia y sincronizando...");
+
+        const historialLlamadas = obtenerBitacoraLlamadasParada(cleanTargetId);
+        const totalLlamadas = Math.max(llamadasRealizadas, historialLlamadas.length);
+
+        let resultadoCripto = null;
+        if (window.MacondoIdentidad) {
+            if (esEntregaFinalCliente && typeof window.MacondoIdentidad.ejecutarCierreCriptograficoEntrega === "function") {
+                resultadoCripto = await window.MacondoIdentidad.ejecutarCierreCriptograficoEntrega({
+                    contratoId: paradaObjetivo.contratoId || idPedido,
+                    tokenEsperado: paradaObjetivo.tokenCierre || "",
+                    tokenIngresado,
+                    gpsEntrega: gpsValido,
+                    hashFotoEntrega: testigoFoto.sha256,
+                    llamadasRegistradas: totalLlamadas,
+                    clienteCodigo: paradaObjetivo.clienteCodigo || null,
+                    clienteNombre: paradaObjetivo.destinatario || "Cliente Macondo"
+                });
+
+                if (!resultadoCripto.ok) {
+                    window.actualizarProgresoProceso?.(toastId, 100, resultadoCripto.mensaje, "error");
+                    window.cerrarAvisoProceso?.(toastId, 2500);
+                    return false;
+                }
+            } else if (typeof window.MacondoIdentidad.firmarHitoServicioPGP === "function") {
+                const actaRecogida = await window.MacondoIdentidad.firmarHitoServicioPGP({
+                    contratoId: paradaObjetivo.contratoId || idPedido,
+                    fase: "CUSTODIA_RECOGIDA_CERTIFICADA",
+                    gps: gpsValido,
+                    hashFoto: testigoFoto.sha256,
+                    llamadasRegistradas: totalLlamadas
+                });
+                resultadoCripto = { ok: true, actaRecogida };
+            }
+        }
+
+        window.actualizarProgresoProceso?.(toastId, 75, "Persistiendo acta en IndexedDB y Firebase...");
 
         let paradaCerrada = null;
         const listaActualizada = listaPedidosGlobal.map((p) => {
@@ -267,6 +449,16 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
                     estado: "FINALIZADO",
                     status: "entregado",
                     coordenadasEntrega: gpsValido,
+                    overrideGpsCierre: validacionGps.override,
+                    evidenciasOperativas: {
+                        ...(p.evidenciasOperativas || {}),
+                        [tipoFoto]: {
+                            sha256: testigoFoto.sha256,
+                            capturadoEn: testigoFoto.capturadoEn
+                        }
+                    },
+                    bitacoraLlamadas: historialLlamadas,
+                    certificadoPGP: resultadoCripto?.actaEntrega || resultadoCripto?.actaRecogida || null,
                     updated_at: new Date().toISOString()
                 };
                 return paradaCerrada;
@@ -274,19 +466,25 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
             return p;
         });
 
-        await sincronizarAtomicamenteRAM(listaActualizada);
+        const contratoIdFinal = paradaCerrada?.contratoId || cleanTargetId.replace(/-(INICIO|FINAL)$/i, "");
 
-        if (paradaCerrada?.contratoId) {
-            if (esEntregaFinalCliente && typeof window.completarRedencionContrato === "function") {
-                await window.completarRedencionContrato(paradaCerrada.contratoId, true);
-            } else {
-                const gpsRecogidaSeguro = gpsValido || (
-                    Number.isFinite(Number(paradaCerrada.lat)) && Number.isFinite(Number(paradaCerrada.lng))
+        // Si es entrega final de un contrato, purgar definitivamente ambas paradas (-INICIO y -FINAL)
+        if (esEntregaFinalCliente && typeof window.completarRedencionContrato === "function") {
+            await window.completarRedencionContrato(contratoIdFinal, true);
+        } else {
+            await sincronizarAtomicamenteRAM(listaActualizada);
+
+            if (paradaCerrada?.contratoId) {
+                const gpsRecogidaSeguro =
+                    gpsValido ||
+                    (Number.isFinite(Number(paradaCerrada.lat)) && Number.isFinite(Number(paradaCerrada.lng))
                         ? { lat: Number(paradaCerrada.lat), lng: Number(paradaCerrada.lng), fuente: "FALLBACK_ORIGEN" }
-                        : null
-                );
+                        : null);
+
                 await sincronizarEstadoContratoEnFirebase(paradaCerrada, "RECOGIDO_EN_RUTA", {
-                    gpsRecogida: gpsRecogidaSeguro
+                    gpsRecogida: gpsRecogidaSeguro,
+                    hashFotoRecogidaSHA256: testigoFoto.sha256,
+                    actaRecogidaPGP: resultadoCripto?.actaRecogida || null
                 });
             }
         }
@@ -296,18 +494,28 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
         if (esEntornoEstatico()) {
             await registrarOperacionPendienteDefensivo("finalizar_pedido", {
                 id: idPedido,
-                contratoId: paradaCerrada?.contratoId || null,
+                contratoId: contratoIdFinal || null,
                 coords: gpsValido,
+                hashFotoSHA256: testigoFoto.sha256,
                 estado: "FINALIZADO"
             });
         }
 
-        window.actualizarProgresoProceso?.(toastId, 100, "¡Entrega registrada con éxito!", "exito");
-        window.cerrarAvisoProceso?.(toastId, 1500);
+        window.actualizarProgresoProceso?.(
+            toastId,
+            100,
+            esEntregaFinalCliente
+                ? "¡Entrega sellada con GPS, Foto SHA-256 y PGP!"
+                : "¡Recogida certificada! Inicia traslado al destino.",
+            "exito"
+        );
+        window.cerrarAvisoProceso?.(toastId, 1600);
+        return true;
     } catch (err) {
         console.error("❌ Error finalizando pedido:", err);
-        window.actualizarProgresoProceso?.(toastId, 100, "Error al procesar la entrega", "error");
+        window.actualizarProgresoProceso?.(toastId, 100, "Error al procesar la etapa", "error");
         window.cerrarAvisoProceso?.(toastId, 2500);
+        return false;
     }
 }
 

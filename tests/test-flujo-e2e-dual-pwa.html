@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test E2E Dual PWA — Protocolo Macondo</title>
+    <style>
+        :root {
+            --bg: #070b10;
+            --panel: #0d131c;
+            --border: #1f2d3d;
+            --green: #39ff14;
+            --cyan: #00e5ff;
+            --red: #ff3366;
+            --amber: #ffb300;
+            --text: #e6edf3;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Fira Code', monospace;
+            display: grid;
+            grid-template-rows: auto 1fr;
+            height: 100vh;
+            overflow: hidden;
+        }
+        header {
+            background: var(--panel);
+            border-bottom: 1px solid var(--border);
+            padding: 10px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+        }
+        .titulo {
+            font-size: 0.9rem;
+            font-weight: bold;
+            color: var(--green);
+        }
+        .controles {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        button {
+            background: #101926;
+            border: 1.5px solid var(--green);
+            color: var(--green);
+            font-family: inherit;
+            font-size: 0.78rem;
+            font-weight: bold;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .workspace {
+            display: grid;
+            grid-template-columns: 380px 1fr 1fr;
+            gap: 10px;
+            padding: 10px;
+            height: 100%;
+            overflow: hidden;
+        }
+        .columna {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .col-header {
+            padding: 8px 12px;
+            font-size: 0.75rem;
+            font-weight: bold;
+            border-bottom: 1px solid var(--border);
+            color: var(--cyan);
+            display: flex;
+            justify-content: space-between;
+        }
+        #log-e2e {
+            padding: 10px;
+            font-size: 0.74rem;
+            line-height: 1.45;
+            overflow-y: auto;
+            flex: 1;
+        }
+        .log-item { margin-bottom: 6px; border-bottom: 1px dashed #182230; padding-bottom: 4px; }
+        .log-ok { color: var(--green); }
+        .log-err { color: var(--red); font-weight: bold; }
+        .log-info { color: var(--cyan); }
+        .log-warn { color: var(--amber); }
+        iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+            background: #000;
+        }
+        @media (max-width: 1024px) {
+            .workspace { grid-template-columns: 1fr; grid-template-rows: 260px 1fr 1fr; overflow-y: auto; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="titulo">🧪 SUITE E2E DUAL PWA // CLIENTE ↔ MENSAJERO (EN RUTA → FINALIZACIÓN)</div>
+        <div class="controles">
+            <span id="estado-global-e2e" style="font-size:0.75rem; color:var(--cyan);">[LISTO_PARA_EJECUTAR]</span>
+            <button id="btn-iniciar-test-e2e" type="button">▶ EJECUTAR FLUJO COMPLETO</button>
+        </div>
+    </header>
+
+    <main class="workspace">
+        <section class="columna">
+            <div class="col-header">
+                <span>📋 BITÁCORA DE ASERCIONES</span>
+                <span id="contador-pasos-e2e">0 / 7</span>
+            </div>
+            <div id="log-e2e"></div>
+        </section>
+
+        <section class="columna">
+            <div class="col-header">
+                <span>🌱 PWA CLIENTE (REMITENTE / DESTINATARIO)</span>
+                <span>../pwa-cliente/index.html</span>
+            </div>
+            <iframe id="frame-pwa-cliente" src="../pwa-cliente/index.html" title="PWA Cliente"></iframe>
+        </section>
+
+        <section class="columna">
+            <div class="col-header">
+                <span>🏍️ PWA MENSAJERO (HUD / CONSOLA)</span>
+                <span>../pwa-mensajero/index2.html</span>
+            </div>
+            <iframe id="frame-pwa-mensajero" src="../pwa-mensajero/index2.html" title="PWA Mensajero"></iframe>
+        </section>
+    </main>
+
+    <script type="module" src="./test-flujo-e2e-dual-pwa.js"></script>
+</body>
+</html>

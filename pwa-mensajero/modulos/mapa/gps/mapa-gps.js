@@ -1,7 +1,7 @@
 /**
- * PROTOCOLO MACONDO - SUBSISTEMA GPS, TELEMETRÍA Y SIMULADOR TÁCTICO
+ * PROTOCOLO MACONDO - SUBSISTEMA GPS, TELEMETRÍA, GEOCERCAS Y SIMULADOR TÁCTICO
  * Ubicación: pwa-mensajero/modulos/mapa/gps/mapa-gps.js
- * Arquitectura: Leaflet / Telemetría GPS / Interpolación rAF / Auto-Rerouting / Local-First ($0.00 COP)
+ * Arquitectura: Leaflet / Telemetría GPS / Interpolación rAF / Geocercas Operativas ($0.00 COP)
  */
 
 import {
@@ -85,11 +85,81 @@ export function hablarAlertaGps(texto) {
         utterance.rate = 1.0;
         utterance.pitch = 1.0;
         window.speechSynthesis.speak(utterance);
-        console.log(`🔊 [GUÍA_VOZ]: Locución emitida -> "${texto}"`);
     } catch (e) {
         console.warn("⚠️ [GUÍA_VOZ]: No se pudo reproducir la alerta por voz:", e);
     }
 }
+
+/**
+ * Evalúa si el mensajero cumple la geocerca física respecto a una parada.
+ * @returns {{ cumple: boolean, distanciaMetros: number|null, esEstimado: boolean, coordsMensajero: object|null, motivo: string }}
+ */
+export function verificarProximidadParadaGPS(paradaObjetivo, radioMaximoMetros = 100) {
+    const pos = window.posicionActualMensajero;
+    const esEstimado = Boolean(window.gpsEsEstimado);
+
+    if (!pos || !esCoordenadaValida(pos.lat, pos.lng)) {
+        return {
+            cumple: false,
+            distanciaMetros: null,
+            esEstimado: true,
+            coordsMensajero: null,
+            motivo: "Sin señal GPS activa del dispositivo."
+        };
+    }
+
+    const coordsObj = obtenerCoordenadasValidasParada(paradaObjetivo);
+    if (!coordsObj) {
+        return {
+            cumple: !esEstimado,
+            distanciaMetros: null,
+            esEstimado,
+            coordsMensajero: {
+                lat: Number(Number(pos.lat).toFixed(6)),
+                lng: Number(Number(pos.lng).toFixed(6)),
+                precision: window.precisionActualMensajero || null
+            },
+            motivo: esEstimado
+                ? "Coordenada GPS estimada (no verificada por satélite)."
+                : "Parada sin vector geodésico; GPS del mensajero verificado."
+        };
+    }
+
+    const distanciaMetros = Math.round(
+        calcularDistanciaHaversine(pos.lat, pos.lng, coordsObj.lat, coordsObj.lng) * 1000
+    );
+
+    if (esEstimado) {
+        return {
+            cumple: false,
+            distanciaMetros,
+            esEstimado: true,
+            coordsMensajero: {
+                lat: Number(Number(pos.lat).toFixed(6)),
+                lng: Number(Number(pos.lng).toFixed(6)),
+                esEstimado: true
+            },
+            motivo: `Ubicación estimada (${distanciaMetros}m). Activa el GPS real o usa justificación de campo.`
+        };
+    }
+
+    const cumple = distanciaMetros <= radioMaximoMetros;
+    return {
+        cumple,
+        distanciaMetros,
+        esEstimado: false,
+        coordsMensajero: {
+            lat: Number(Number(pos.lat).toFixed(6)),
+            lng: Number(Number(pos.lng).toFixed(6)),
+            precision: window.precisionActualMensajero || null,
+            timestamp: new Date().toISOString()
+        },
+        motivo: cumple
+            ? `Dentro de geocerca (${distanciaMetros}m <= ${radioMaximoMetros}m).`
+            : `Fuera de geocerca: estás a ${distanciaMetros}m del punto (máximo permitido: ${radioMaximoMetros}m).`
+    };
+}
+
 function animarMovimientoMarcadorGps(destinoLat, destinoLng) {
     if (!marcadorGpsMensajero || typeof marcadorGpsMensajero.getLatLng !== "function") return;
 
@@ -130,23 +200,30 @@ function animarMovimientoMarcadorGps(destinoLat, destinoLng) {
     animacionGpsFrameId = requestAnimationFrame(pasoAnimacion);
 }
 
-/**
- * Dibuja o actualiza la posición del marcador GPS del mensajero en tiempo real,
- * gestiona el seguimiento de cámara y dispara alertas de proximidad por voz.
- */
-export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEstimado = false) {
+export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEstimado = false, precision = null) {
     const mapa = obtenerMapaGps();
-    if (!mapa || typeof L === "undefined") return;
-
     const posicion = { lat: Number(lat), lng: Number(lng) };
     if (!esCoordenadaValida(posicion.lat, posicion.lng)) return;
-
-    vincularDeteccionArrastreUsuario(mapa);
 
     const velNum = Number(velocidad) || 0;
     window.posicionActualMensajero = posicion;
     window.velocidadActualMensajero = velNum;
     window.gpsEsEstimado = Boolean(esEstimado);
+    if (Number.isFinite(Number(precision))) {
+        window.precisionActualMensajero = Math.round(Number(precision));
+    }
+
+    if (typeof window !== "undefined") {
+        window.dispatchEvent(
+            new CustomEvent("macondo:gps-telemetria", {
+                detail: { posicion, velocidad: velNum, esEstimado: Boolean(esEstimado), precision: window.precisionActualMensajero }
+            })
+        );
+    }
+
+    if (!mapa || typeof L === "undefined") return;
+
+    vincularDeteccionArrastreUsuario(mapa);
 
     if (!marcadorGpsMensajero && window.marcadorGpsMensajero) {
         marcadorGpsMensajero = window.marcadorGpsMensajero;
@@ -205,13 +282,11 @@ export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEs
                 window.paradaDestinoSeleccionada = null;
                 limpiarRutaNavegacionGPS();
 
-                if (typeof window !== "undefined") {
-                    window.dispatchEvent(
-                        new CustomEvent("macondo:gps-llegada", {
-                            detail: { parada: objetivo, distanciaMetros: Math.round(distMetros) }
-                        })
-                    );
-                }
+                window.dispatchEvent(
+                    new CustomEvent("macondo:gps-llegada", {
+                        detail: { parada: objetivo, distanciaMetros: Math.round(distMetros) }
+                    })
+                );
                 return;
             } else if (distMetros <= 120 && ultimaDistanciaNotificada > 120) {
                 hablarAlertaGps("A 100 metros de la parada destino");
@@ -241,7 +316,6 @@ function activarFallbackUbicacionGPS() {
         esCoordenadaValida(window.posicionActualMensajero.lat, window.posicionActualMensajero.lng) &&
         !window.gpsEsEstimado
     ) {
-        console.log("📍 [MAPA_GPS_FALLBACK]: Conservando última coordenada GPS real conocida.");
         return;
     }
 
@@ -257,8 +331,7 @@ function activarFallbackUbicacionGPS() {
         }
     }
 
-    console.log(`📍 [MAPA_GPS_FALLBACK]: Usando coordenada estimada [Lat: ${lat}, Lng: ${lng}]`);
-    renderizarUbicacionGpsEnMapa(lat, lng, 0, true);
+    renderizarUbicacionGpsEnMapa(lat, lng, 0, true, 999);
 }
 
 function interpolarPuntosTelemetria(puntosBase, pasosPorTramo = 15) {
@@ -296,20 +369,16 @@ export function detenerSimulacionGPS() {
 export function simularMovimientoGPS(intervaloMs = 800) {
     if (window.__TIMER_SIMULADOR_GPS__) {
         detenerSimulacionGPS();
-        console.log("⏹️ [SIMULADOR_GPS]: Simulación detenida manualmente.");
         return;
     }
 
     let puntosViales = window.rutaNavegacionPuntosActiva;
 
     if (!Array.isArray(puntosViales) || puntosViales.length === 0) {
-        console.warn("⚠️ [SIMULADOR_GPS]: Activa primero 'Viajar GPS' sobre una parada.");
-        if (typeof window.notificarMensajeroUI === "function") {
-            window.notificarMensajeroUI(
-                "⚠️ Selecciona una parada y presiona 'Viajar GPS' para simular el recorrido.",
-                "advertencia"
-            );
-        }
+        window.notificarMensajeroUI?.(
+            "⚠️ Selecciona una parada y presiona 'Viajar GPS' para simular el recorrido.",
+            "advertencia"
+        );
         return;
     }
 
@@ -328,18 +397,19 @@ export function simularMovimientoGPS(intervaloMs = 800) {
     window.__TIMER_SIMULADOR_GPS__ = setInterval(() => {
         if (pasoActual >= puntosViales.length) {
             detenerSimulacionGPS();
+            const destinoFinal = puntosViales[puntosViales.length - 1];
+            if (destinoFinal) {
+                renderizarUbicacionGpsEnMapa(destinoFinal.lat, destinoFinal.lng, 0, false, 8);
+            }
             window.paradaObjetivoNavegacion = null;
             hablarAlertaGps("Has llegado a la parada destino");
             limpiarRutaNavegacionGPS();
-
-            if (typeof window.notificarMensajeroUI === "function") {
-                window.notificarMensajeroUI("🏁 [DEV_MODE]: Has llegado a la parada objetivo.", "éxito");
-            }
+            window.notificarMensajeroUI?.("🏁 [DEV_MODE]: Has llegado a la parada objetivo.", "éxito");
             return;
         }
 
         const puntoVial = puntosViales[pasoActual];
-        renderizarUbicacionGpsEnMapa(puntoVial.lat, puntoVial.lng, 8, false);
+        renderizarUbicacionGpsEnMapa(puntoVial.lat, puntoVial.lng, 8, false, 10);
         pasoActual++;
     }, intervaloMs);
 }
@@ -400,8 +470,8 @@ export function inicializarSeguimientoGPS() {
     watcherGpsId = navigator.geolocation.watchPosition(
         (pos) => {
             if (window.__TIMER_SIMULADOR_GPS__) return;
-            const { latitude, longitude, speed } = pos.coords;
-            renderizarUbicacionGpsEnMapa(latitude, longitude, speed || 0, false);
+            const { latitude, longitude, speed, accuracy } = pos.coords;
+            renderizarUbicacionGpsEnMapa(latitude, longitude, speed || 0, false, accuracy);
         },
         () => {
             activarFallbackUbicacionGPS();
@@ -445,4 +515,5 @@ if (typeof window !== "undefined") {
     window.simularMovimientoGPS = simularMovimientoGPS;
     window.detenerSimulacionGPS = detenerSimulacionGPS;
     window.renderizarBotonDevSimulacion = renderizarBotonDevSimulacion;
+    window.verificarProximidadParadaGPS = verificarProximidadParadaGPS;
 }

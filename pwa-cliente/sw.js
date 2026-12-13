@@ -3,7 +3,7 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/sw.js
  * Estrategia: App Shell Precache + Stale-While-Revalidate + Bypass Firebase RTDB & Geocoding
  */
-const CACHE_NAME = "macondo-cliente-solar-v2.4.0";
+const CACHE_NAME = "macondo-cliente-solar-v2.5.0";
 const PRECACHE_TIMEOUT_MS = 8000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -55,7 +55,12 @@ const CORE_ASSETS = [
   "../shared/carne-ui/carne-config-sanitizador.js",
   "../shared/carne-ui/carne-estilos.js",
   "../shared/carne-ui/qr-scanner-modal.js",
-  "../shared/carne-ui/qr-svg-generator.js"
+  "../shared/carne-ui/qr-svg-generator.js",
+  "../shared/identidad-wot/wot-crypto-core.js",
+  "../shared/identidad-wot/wot-identidad-respaldo.js",
+  "../shared/identidad-wot/wot-arbol-humanidad.js",
+  "../shared/identidad-wot/wot-minga-mita.js",
+  "../shared/identidad-wot/wot-qr-protocolo.js"
 ];
 
 async function fetchConTimeout(url, init = {}, timeoutMs = PRECACHE_TIMEOUT_MS) {

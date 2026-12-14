@@ -3,24 +3,18 @@
    Ubicación: pwa-mensajero/style/mapa/mapa-base.css
    ========================================================================== */
 
-:root {
-    --neon-cyan: #00e5ff;
+#mapa-fullscreen-container {
     --neon-amber: #ffb300;
-    --neon-purple: #d2a8ff;
-    --neon-magenta: #ff3366;
-    --neon-green: #39ff14;
     --bg-dark: #0d1117;
     --bg-panel: rgba(13, 17, 23, 0.96);
     --bg-card: #161b22;
     --bg-canvas: #030308;
-    --cyber-font: 'Fira Code', 'Share Tech Mono', monospace;
-    --text-color: #c3ccdb;
     --text-strong: #ffffff;
     --border-subtle: rgba(0, 229, 255, 0.3);
 }
 
 /* Tema Día de Alto Contraste para uso exterior bajo sol en Android */
-body.mapa-tema-dia {
+body.mapa-tema-dia #mapa-fullscreen-container {
     --neon-cyan: #0066cc;
     --neon-amber: #c76a00;
     --neon-purple: #6b21a8;
@@ -35,7 +29,7 @@ body.mapa-tema-dia {
     --border-subtle: rgba(0, 102, 204, 0.35);
 }
 
-/* Contenedor Fullscreen y Canvas de Mapa */
+/* Contenedor Fullscreen y Canvas de Mapa ajustado al espacio bajo cabecera */
 .cyber-map-container,
 .mapa-fullscreen-wrapper,
 .mapa-contenedor-principal {
@@ -43,11 +37,11 @@ body.mapa-tema-dia {
     inset: 0;
     width: 100%;
     height: 100%;
-    min-height: 100dvh;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background-color: var(--bg-canvas);
+    background-color: var(--bg-canvas, #030308);
     z-index: 1;
     overscroll-behavior: none;
     -webkit-user-select: none;

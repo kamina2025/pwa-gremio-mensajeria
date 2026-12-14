@@ -1,40 +1,46 @@
 <!-- Ruta: pwa-mensajero/vistas/notificaciones/reportes.html -->
-<div class="vista-header" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-    <h2>// REPORTES Y DESCARGOS</h2>
-    <span class="badge-status online">JUSTICIA_NODAL</span>
-</div>
+<div class="modulo-ruta-container" style="padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
+    <header class="vista-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <h2>// REPORTES Y DESCARGOS</h2>
+        <span class="badge-status online">JUSTICIA_NODAL</span>
+    </header>
 
-<div class="modulo-ruta-container">
     <!-- Bandeja Dinámica de Notificaciones de Coordinadores y Clientes -->
     <div class="card-info-ruta" style="margin-bottom: 12px;">
         <div class="card-header" style="display: flex; align-items: center; gap: 8px;">
-            <i class="fa-solid fa-bell" style="color: var(--neon-blue, #00e5ff);"></i>
+            <i class="fa-solid fa-bell" aria-hidden="true" style="color: var(--neon-blue, #00e5ff);"></i>
             <h3 style="margin: 0;">Notificaciones de Coordinadores y Clientes</h3>
         </div>
-        <div id="contenedor-reportes-dinamico" style="margin-top: 8px; font-size: 0.82rem; color: var(--text-muted, #aaa);">
+        <div id="contenedor-reportes-dinamico" aria-live="polite" style="margin-top: 8px; font-size: 0.82rem; color: var(--text-muted, #aaa);">
             [SYNC_IDLE] Sin alertas o novedades pendientes en la red.
         </div>
     </div>
 
     <!-- Módulo de Descargo Operativo -->
-    <section id="mod-justicia" class="modulo-vista">
+    <section id="mod-justicia" class="modulo-vista" aria-label="Formulario de descargo operativo">
         <div class="panel-maquina panel-auditoria">
             <div class="header-status" style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px;">
                 <span style="color: var(--amber-alert, #ffaa00)">[AUDIT_MODE: COMPROMISO_NODAL]</span>
                 <span id="auditoria-id-contrato">ID_CONTRATO: NO_SELECTED</span>
             </div>
-            <div class="bloque-telemetria" id="contenedor-logs-telemetria"></div>
+            <div class="bloque-telemetria" id="contenedor-logs-telemetria" aria-live="polite"></div>
             <div class="formulario-maquina">
                 <label for="txt-descargo" class="label-consola">>>> INGRESE_DESCARGO_TEXTUAL (JUSTIFICACIÓN_OPERATIVA):</label>
                 <textarea
                     class="input-terminal"
                     id="txt-descargo"
                     rows="3"
+                    enterkeyhint="done"
+                    style="font-size: 16px;"
                     placeholder="Ej: Retén de control vial en la salida de Miranda / Avería mecánica..."></textarea>
                 <div class="indicador-ayuda" style="margin: 6px 0 10px 0; font-size: 0.75rem; color: #aaa;">
                     * Los retrasos por fuerza mayor mitigan automáticamente la Hoja de Confianza.
                 </div>
-                <button type="button" class="btn-terminal btn-crypto" onclick="window.broadcastDescargo?.()" style="width: 100%; min-height: 44px; touch-action: manipulation;">
+                <button
+                    type="button"
+                    class="btn-terminal btn-crypto"
+                    onclick="window.broadcastDescargo?.()"
+                    style="width: 100%; min-height: 44px; touch-action: manipulation;">
                     FIRM_AND_BROADCAST_DESCARGO
                 </button>
             </div>

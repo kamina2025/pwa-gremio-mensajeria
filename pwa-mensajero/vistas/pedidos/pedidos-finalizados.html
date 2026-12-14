@@ -1,48 +1,53 @@
 <!-- Ruta: pwa-mensajero/vistas/pedidos/pedidos-finalizados.html -->
-<div class="vista-header">
-    <h2>// PEDIDOS FINALIZADOS</h2>
-    <h3>Historial auditado de contratos redimidos y honorarios liberados</h3>
-</div>
+<div class="modulo-finalizados-container" style="padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
+    <header class="vista-header">
+        <h2>// PEDIDOS FINALIZADOS</h2>
+        <p style="margin: 4px 0 0; font-size: 0.8rem; color: var(--text-muted, #aaa);">
+            Historial auditado de contratos redimidos y honorarios liberados
+        </p>
+    </header>
 
-<section class="panel-maquina" style="margin-bottom: 12px;">
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(95px, 1fr)); gap: 8px; text-align: center; margin-bottom: 10px;">
-        <div style="background: rgba(0,255,102,0.06); border: 1px solid rgba(0,255,102,0.25); border-radius: 6px; padding: 8px 4px;">
-            <div style="font-size: 0.68rem; color: var(--text-muted, #aaa);">ENTREGAS</div>
-            <div id="kpi-finalizados-total" style="font-size: 1.05rem; font-weight: bold; color: #fff;">0</div>
+    <section class="panel-maquina" aria-label="KPIs y filtros de entregas finalizadas" style="margin-bottom: 12px;">
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(95px, 1fr)); gap: 8px; text-align: center; margin-bottom: 10px;">
+            <div style="background: rgba(0,255,102,0.06); border: 1px solid rgba(0,255,102,0.25); border-radius: 6px; padding: 8px 4px;">
+                <div style="font-size: 0.68rem; color: var(--text-muted, #aaa);">ENTREGAS</div>
+                <div id="kpi-finalizados-total" style="font-size: 1.05rem; font-weight: bold; color: #fff;">0</div>
+            </div>
+            <div style="background: rgba(0,255,102,0.06); border: 1px solid rgba(0,255,102,0.25); border-radius: 6px; padding: 8px 4px;">
+                <div style="font-size: 0.68rem; color: var(--text-muted, #aaa);">HONORARIOS</div>
+                <div id="kpi-finalizados-honorarios" style="font-size: 1.05rem; font-weight: bold; color: var(--crypto-secure, #00ff66);">$0</div>
+            </div>
+            <div style="background: rgba(0,229,255,0.06); border: 1px solid rgba(0,229,255,0.25); border-radius: 6px; padding: 8px 4px;">
+                <div style="font-size: 0.68rem; color: var(--text-muted, #aaa);">APORTE RED</div>
+                <div id="kpi-finalizados-red" style="font-size: 1.05rem; font-weight: bold; color: var(--neon-blue, #00e5ff);">$0</div>
+            </div>
         </div>
-        <div style="background: rgba(0,255,102,0.06); border: 1px solid rgba(0,255,102,0.25); border-radius: 6px; padding: 8px 4px;">
-            <div style="font-size: 0.68rem; color: var(--text-muted, #aaa);">HONORARIOS</div>
-            <div id="kpi-finalizados-honorarios" style="font-size: 1.05rem; font-weight: bold; color: var(--crypto-secure, #00ff66);">$0</div>
-        </div>
-        <div style="background: rgba(0,229,255,0.06); border: 1px solid rgba(0,229,255,0.25); border-radius: 6px; padding: 8px 4px;">
-            <div style="font-size: 0.68rem; color: var(--text-muted, #aaa);">APORTE RED</div>
-            <div id="kpi-finalizados-red" style="font-size: 1.05rem; font-weight: bold; color: var(--neon-blue, #00e5ff);">$0</div>
-        </div>
-    </div>
 
-    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <input
-            type="search"
-            id="filtro-pedidos-finalizados"
-            class="input-terminal"
-            aria-label="Filtrar pedidos finalizados"
-            placeholder="Filtrar por #SOL, destinatario o token MCD-..."
-            oninput="window.filtrarFinalizadosLocal?.(this.value) ?? window.sincronizarYRenderizarFinalizados?.(this.value)"
-            style="flex: 1; min-width: 190px; min-height: 44px;"
-        />
-        <button
-            type="button"
-            class="btn-terminal btn-crypto"
-            onclick="window.sincronizarYRenderizarFinalizados?.()"
-            style="min-height: 44px; white-space: nowrap; touch-action: manipulation;"
-        >
-            ↻ SINCRONIZAR_NUBE
-        </button>
-    </div>
-</section>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <input
+                type="search"
+                id="filtro-pedidos-finalizados"
+                class="input-terminal"
+                aria-label="Filtrar pedidos finalizados"
+                autocomplete="off"
+                enterkeyhint="search"
+                placeholder="Filtrar por #SOL, destinatario o token MCD-..."
+                oninput="window.filtrarFinalizadosLocal?.(this.value) ?? window.sincronizarYRenderizarFinalizados?.(this.value)"
+                style="flex: 1; min-width: 190px; min-height: 44px; font-size: 16px;"
+            />
+            <button
+                type="button"
+                class="btn-terminal btn-crypto"
+                onclick="window.sincronizarYRenderizarFinalizados?.()"
+                style="min-height: 44px; white-space: nowrap; touch-action: manipulation;">
+                ↻ SINCRONIZAR_NUBE
+            </button>
+        </div>
+    </section>
 
-<div id="finalizados-pedidos-dinamico">
-    <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
-        [SYNC_IDLE] Cargando historial de entregas finalizadas...
+    <div id="finalizados-pedidos-dinamico" aria-live="polite">
+        <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
+            [SYNC_IDLE] Cargando historial de entregas finalizadas...
+        </div>
     </div>
 </div>

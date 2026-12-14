@@ -3,13 +3,14 @@
     <!-- Encabezado Táctico del Rol y Estado de Nodo -->
     <div
         class="sidebar-header"
-        style="padding: 15px; border-bottom: 1px solid var(--neon-blue, #00f0ff); background: rgba(0, 0, 0, 0.4)">
-        <span class="label-maquina" style="font-size: 0.7rem; color: #888; display: block; letter-spacing: 1px"
-            >SISTEMA_MODALIDAD:</span
-        >
+        style="padding: 15px; border-bottom: 1px solid var(--neon-blue, #00f0ff); background: rgba(0, 0, 0, 0.4);">
+        <span class="label-maquina" style="font-size: 0.7rem; color: #888; display: block; letter-spacing: 1px;">
+            SISTEMA_MODALIDAD:
+        </span>
         <div
             id="badge-modalidad-activa"
-            style="font-weight: bold; color: var(--neon-blue, #00f0ff); font-size: 0.95rem; margin-top: 2px">
+            aria-live="polite"
+            style="font-weight: bold; color: var(--neon-blue, #00f0ff); font-size: 0.95rem; margin-top: 2px;">
             [CARGANDO...]
         </div>
     </div>
@@ -19,7 +20,8 @@
         class="sidebar-nav sidebar-nav-container"
         id="sidebar-nav-dinamico"
         aria-label="Opciones de navegación del rol"
-        style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0">
+        aria-live="polite"
+        style="display: flex; flex-direction: column; gap: 4px; padding: 10px 0;">
         <!-- Se inyectan dinámicamente los botones y submenús según la modalidad activa (Mensajero, Restaurante, Cliente, Bodega) -->
     </nav>
 
@@ -38,8 +40,8 @@
             type="button"
             class="nav-btn btn-cambiar-modo"
             data-target="pestana-selector-modalidad"
-            onclick="window.abrirSelectorModalidades ? window.abrirSelectorModalidades() : window.alternarVistaPestaña('pestana-selector-modalidad', true)"
-            style="border-color: #ffaa00; color: #ffaa00">
+            onclick="window.abrirSelectorModalidades ? window.abrirSelectorModalidades() : window.alternarVistaPestaña?.('pestana-selector-modalidad', true)"
+            style="min-height: 44px; border-color: #ffaa00; color: #ffaa00; touch-action: manipulation;">
             <i class="fa-solid fa-repeat" aria-hidden="true"></i>
             <span>Cambiar Modo</span>
         </button>
@@ -49,8 +51,8 @@
             id="btn-cerrar-pwa"
             class="nav-btn btn-cerrar-pwa"
             data-target="cerrar-pwa"
-            onclick="event.preventDefault(); event.stopPropagation(); window.cerrarVentanaPWA && window.cerrarVentanaPWA();"
-            style="border-color: #ff3366; color: #ff3366">
+            onclick="event.preventDefault(); event.stopPropagation(); window.cerrarVentanaPWA?.();"
+            style="min-height: 44px; border-color: #ff3366; color: #ff3366; touch-action: manipulation;">
             <i class="fa-solid fa-power-off" aria-hidden="true"></i>
             <span>Cerrar</span>
         </button>

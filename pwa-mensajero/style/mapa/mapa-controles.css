@@ -8,7 +8,7 @@
     top: 50%;
     right: 12px;
     transform: translate3d(0, -50%, 0);
-    z-index: 200;
+    z-index: 950;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -45,7 +45,6 @@
     color: #0d1117;
 }
 
-/* Autoenfoque */
 .cyber-btn-map.btn-enfocar-parada {
     border-color: var(--neon-amber, #ffb300);
     color: var(--neon-amber, #ffb300);
@@ -62,7 +61,6 @@
     background: rgba(255, 51, 102, 0.12);
 }
 
-/* Botón Refresco */
 .cyber-btn-map.cyber-btn-refresh {
     border-color: var(--neon-amber, #ffb300);
     color: var(--neon-amber, #ffb300);
@@ -91,7 +89,6 @@
     100% { transform: rotate(360deg); }
 }
 
-/* Botón Conmutador de Tema Día / Noche */
 .cyber-btn-map.btn-tema-mapa {
     border-color: var(--neon-amber, #ffb300);
     color: var(--neon-amber, #ffb300);
@@ -102,7 +99,6 @@
     color: #0d1117;
 }
 
-/* Ajuste para modo día (Tema Claro) */
 body.mapa-tema-dia .cyber-map-controls {
     background: rgba(255, 255, 255, 0.96);
     border-color: #0066cc;

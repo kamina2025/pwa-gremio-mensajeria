@@ -1,41 +1,60 @@
 <!-- Ruta: pwa-mensajero/vistas/modalidad/selector-modalidad.html -->
-<section class="panel-cliente selector-modalidad-container" style="padding: 16px; max-width: 900px; margin: 0 auto; text-align: center;">
-    <div class="header-status-contra" style="margin-bottom: 18px;">
-        <h2 style="color: var(--neon-blue, #00e5ff); font-size: 1.25rem; letter-spacing: 1.5px; margin: 0;">
+<section
+    class="panel-cliente selector-modalidad-container"
+    aria-labelledby="titulo-selector-modalidad"
+    style="padding: 16px 16px calc(95px + env(safe-area-inset-bottom, 0px)); max-width: 900px; margin: 0 auto; text-align: center;">
+    <header class="header-status-contra" style="margin-bottom: 18px;">
+        <h2 id="titulo-selector-modalidad" style="color: var(--neon-blue, #00e5ff); font-size: 1.25rem; letter-spacing: 1.5px; margin: 0;">
             [SELECCIÓN_DE_MODALIDAD]
         </h2>
         <p class="txt-consola-info" style="margin-top: 8px; color: #a0a0a0; font-size: 0.85rem;">
             Selecciona tu rol táctico dentro de la red descentralizada del Protocolo Macondo.
         </p>
-    </div>
+    </header>
 
     <!-- GRID 2x2 RESPONSIVO EN ANDROID -->
     <div class="grid-modalidades" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 16px;">
         
         <!-- OP 1: MENSAJERO / CUSTODIO -->
-        <button type="button" class="btn-maquina card-modalidad" onclick="window.seleccionarModalidadOperativa?.('mensajero')" style="min-height: 130px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--neon-blue, #00e5ff); background: rgba(0, 229, 255, 0.06); touch-action: manipulation;">
-            <i class="fa-solid fa-motorcycle" style="font-size: 2rem; color: var(--neon-blue, #00e5ff);"></i>
+        <button
+            type="button"
+            class="btn-maquina card-modalidad"
+            onclick="window.seleccionarModalidadOperativa?.('mensajero')"
+            style="min-height: 130px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--neon-blue, #00e5ff); background: rgba(0, 229, 255, 0.06); touch-action: manipulation;">
+            <i class="fa-solid fa-motorcycle" aria-hidden="true" style="font-size: 2rem; color: var(--neon-blue, #00e5ff);"></i>
             <span style="font-weight: bold; color: #fff; font-size: 0.9rem;">[1] MENSAJERO</span>
             <small style="font-size: 0.72rem; color: #aaa; line-height: 1.3;">Consola de Misiones, Rutas y Entregas</small>
         </button>
 
         <!-- OP 2: RESTAURANTE / COMERCIANTE -->
-        <button type="button" class="btn-maquina card-modalidad" onclick="window.seleccionarModalidadOperativa?.('restaurante')" style="min-height: 130px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--neon-amber, #ffb000); background: rgba(255, 176, 0, 0.06); touch-action: manipulation;">
-            <i class="fa-solid fa-utensils" style="font-size: 2rem; color: var(--neon-amber, #ffb000);"></i>
+        <button
+            type="button"
+            class="btn-maquina card-modalidad"
+            onclick="window.seleccionarModalidadOperativa?.('restaurante')"
+            style="min-height: 130px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--neon-amber, #ffb000); background: rgba(255, 176, 0, 0.06); touch-action: manipulation;">
+            <i class="fa-solid fa-utensils" aria-hidden="true" style="font-size: 2rem; color: var(--neon-amber, #ffb000);"></i>
             <span style="font-weight: bold; color: #fff; font-size: 0.9rem;">[2] RESTAURANTE</span>
             <small style="font-size: 0.72rem; color: #aaa; line-height: 1.3;">Despacho de Pedidos y Cocina Local</small>
         </button>
 
         <!-- OP 3: CLIENTE / REMITENTE -->
-        <button type="button" class="btn-maquina card-modalidad" onclick="window.seleccionarModalidadOperativa?.('cliente')" style="min-height: 130px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--neon-green, #00ff66); background: rgba(0, 255, 102, 0.06); touch-action: manipulation;">
-            <i class="fa-solid fa-user-shield" style="font-size: 2rem; color: var(--neon-green, #00ff66);"></i>
+        <button
+            type="button"
+            class="btn-maquina card-modalidad"
+            onclick="window.seleccionarModalidadOperativa?.('cliente')"
+            style="min-height: 130px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--neon-green, #00ff66); background: rgba(0, 255, 102, 0.06); touch-action: manipulation;">
+            <i class="fa-solid fa-user-shield" aria-hidden="true" style="font-size: 2rem; color: var(--neon-green, #00ff66);"></i>
             <span style="font-weight: bold; color: #fff; font-size: 0.9rem;">[3] CLIENTE</span>
             <small style="font-size: 0.72rem; color: #aaa; line-height: 1.3;">Despacho Directo y Cálculo Ético</small>
         </button>
 
         <!-- OP 4: BODEGA / CENTRO CUSTODIO -->
-        <button type="button" class="btn-maquina card-modalidad" onclick="window.seleccionarModalidadOperativa?.('bodega')" style="min-height: 130px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--neon-purple, #bc13fe); background: rgba(188, 19, 254, 0.06); touch-action: manipulation;">
-            <i class="fa-solid fa-warehouse" style="font-size: 2rem; color: var(--neon-purple, #bc13fe);"></i>
+        <button
+            type="button"
+            class="btn-maquina card-modalidad"
+            onclick="window.seleccionarModalidadOperativa?.('bodega')"
+            style="min-height: 130px; padding: 16px 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; cursor: pointer; border: 1px solid var(--neon-purple, #bc13fe); background: rgba(188, 19, 254, 0.06); touch-action: manipulation;">
+            <i class="fa-solid fa-warehouse" aria-hidden="true" style="font-size: 2rem; color: var(--neon-purple, #bc13fe);"></i>
             <span style="font-weight: bold; color: #fff; font-size: 0.9rem;">[4] BODEGA</span>
             <small style="font-size: 0.72rem; color: #aaa; line-height: 1.3;">Consolidación e Ingestión de Paquetes</small>
         </button>

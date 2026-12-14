@@ -1,13 +1,13 @@
 <!-- Ruta: pwa-mensajero/vistas/monedero/saldo.html -->
-<div class="vista-header" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-    <h2>// SALDO Y BILLETERA</h2>
-    <span class="badge-status online" id="badge-estado-billetera">DISPONIBLE</span>
-</div>
+<div class="modulo-monedero-container" style="padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
+    <header class="vista-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <h2>// SALDO Y BILLETERA</h2>
+        <span class="badge-status online" id="badge-estado-billetera">DISPONIBLE</span>
+    </header>
 
-<div class="modulo-monedero-container">
     <div class="card-info-ruta" style="margin-bottom: 12px;">
         <div class="card-header" style="display: flex; align-items: center; gap: 8px;">
-            <i class="fa-solid fa-wallet" style="color: var(--crypto-secure, #00ff66);"></i>
+            <i class="fa-solid fa-wallet" aria-hidden="true" style="color: var(--crypto-secure, #00ff66);"></i>
             <h3 style="margin: 0;">Control de Cobros y Billetera Nodal</h3>
         </div>
         <p style="font-size: 0.8rem; color: var(--text-muted, #aaa); margin-top: 5px; margin-bottom: 0;">
@@ -15,7 +15,7 @@
         </p>
     </div>
 
-    <section id="panel-billetera-principal" class="panel-monedero-activo">
+    <section id="panel-billetera-principal" class="panel-monedero-activo" aria-label="Panel principal de billetera">
         <div class="panel-maquina panel-billetera">
             <div class="header-status" style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 0.75rem;">
                 <span style="color: var(--crypto-secure, #00ff66);" id="ledger-status">
@@ -66,22 +66,22 @@
                 </button>
             </div>
 
-            <label class="label-consola" style="display: block; margin-bottom: 6px;">
-                 ÚLTIMOS_MOVIMIENTOS_DEL_TURNO (LEDGER_PREVIEW):
-            </label>
+            <span class="label-consola" style="display: block; margin-bottom: 6px;">
+                ÚLTIMOS_MOVIMIENTOS_DEL_TURNO (LEDGER_PREVIEW):
+            </span>
             <div class="tabla-contenedor-scroll" style="max-height: 240px; overflow: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border-rigid, #291f33);">
                 <table class="tabla-contable" style="width: 100%; min-width: 480px; font-size: 0.75rem; border-collapse: collapse;">
                     <thead>
                         <tr style="border-bottom: 1px solid var(--border-rigid, #291f33); text-align: left; background: #120d18;">
-                            <th style="padding: 8px 6px;">TIMESTAMP</th>
-                            <th style="padding: 8px 6px;">ID_CONTRATO</th>
-                            <th style="padding: 8px 6px;">TARIFA</th>
-                            <th style="padding: 8px 6px;">MOTO_ROD</th>
-                            <th style="padding: 8px 6px;">MUTUAL</th>
-                            <th style="padding: 8px 6px;">NETO</th>
+                            <th scope="col" style="padding: 8px 6px;">TIMESTAMP</th>
+                            <th scope="col" style="padding: 8px 6px;">ID_CONTRATO</th>
+                            <th scope="col" style="padding: 8px 6px;">TARIFA</th>
+                            <th scope="col" style="padding: 8px 6px;">MOTO_ROD</th>
+                            <th scope="col" style="padding: 8px 6px;">MUTUAL</th>
+                            <th scope="col" style="padding: 8px 6px;">NETO</th>
                         </tr>
                     </thead>
-                    <tbody id="historial-transacciones-dinamico">
+                    <tbody id="historial-transacciones-dinamico" aria-live="polite">
                         <tr>
                             <td colspan="6" style="padding: 12px; text-align: center; color: #777;">
                                 [LEDGER_IDLE] Sin transacciones recientes en el turno actual.

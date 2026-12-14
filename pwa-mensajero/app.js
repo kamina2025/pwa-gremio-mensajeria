@@ -4,11 +4,14 @@
  * Arquitectura: Async Local-First (Service Worker + HTML Inserter Recursivo)
  */
 
+let swRegistrationActivo = null;
+
 // --- 1. REGISTRO DE SERVICE WORKER CON CONTROL DE ACTUALIZACIONES ---
 if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
     window.addEventListener("load", async () => {
         try {
             const reg = await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
+            swRegistrationActivo = reg;
             console.log("✅ [SW]: Registrado correctamente en ámbito:", reg.scope);
 
             reg.addEventListener("updatefound", () => {
@@ -30,13 +33,26 @@ if ("serviceWorker" in navigator && window.location.protocol.startsWith("http"))
     });
 }
 
+window.aplicarActualizacionSW = function () {
+    const waiting = swRegistrationActivo?.waiting;
+    if (waiting) {
+        waiting.postMessage({ type: "SKIP_WAITING" });
+        window.location.reload();
+    }
+};
+
 // --- 2. CARGADOR MODULAR DESACOPLADO Y RECURSIVO ---
 let promesaCargaModulos = null;
 
 function esRutaRelativaSegura(archivo) {
     if (!archivo || typeof archivo !== "string") return false;
     const limpia = archivo.trim();
-    if (!limpia || limpia.startsWith("//") || /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(limpia)) {
+    if (
+        !limpia ||
+        limpia.startsWith("//") ||
+        limpia.includes("..") ||
+        /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(limpia)
+    ) {
         return false;
     }
     return true;
@@ -92,7 +108,9 @@ async function cargarModulos() {
                         const cabeceraNormalizada = html.slice(0, 250).toLowerCase();
 
                         if (cabeceraNormalizada.includes("<!doctype html") || cabeceraNormalizada.includes("<html")) {
-                            console.error(`🛑 [APP_LOADER_GUARD]: Inyección abortada para '${archivo}' (respuesta es documento completo, no fragmento).`);
+                            console.error(
+                                `🛑 [APP_LOADER_GUARD]: Inyección abortada para '${archivo}' (respuesta es documento completo, no fragmento).`
+                            );
                             el.innerHTML = `<div class="cyber-alert error-modulo">[ERROR DE RUTA]: Fragmento ${archivo} no encontrado</div>`;
                             return;
                         }

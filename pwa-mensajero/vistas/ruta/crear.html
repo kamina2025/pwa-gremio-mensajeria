@@ -8,29 +8,29 @@
     }
 </style>
 
-<div class="vista-header">
+<header class="vista-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
     <h2>// CREAR_RUTA_TIRILLAS</h2>
-    <span class="badge-status online" id="txt-estado-ingestion">SISTEMA_LISTO</span>
-</div>
+    <span class="badge-status online" id="txt-estado-ingestion" aria-live="polite">SISTEMA_LISTO</span>
+</header>
 
 <!-- Contenedor Principal de la Ruta e Ingestión -->
-<div class="modulo-ruta-container" style="padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px));">
+<div class="modulo-ruta-container" style="padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
     <div class="card-info-ruta">
-        <div class="card-header">
-            <i class="fa-solid fa-file-medical"></i>
-            <h3>Ingreso y Extracción de Tirillas Médicas</h3>
+        <div class="card-header" style="display: flex; align-items: center; gap: 8px;">
+            <i class="fa-solid fa-file-medical" aria-hidden="true"></i>
+            <h3 style="margin: 0;">Ingreso y Extracción de Tirillas Médicas</h3>
         </div>
-        <p style="font-size: 0.8rem; color: var(--text-muted, #aaa); margin-top: 5px">
+        <p style="font-size: 0.8rem; color: var(--text-muted, #aaa); margin-top: 5px; margin-bottom: 0;">
             Capture fotos directamente con la cámara de su teléfono o cargue archivos para extraer automáticamente los 6 datos clave de cada parada.
         </p>
     </div>
 
     <!-- Módulo de Métodos de Carga Masiva (Acordeones Desplegables Exclusivos) -->
-    <section id="mod-creacion" class="modulo-vista">
+    <section id="mod-creacion" class="modulo-vista" aria-label="Métodos de carga de rutas">
         <div class="panel-maquina panel-billetera">
             <div
                 class="grid-balance-monolitico"
-                style="display: flex; flex-direction: column; gap: 10px; margin: 12px 0">
+                style="display: flex; flex-direction: column; gap: 10px; margin: 12px 0;">
                 
                 <!-- MODO 1: FOTOGRAFÍAS DE TIRILLAS / CÁMARA ANDROID / IA CLOUD (ACUMULATIVO) -->
                 <details
@@ -44,16 +44,16 @@
                         onclick="if('vibrate' in navigator) navigator.vibrate(20);"
                         style="min-height: 46px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; font-size: 0.8rem; font-weight: bold; color: var(--neon-cyan, #00e5ff); background: #120b17; cursor: pointer; user-select: none; outline: none; list-style: none; touch-action: manipulation;">
                         <span style="display: flex; align-items: center; gap: 6px;">
-                            <span class="flecha-indicador" style="font-size: 0.7rem; transition: transform 0.2s;">▶</span>
+                            <span class="flecha-indicador" aria-hidden="true" style="font-size: 0.7rem; transition: transform 0.2s;">▶</span>
                             [📸] MODO 1: FOTOGRAFÍAS / CÁMARA (IA CLOUD)
                         </span>
-                        <span id="badge-conteo-fotos" class="badge-zone" style="background: rgba(0,229,255,0.15); border: 1px solid #00e5ff; color: #00e5ff; padding: 2px 8px; border-radius: 4px; font-size: 0.72rem; white-space: nowrap;">
+                        <span id="badge-conteo-fotos" class="badge-zone" aria-live="polite" style="background: rgba(0,229,255,0.15); border: 1px solid #00e5ff; color: #00e5ff; padding: 2px 8px; border-radius: 4px; font-size: 0.72rem; white-space: nowrap;">
                             0 Fotos
                         </span>
                     </summary>
 
                     <div class="contenido-acordeon" style="padding: 12px; border-top: 1px solid #291f33;">
-                        <p style="font-size: 0.75rem; color: #aaa; margin-bottom: 8px">
+                        <p style="font-size: 0.75rem; color: #aaa; margin-bottom: 8px;">
                             Tome fotos con la cámara o seleccione imágenes/PDF de su galería. Se irán acumulando en el lote.
                         </p>
                         
@@ -66,11 +66,12 @@
                             accept="image/*,application/pdf"
                             multiple
                             class="input-terminal"
-                            style="width: 100%; min-height: 44px; margin-bottom: 10px; font-size: 0.8rem; padding: 8px;" />
+                            style="width: 100%; min-height: 44px; margin-bottom: 10px; font-size: 16px; padding: 8px;" />
 
                         <!-- Galería de Miniaturas para Previsualizar y Eliminar -->
                         <div 
-                            id="galeria-fotos-lote" 
+                            id="galeria-fotos-lote"
+                            aria-live="polite"
                             style="display: flex; gap: 8px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding: 8px 0; margin-bottom: 10px; min-height: 50px; border-top: 1px dashed #291f33; border-bottom: 1px dashed #291f33;">
                             <span id="galeria-vacia-msg" style="font-size: 0.72rem; color: #666; font-style: italic;">No hay fotos capturadas aún.</span>
                         </div>
@@ -108,13 +109,13 @@
                         onclick="if('vibrate' in navigator) navigator.vibrate(20);"
                         style="min-height: 46px; display: flex; justify-content: space-between; align-items: center; padding: 12px; font-size: 0.8rem; font-weight: bold; color: var(--neon-purple, #b359ff); background: #120b17; cursor: pointer; user-select: none; outline: none; list-style: none; touch-action: manipulation;">
                         <span style="display: flex; align-items: center; gap: 6px;">
-                            <span class="flecha-indicador" style="font-size: 0.7rem; transition: transform 0.2s;">▶</span>
+                            <span class="flecha-indicador" aria-hidden="true" style="font-size: 0.7rem; transition: transform 0.2s;">▶</span>
                             [💬] MODO 2: TEXTO PLANO / WHATSAPP / PAYLOAD
                         </span>
                     </summary>
 
                     <div class="contenido-acordeon" style="padding: 12px; border-top: 1px solid #291f33;">
-                        <p style="font-size: 0.75rem; color: #aaa; margin-bottom: 8px">
+                        <p style="font-size: 0.75rem; color: #aaa; margin-bottom: 8px;">
                             Pegue la lista de paradas enviada por chat o la URL con payload recibida:
                         </p>
                         
@@ -125,8 +126,9 @@
                             id="txt-payload-manual"
                             rows="3"
                             class="input-terminal"
+                            enterkeyhint="done"
                             placeholder="Ej: SSC: 103458, Carmen Edith Landazuri, carrera 49 b n 12 - 106, 3147714013, Cuota: $20.100&#10;o enlace payload=..."
-                            style="width: 100%; font-size: 0.8rem; margin-bottom: 10px; padding: 8px;"></textarea>
+                            style="width: 100%; font-size: 16px; margin-bottom: 10px; padding: 8px;"></textarea>
                         
                         <button
                             type="button"
@@ -150,13 +152,13 @@
                         onclick="if('vibrate' in navigator) navigator.vibrate(20);"
                         style="min-height: 46px; display: flex; justify-content: space-between; align-items: center; padding: 12px; font-size: 0.8rem; font-weight: bold; color: var(--neon-green, #3eb84a); background: #120b17; cursor: pointer; user-select: none; outline: none; list-style: none; touch-action: manipulation;">
                         <span style="display: flex; align-items: center; gap: 6px;">
-                            <span class="flecha-indicador" style="font-size: 0.7rem; transition: transform 0.2s;">▶</span>
+                            <span class="flecha-indicador" aria-hidden="true" style="font-size: 0.7rem; transition: transform 0.2s;">▶</span>
                             [📂] MODO 3: ARCHIVOS LOCALES (TXT, CSV, EXCEL - SIN IA)
                         </span>
                     </summary>
 
                     <div class="contenido-acordeon" style="padding: 12px; border-top: 1px solid #291f33;">
-                        <p style="font-size: 0.75rem; color: #aaa; margin-bottom: 8px">
+                        <p style="font-size: 0.75rem; color: #aaa; margin-bottom: 8px;">
                             Adjunte archivos de hoja de cálculo o texto para procesar localmente mediante el parser heurístico offline:
                         </p>
 
@@ -169,7 +171,7 @@
                             accept=".csv,.txt,.xlsx,.xls,application/pdf"
                             multiple
                             class="input-terminal"
-                            style="width: 100%; min-height: 44px; margin-bottom: 10px; font-size: 0.8rem; padding: 8px;" />
+                            style="width: 100%; min-height: 44px; margin-bottom: 10px; font-size: 16px; padding: 8px;" />
 
                         <button
                             type="button"

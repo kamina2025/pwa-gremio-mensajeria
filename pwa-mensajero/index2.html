@@ -8,11 +8,14 @@
             content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
         <meta name="theme-color" content="#0c080f" />
         <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <title>Runner - Mensajero</title>
 
-        <!-- Web App Manifest -->
+        <!-- Web App Manifest & Iconos -->
         <link rel="manifest" href="./manifest.json" />
+        <link rel="icon" type="image/png" href="./icon-512.png" />
+        <link rel="apple-touch-icon" href="./icon-512.png" />
 
         <!-- Iconos FontAwesome -->
         <link
@@ -75,7 +78,7 @@
             };
 
             // Puente Diferido Resiliente para Inicialización del Lienzo Leaflet
-            window.inicializarMapaMensajero = function (idContenedor) {
+            window.inicializarMapaMensajero = function (idContenedor = "mapa-mensajero-view") {
                 const intentarArranque = () => {
                     if (typeof window.L !== "undefined" && typeof window.inicializarMapaMensajeroModulo === "function") {
                         window.inicializarMapaMensajeroModulo(idContenedor);
@@ -106,6 +109,7 @@
                 class="nav-btn"
                 type="button"
                 aria-label="Abrir menú lateral"
+                aria-controls="sidebar-principal"
                 aria-expanded="false">
                 <i class="fa-solid fa-bars" aria-hidden="true"></i>
                 <span>_MENU</span>
@@ -126,66 +130,78 @@
             <!-- Barra Lateral Inyectada Dinámicamente -->
             <div id="contenedor-sidebar-dinamico" data-include="componentes/sidebar.html"></div>
 
-            <!-- Contenedor de Vistas y Pestañas -->
+            <!-- Contenedor de Vistas y Pestañas (Ocultas hasta resolución de ruta inicial) -->
             <main class="main-content main-container">
                 <!-- Selección de Modalidad -->
                 <div
                     id="pestana-selector-modalidad"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/modalidad/selector-modalidad.html"></div>
 
                 <!-- Vistas: Pedidos -->
                 <div
                     id="pestana-pedido-actual"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/pedidos/pedido-actual.html"></div>
                 <div
                     id="pestana-en-pool"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/pedidos/pedidos-en-pool.html"></div>
                 <div
                     id="pestana-finalizados"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/pedidos/pedidos-finalizados.html"></div>
 
                 <!-- Vistas: Ruta Activa y Mapa -->
                 <div
                     id="pestana-ruta-activa"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/ruta/ruta-activa.html"></div>
                 <div
                     id="pestana-ruta-crear"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/ruta/crear.html"></div>
                 <div
                     id="mapa-fullscreen-container"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/ruta/mapa-activa.html"></div>
 
                 <!-- Vistas: Monedero y Libro Contable -->
                 <div
                     id="pestana-monedero-historial"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/monedero/historial.html"></div>
                 <div
                     id="pestana-monedero-saldo"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/monedero/saldo.html"></div>
 
                 <!-- Vistas: Reportes y Planillas -->
                 <div
                     id="pestana-notificaciones-planillas"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/notificaciones/planillas.html"></div>
                 <div
                     id="pestana-notificaciones-reportes"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/notificaciones/reportes.html"></div>
 
                 <!-- Vista: Perfil del Conductor, Carné Digital y Mingas/Mitas -->
                 <div
                     id="pestana-perfil-conductor"
-                    class="contenedor-pestana"
+                    class="contenedor-pestana oculto"
+                    style="display: none;"
                     data-include="vistas/perfil/conductor.html"></div>
             </main>
         </div>
@@ -199,7 +215,7 @@
         <!-- Portales de UI Cyberpunk (Toasts & Modales) -->
         <div id="cyber-toast-container" class="cyber-toast-container" aria-live="polite" aria-atomic="true"></div>
 
-        <div id="cyber-modal-overlay" class="cyber-modal-overlay hidden" role="dialog" aria-modal="true">
+        <div id="cyber-modal-overlay" class="cyber-modal-overlay hidden" role="dialog" aria-modal="true" aria-hidden="true">
             <div class="cyber-modal-card" id="cyber-modal-card"></div>
         </div>
 

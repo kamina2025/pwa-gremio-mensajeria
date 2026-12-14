@@ -1,56 +1,83 @@
 <!-- Ruta: pwa-mensajero/vistas/notificaciones/planillas.html -->
-<div class="tabs-header-cyber" style="display: flex; gap: 8px; flex-wrap: wrap;">
-    <button type="button" class="tab-btn active" data-tab="tab-generar-planilla" onclick="window.cambiarPestanaPlanillas?.('tab-generar-planilla')" style="min-height: 44px; touch-action: manipulation;">
-        _GENERAR_PLANILLA
-    </button>
-    <button type="button" class="tab-btn" data-tab="tab-planillas-reportadas" onclick="window.cambiarPestanaPlanillas?.('tab-planillas-reportadas')" style="min-height: 44px; touch-action: manipulation;">
-        _PLANILLAS_REPORTADAS
-    </button>
-</div>
-
-<!-- Pestaña 1: Generación de Planilla -->
-<div id="tab-generar-planilla" class="tab-content active">
-    <header class="cyber-header flex-between" style="flex-wrap: wrap; gap: 8px;">
-        <h3>_GENERACIÓN DE PLANILLAS ZONIFICADAS</h3>
-        <button type="button" class="tab-btn" onclick="window.renderizarModuloPlanillas?.()" style="min-height: 44px; touch-action: manipulation;">
-            <i class="fa-solid fa-rotate-right"></i> _ACTUALIZAR_ZONAS
+<div class="modulo-planillas-container" style="padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
+    <div class="tabs-header-cyber" role="tablist" aria-label="Secciones de planillas" style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="tab-generar-planilla"
+            class="tab-btn active"
+            data-tab="tab-generar-planilla"
+            onclick="window.cambiarPestanaPlanillas?.('tab-generar-planilla')"
+            style="min-height: 44px; touch-action: manipulation;">
+            _GENERAR_PLANILLA
         </button>
-    </header>
-    <div class="panel-contenido">
-        <p class="cyber-text">Seleccione los envíos o confirme la zona para conformar y emitir la planilla oficial en PDF.</p>
-        
-        <div id="contenedor-planillado-zonas" class="zonas-accordion-container cyber-scroll-container" style="margin-top: 15px;">
-            <div class="text-center text-muted" style="padding: 20px;">
-                🔍 Cargando zonas pendientes para planillar...
+        <button
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-planillas-reportadas"
+            class="tab-btn"
+            data-tab="tab-planillas-reportadas"
+            onclick="window.cambiarPestanaPlanillas?.('tab-planillas-reportadas')"
+            style="min-height: 44px; touch-action: manipulation;">
+            _PLANILLAS_REPORTADAS
+        </button>
+    </div>
+
+    <!-- Pestaña 1: Generación de Planilla -->
+    <section id="tab-generar-planilla" role="tabpanel" class="tab-content active">
+        <header class="cyber-header flex-between" style="flex-wrap: wrap; gap: 8px;">
+            <h3>_GENERACIÓN DE PLANILLAS ZONIFICADAS</h3>
+            <button
+                type="button"
+                class="tab-btn"
+                onclick="window.renderizarModuloPlanillas?.()"
+                style="min-height: 44px; touch-action: manipulation;">
+                <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> _ACTUALIZAR_ZONAS
+            </button>
+        </header>
+        <div class="panel-contenido">
+            <p class="cyber-text">Seleccione los envíos o confirme la zona para conformar y emitir la planilla oficial en PDF.</p>
+            
+            <div id="contenedor-planillado-zonas" class="zonas-accordion-container cyber-scroll-container" aria-live="polite" style="margin-top: 15px;">
+                <div class="text-center text-muted" style="padding: 20px;">
+                    🔍 Cargando zonas pendientes para planillar...
+                </div>
             </div>
         </div>
-    </div>
-</div>
+    </section>
 
-<!-- Pestaña 2: Planillas Reportadas Historial -->
-<div id="tab-planillas-reportadas" class="tab-content">
-    <header class="cyber-header flex-between" style="flex-wrap: wrap; gap: 8px;">
-        <h3>_PLANILLAS_REPORTADAS_HISTORIAL</h3>
-        <button type="button" id="btn-rescanalizar-planillas" class="cyber-btn btn-sm" onclick="window.cargarPlanillasReportadasUI?.()" style="min-height: 44px; touch-action: manipulation;">
-            <i class="fa-solid fa-rotate-right"></i> _RESCANALIZAR
-        </button>
-    </header>
+    <!-- Pestaña 2: Planillas Reportadas Historial -->
+    <section id="tab-planillas-reportadas" role="tabpanel" class="tab-content">
+        <header class="cyber-header flex-between" style="flex-wrap: wrap; gap: 8px;">
+            <h3>_PLANILLAS_REPORTADAS_HISTORIAL</h3>
+            <button
+                type="button"
+                id="btn-rescanalizar-planillas"
+                class="cyber-btn btn-sm"
+                onclick="window.cargarPlanillasReportadasUI?.()"
+                style="min-height: 44px; touch-action: manipulation;">
+                <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> _RESCANALIZAR
+            </button>
+        </header>
 
-    <div class="tabla-contenedor-cyber" style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
-        <table class="tabla-cyber" style="width: 100%; min-width: 440px;">
-            <thead>
-                <tr>
-                    <th>SCC / SEGUIMIENTO</th>
-                    <th>FECHA</th>
-                    <th>ESTADO SCC</th>
-                    <th>ACCIONES</th>
-                </tr>
-            </thead>
-            <tbody id="tabla-planillas-reportadas-body">
-                <tr>
-                    <td colspan="4" class="text-center">Cargando datos del nodo local...</td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
+        <div class="tabla-contenedor-cyber" style="overflow-x: auto; -webkit-overflow-scrolling: touch;">
+            <table class="tabla-cyber" style="width: 100%; min-width: 440px;">
+                <thead>
+                    <tr>
+                        <th scope="col">SCC / SEGUIMIENTO</th>
+                        <th scope="col">FECHA</th>
+                        <th scope="col">ESTADO SCC</th>
+                        <th scope="col">ACCIONES</th>
+                    </tr>
+                </thead>
+                <tbody id="tabla-planillas-reportadas-body" aria-live="polite">
+                    <tr>
+                        <td colspan="4" class="text-center">Cargando datos del nodo local...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
 </div>

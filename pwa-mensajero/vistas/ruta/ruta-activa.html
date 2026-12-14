@@ -41,18 +41,24 @@
     dialog.modal-macondo-android::backdrop {
         background: rgba(0, 0, 0, 0.78);
     }
+
+    #form-gestion-parada .input-terminal,
+    #modal-importar-ruta .input-terminal {
+        font-size: 16px;
+        min-height: 44px;
+    }
 </style>
 
-<div class="vista-header">
+<header class="vista-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
     <h2>// RUTAS_ACTIVAS</h2>
     <span class="badge-status online">EN LINEA</span>
-</div>
+</header>
 
 <!-- CONTENEDOR PRINCIPAL DE LA RUTA -->
-<div class="modulo-ruta-container" style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 100%; overflow: hidden; padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));">
+<div class="modulo-ruta-container" style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 100%; overflow: hidden; padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
 
     <!-- BARRA DE ACCIONES RÁPIDAS (BOTONES DE APERTURA DE MODALES) -->
-    <section class="panel-maquina" style="display: flex; gap: 8px; flex-wrap: wrap; flex-shrink: 0;">
+    <section class="panel-maquina" aria-label="Acciones rápidas de ruta" style="display: flex; gap: 8px; flex-wrap: wrap; flex-shrink: 0;">
         <button 
             type="button" 
             class="btn-terminal btn-crypto" 
@@ -73,22 +79,24 @@
     <dialog
         id="modal-importar-ruta"
         class="panel-maquina modal-macondo-android"
+        aria-labelledby="titulo-modal-importar-ruta"
         oncancel="window.cerrarModalImportarRutaUI?.()"
         style="border-color: var(--neon-purple, #b359ff); max-width: 500px; width: 92vw; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; margin: auto; padding: 14px; background: rgba(10, 10, 15, 0.98); color: #fff; box-sizing: border-box;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--neon-purple, #b359ff); padding-bottom: 6px;">
-            <span style="color: var(--neon-purple, #b359ff); font-weight: bold; font-size: 0.85rem;">
+            <span id="titulo-modal-importar-ruta" style="color: var(--neon-purple, #b359ff); font-weight: bold; font-size: 0.85rem;">
                 [📥] IMPORTAR RUTA (WA / TELEGRAM)
             </span>
-            <button type="button" onclick="window.cerrarModalImportarRutaUI?.()" aria-label="Cerrar modal" style="min-width: 44px; min-height: 44px; background: transparent; border: none; color: #ff3366; font-weight: bold; cursor: pointer; font-size: 1.1rem; touch-action: manipulation;">[X]</button>
+            <button type="button" onclick="window.cerrarModalImportarRutaUI?.()" aria-label="Cerrar modal de importación" style="min-width: 44px; min-height: 44px; background: transparent; border: none; color: #ff3366; font-weight: bold; cursor: pointer; font-size: 1.1rem; touch-action: manipulation;">[X]</button>
         </div>
         <div style="display: flex; flex-direction: column; gap: 8px;">
-            <label for="txt-payload-modal-ruta" class="label-consola" style="font-size: 0.75rem; color: #aaa">
+            <label for="txt-payload-modal-ruta" class="label-consola" style="font-size: 0.75rem; color: #aaa;">
                 Pegue aquí la URL recibida por WhatsApp/Telegram o el manifiesto codificado:
             </label>
             <textarea
                 id="txt-payload-modal-ruta"
                 rows="4"
                 class="input-terminal"
+                enterkeyhint="done"
                 placeholder="Ej: https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/?payload=%5B%7B..."></textarea>
             <div style="display: flex; gap: 8px; margin-top: 6px;">
                 <button
@@ -113,15 +121,16 @@
     <dialog
         id="modal-gestion-parada"
         class="panel-maquina modal-macondo-android"
+        aria-labelledby="titulo-modal-gestion-parada"
         oncancel="window.cerrarModalGestionParadaUI?.()"
         style="border-color: var(--neon-green, #00ff66); max-width: 500px; width: 92vw; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; margin: auto; padding: 14px; background: rgba(10, 10, 15, 0.98); color: #fff; box-sizing: border-box;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid var(--neon-green, #00ff66); padding-bottom: 6px;">
-            <span style="color: var(--neon-green, #00ff66); font-weight: bold; font-size: 0.85rem;">
+            <span id="titulo-modal-gestion-parada" style="color: var(--neon-green, #00ff66); font-weight: bold; font-size: 0.85rem;">
                 [➕ / ✏️] GESTIÓN MANUAL DE PARADA
             </span>
-            <button type="button" onclick="window.cerrarModalGestionParadaUI?.()" aria-label="Cerrar modal" style="min-width: 44px; min-height: 44px; background: transparent; border: none; color: #ff3366; font-weight: bold; cursor: pointer; font-size: 1.1rem; touch-action: manipulation;">[X]</button>
+            <button type="button" onclick="window.cerrarModalGestionParadaUI?.()" aria-label="Cerrar modal de parada" style="min-width: 44px; min-height: 44px; background: transparent; border: none; color: #ff3366; font-weight: bold; cursor: pointer; font-size: 1.1rem; touch-action: manipulation;">[X]</button>
         </div>
-        <form id="form-gestion-parada" style="display: flex; flex-direction: column; gap: 8px" onsubmit="event.preventDefault(); window.guardarYcerrarParadaManualUI?.();">
+        <form id="form-gestion-parada" style="display: flex; flex-direction: column; gap: 8px;" onsubmit="event.preventDefault(); window.guardarYcerrarParadaManualUI?.();">
             <input type="hidden" id="input-parada-id" name="input-parada-id" value="" />
 
             <input
@@ -129,6 +138,9 @@
                 id="input-parada-cliente"
                 name="input-parada-cliente"
                 class="input-terminal"
+                aria-label="Nombre destinatario o cliente"
+                autocomplete="name"
+                enterkeyhint="next"
                 placeholder="Nombre Destinatario / Cliente"
                 required />
             <input
@@ -136,43 +148,58 @@
                 id="input-parada-direccion"
                 name="input-parada-direccion"
                 class="input-terminal"
+                aria-label="Dirección de entrega"
+                autocomplete="street-address"
+                enterkeyhint="next"
                 placeholder="Dirección de Entrega"
                 required />
             <input 
                 type="tel" 
                 id="input-parada-telefono" 
                 name="input-parada-telefono"
+                aria-label="Teléfono de contacto"
                 inputmode="tel"
+                autocomplete="tel"
+                enterkeyhint="next"
                 class="input-terminal" 
                 placeholder="Teléfono Contacto" />
             <input
                 type="text"
                 id="input-parada-ssc"
                 name="input-parada-ssc"
+                aria-label="SSC o número de guía"
+                autocapitalize="characters"
+                enterkeyhint="next"
                 class="input-terminal"
                 placeholder="SSC / No. Guía (Opcional)" />
             <input
                 type="text"
                 id="input-parada-cuota"
                 name="input-parada-cuota"
+                aria-label="Cuota moderadora o copago"
                 inputmode="numeric"
+                enterkeyhint="next"
                 class="input-terminal"
                 placeholder="Cuota Moderadora / Copago" />
             <input
                 type="text"
                 id="input-parada-zona"
                 name="input-parada-zona"
+                aria-label="Zona operativa"
                 autocapitalize="characters"
+                enterkeyhint="next"
                 class="input-terminal"
                 placeholder="Zona (Ej: NORTE-1, CENTRO, SUR-2)" />
             <textarea
                 id="input-parada-observaciones"
                 name="input-parada-observaciones"
+                aria-label="Observaciones o notas adicionales"
                 rows="2"
+                enterkeyhint="done"
                 class="input-terminal"
                 placeholder="Observaciones / Notas adicionales"></textarea>
 
-            <div style="display: flex; gap: 8px; margin-top: 6px">
+            <div style="display: flex; gap: 8px; margin-top: 6px;">
                 <button type="submit" class="btn-terminal btn-crypto" style="flex: 2; min-height: 44px; color: var(--neon-green, #00ff66); border-color: var(--neon-green, #00ff66); touch-action: manipulation;">
                     [💾] GUARDAR EN BASE LOCAL
                 </button>
@@ -184,14 +211,14 @@
     </dialog>
 
     <!-- CONTENEDOR AUXILIAR DE CONTRATOS EN RUTA ACTIVA (ID AISLADO) -->
-    <div id="pool-pedidos-ruta-activa" style="flex-shrink: 0;"></div>
+    <div id="pool-pedidos-ruta-activa" aria-live="polite" style="flex-shrink: 0;"></div>
 
     <!-- LISTA DE PARADAS ZONIFICADAS -->
-    <section class="panel-maquina" style="display: flex; flex-direction: column; min-height: 0; overflow: hidden; max-width: 100%;">
+    <section class="panel-maquina" aria-label="Hoja de ruta zonificada" style="display: flex; flex-direction: column; min-height: 0; overflow: hidden; max-width: 100%;">
         <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0;">
-            <span style="color: var(--neon-blue, #00e5ff); font-weight: bold">[📋] HOJA_DE_RUTA_ZONIFICADA</span>
+            <span style="color: var(--neon-blue, #00e5ff); font-weight: bold;">[📋] HOJA_DE_RUTA_ZONIFICADA</span>
             <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
-                <span id="txt-total-paradas" style="margin-right: 4px; font-size: 0.8rem; color: #aaa">0 PARADAS</span>
+                <span id="txt-total-paradas" aria-live="polite" style="margin-right: 4px; font-size: 0.8rem; color: #aaa;">0 PARADAS</span>
                 <button type="button" onclick="window.ejecutarZonificacionAutomatica?.()" class="btn-terminal btn-crypto" style="min-height: 44px; color: #00e5ff; border-color: #00e5ff; touch-action: manipulation;">
                     [🎨 ZONIFICAR]
                 </button>
@@ -203,122 +230,8 @@
 
         <!-- CONTENEDOR DESPLAZABLE ÚNICO (SCROLLMASTER) SIN SCROLLS ANIDADOS -->
         <div id="contenedor-acordeones-zonas" class="cyber-scroll-container" style="overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; max-width: 100%;">
-            <div id="lista-paradas-zonificadas" style="max-width: 100%; overflow-x: hidden; word-break: break-word;"></div>
+            <div id="lista-paradas-zonificadas" aria-live="polite" style="max-width: 100%; overflow-x: hidden; word-break: break-word;"></div>
         </div>
     </section>
 
 </div>
-
-<!-- SCRIPT DE INMUNIZACIÓN INMEDIATA CONTRA RACES DE CARGA DE MÓDULOS -->
-<script>
-    (function () {
-        if (typeof window.limpiarFormularioParadaUI !== "function") {
-            window.limpiarFormularioParadaUI = function () {
-                const f = document.getElementById("form-gestion-parada");
-                if (f) f.reset();
-                const hiddenId = document.getElementById("input-parada-id");
-                if (hiddenId) hiddenId.value = "";
-            };
-        }
-
-        if (typeof window.mostrarModalGestionParadaUI !== "function") {
-            window.mostrarModalGestionParadaUI = function (datosParada) {
-                window.limpiarFormularioParadaUI();
-                if (typeof window.precargarFormularioParadaUI === "function" && datosParada) {
-                    window.precargarFormularioParadaUI(datosParada);
-                }
-                const m = document.getElementById("modal-gestion-parada");
-                if (m) {
-                    m.classList.add("active");
-                    typeof m.showModal === "function" ? (!m.open && m.showModal()) : (m.style.display = "block");
-                }
-            };
-        }
-
-        if (typeof window.cerrarModalGestionParadaUI !== "function") {
-            window.cerrarModalGestionParadaUI = function () {
-                window.limpiarFormularioParadaUI();
-                const m = document.getElementById("modal-gestion-parada");
-                if (m) {
-                    m.classList.remove("active");
-                    typeof m.close === "function" ? (m.open && m.close()) : (m.style.display = "none");
-                }
-            };
-        }
-
-        if (typeof window.mostrarModalImportarRutaUI !== "function") {
-            window.mostrarModalImportarRutaUI = function () {
-                const m = document.getElementById("modal-importar-ruta");
-                if (m) {
-                    m.classList.add("active");
-                    typeof m.showModal === "function" ? (!m.open && m.showModal()) : (m.style.display = "block");
-                }
-            };
-        }
-
-        if (typeof window.cerrarModalImportarRutaUI !== "function") {
-            window.cerrarModalImportarRutaUI = function () {
-                const txtModal = document.getElementById("txt-payload-modal-ruta");
-                if (txtModal) txtModal.value = "";
-                const m = document.getElementById("modal-importar-ruta");
-                if (m) {
-                    m.classList.remove("active");
-                    typeof m.close === "function" ? (m.open && m.close()) : (m.style.display = "none");
-                }
-            };
-        }
-
-        if (typeof window.ejecutarImportacionYRutaUI !== "function") {
-            window.ejecutarImportacionYRutaUI = async function () {
-                const txtModal = document.getElementById("txt-payload-modal-ruta");
-                const valor = txtModal ? txtModal.value.trim() : "";
-
-                if (valor && typeof window.cargarRutaDesdeTextoOEnlace === "function") {
-                    await window.cargarRutaDesdeTextoOEnlace(valor);
-                } else if (typeof window.procesarCargaManualEnlace === "function") {
-                    const txtCrear = document.getElementById("txt-payload-manual");
-                    if (txtCrear && valor) txtCrear.value = valor;
-                    await window.procesarCargaManualEnlace();
-                }
-                window.cerrarModalImportarRutaUI();
-            };
-        }
-
-        if (typeof window.guardarYcerrarParadaManualUI !== "function") {
-            window.guardarYcerrarParadaManualUI = async function () {
-                if (typeof window.guardarParadaManualUI === "function") {
-                    await window.guardarParadaManualUI();
-                }
-                window.cerrarModalGestionParadaUI();
-            };
-        }
-
-        if (typeof window.purgarTodaLaRutaUI !== "function") {
-            window.purgarTodaLaRutaUI = async function () {
-                if (confirm("⚠️ ¿Está seguro de que desea eliminar TODAS las paradas de la ruta activa?")) {
-                    if (typeof window.purgarRutaCompleta === "function") {
-                        await window.purgarRutaCompleta();
-                    } else if (typeof window.guardarRutaZonificada === "function") {
-                        await window.guardarRutaZonificada([]);
-                    }
-                    try {
-                        localStorage.removeItem("ruta_zonificada");
-                        localStorage.removeItem("zona_activa_operacion");
-                    } catch (_) {}
-
-                    window.__CACHE_PARADAS_MACONDO__ = [];
-                    window.paradasMemoriaLocal = [];
-                    window.paradasRutaActiva = [];
-                    window.pedidosGlobales = [];
-
-                    if (typeof window.renderizarParadasZonificadasUI === "function") {
-                        await window.renderizarParadasZonificadasUI([]);
-                    }
-                    if (typeof window.renderizarConsolaOperaciones === "function") {
-                        await window.renderizarConsolaOperaciones([]);
-                    }
-                }
-            };
-        }
-    })();
-</script>

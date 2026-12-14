@@ -1,78 +1,254 @@
 <!-- Ruta: pwa-mensajero/vistas/perfil/conductor.html -->
+<style>
+    .perfil-conductor-wrapper {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .perfil-acordeon {
+        background: #0c080f;
+        border: 1px solid var(--border-rigid, #291f33);
+        border-radius: 6px;
+        overflow: hidden;
+        margin: 0;
+        padding: 0;
+    }
+
+    .perfil-acordeon > summary {
+        min-height: 46px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 14px;
+        font-size: 0.8rem;
+        font-weight: bold;
+        letter-spacing: 0.5px;
+        color: var(--neon-cyan, #00e5ff);
+        background: #120b17;
+        cursor: pointer;
+        user-select: none;
+        outline: none;
+        list-style: none;
+        touch-action: manipulation;
+    }
+
+    .perfil-acordeon > summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .perfil-acordeon[open] > summary {
+        border-bottom: 1px solid var(--border-rigid, #291f33);
+    }
+
+    .perfil-acordeon .flecha-indicador {
+        font-size: 0.7rem;
+        transition: transform 0.2s ease;
+        display: inline-block;
+    }
+
+    .perfil-acordeon[open] .flecha-indicador {
+        transform: rotate(90deg);
+    }
+
+    .perfil-acordeon-body {
+        padding: 14px;
+    }
+
+    .badge-acordeon-meta {
+        background: rgba(0, 229, 255, 0.12);
+        border: 1px solid rgba(0, 229, 255, 0.45);
+        color: var(--neon-cyan, #00e5ff);
+        padding: 2px 8px;
+        border-radius: 4px;
+        font-size: 0.68rem;
+        font-family: monospace;
+        white-space: nowrap;
+    }
+
+    .perfil-acordeon .grid-form {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 12px;
+    }
+
+    .perfil-acordeon .input-group,
+    .perfil-acordeon .input-group-doc {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .perfil-acordeon .input-group input,
+    .perfil-acordeon .input-group-doc input[type="date"] {
+        font-size: 16px;
+    }
+
+    .perfil-acordeon .input-group-doc {
+        padding: 10px;
+        background: rgba(18, 11, 23, 0.65);
+        border: 1px dashed var(--border-rigid, #291f33);
+        border-radius: 4px;
+        margin-bottom: 10px;
+    }
+
+    .perfil-acordeon .input-group-doc:last-child {
+        margin-bottom: 0;
+    }
+</style>
+
 <header class="cyber-header">
     <h3>_IDENTIDAD_NODAL_Y_VEHICULO</h3>
 </header>
 
-<!-- 1. CARNÉ DIGITAL UNIVERSAL, COPIA DE SEGURIDAD, CÍRCULO DE CONFIANZA, MINGAS Y MITAS -->
-<div id="macondo-perfil-mensajero"></div>
+<div class="perfil-conductor-wrapper">
 
-<!-- 2. FICHA OPERATIVA DEL CONDUCTOR Y VEHÍCULO -->
-<form id="form-perfil-conductor" class="form-cyber" onsubmit="window.manejarGuardarPerfil?.(event)">
-    
-    <!-- DATOS PERSONALES -->
-    <fieldset class="cyber-fieldset">
-        <legend class="label">_FICHA_OPERATIVA_CONDUCTOR</legend>
-        <div class="grid-form">
-            <div class="input-group">
-                <label for="perfil-nombre">NOMBRE COMPLETO</label>
-                <input type="text" id="perfil-nombre" class="input-cyber input-terminal" autocomplete="name" placeholder="Ej. Juan Pérez" required />
+    <!-- 1. CARNÉ DIGITAL UNIVERSAL, COPIA DE SEGURIDAD, CÍRCULO DE CONFIANZA, MINGAS Y MITAS -->
+    <details id="acordeon-identidad-nodal" class="cyber-fieldset perfil-acordeon" open>
+        <summary onclick="if('vibrate' in navigator) navigator.vibrate(20);">
+            <span style="display: flex; align-items: center; gap: 8px;">
+                <span class="flecha-indicador" aria-hidden="true">▶</span>
+                _IDENTIDAD_PGP_CARNE_Y_MINGAS
+            </span>
+            <span class="badge-acordeon-meta">WOT · RESPALDO</span>
+        </summary>
+        <div class="perfil-acordeon-body">
+            <div id="macondo-perfil-mensajero" aria-live="polite"></div>
+        </div>
+    </details>
+
+    <!-- 2. FICHA OPERATIVA DEL CONDUCTOR Y VEHÍCULO -->
+    <form id="form-perfil-conductor" class="form-cyber" style="display: flex; flex-direction: column; gap: 12px;" onsubmit="window.manejarGuardarPerfil?.(event)">
+
+        <!-- DATOS PERSONALES -->
+        <details id="acordeon-datos-conductor" class="cyber-fieldset perfil-acordeon" open>
+            <summary onclick="if('vibrate' in navigator) navigator.vibrate(20);">
+                <span style="display: flex; align-items: center; gap: 8px;">
+                    <span class="flecha-indicador" aria-hidden="true">▶</span>
+                    _FICHA_OPERATIVA_CONDUCTOR
+                </span>
+                <span class="badge-acordeon-meta" style="color: var(--neon-green, #00ff66); border-color: rgba(0, 255, 102, 0.45); background: rgba(0, 255, 102, 0.1);">REQUERIDO</span>
+            </summary>
+            <div class="perfil-acordeon-body">
+                <div class="grid-form">
+                    <div class="input-group">
+                        <label for="perfil-nombre">NOMBRE COMPLETO</label>
+                        <input
+                            type="text"
+                            id="perfil-nombre"
+                            class="input-cyber input-terminal"
+                            autocomplete="name"
+                            enterkeyhint="next"
+                            placeholder="Ej. Juan Pérez"
+                            oninvalid="this.closest('details')?.setAttribute('open', '')"
+                            required />
+                    </div>
+                    <div class="input-group">
+                        <label for="perfil-cedula">CÉDULA / IDENTIFICACIÓN</label>
+                        <input
+                            type="text"
+                            id="perfil-cedula"
+                            class="input-cyber input-terminal"
+                            inputmode="numeric"
+                            enterkeyhint="next"
+                            placeholder="Ej. 1012345678"
+                            oninvalid="this.closest('details')?.setAttribute('open', '')"
+                            required />
+                    </div>
+                    <div class="input-group">
+                        <label for="perfil-telefono">TELÉFONO DE CONTACTO</label>
+                        <input
+                            type="tel"
+                            id="perfil-telefono"
+                            class="input-cyber input-terminal"
+                            inputmode="tel"
+                            autocomplete="tel"
+                            enterkeyhint="next"
+                            placeholder="Ej. 3001234567"
+                            oninvalid="this.closest('details')?.setAttribute('open', '')"
+                            required />
+                    </div>
+                </div>
             </div>
-            <div class="input-group">
-                <label for="perfil-cedula">CÉDULA / IDENTIFICACIÓN</label>
-                <input type="text" id="perfil-cedula" class="input-cyber input-terminal" inputmode="numeric" placeholder="Ej. 1012345678" required />
+        </details>
+
+        <!-- DATOS DEL VEHÍCULO -->
+        <details id="acordeon-datos-vehiculo" class="cyber-fieldset perfil-acordeon" open>
+            <summary onclick="if('vibrate' in navigator) navigator.vibrate(20);">
+                <span style="display: flex; align-items: center; gap: 8px;">
+                    <span class="flecha-indicador" aria-hidden="true">▶</span>
+                    _DATOS_VEHICULO
+                </span>
+                <span class="badge-acordeon-meta" style="color: var(--neon-amber, #fbbf24); border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.1);">PLACA</span>
+            </summary>
+            <div class="perfil-acordeon-body">
+                <div class="grid-form">
+                    <div class="input-group">
+                        <label for="perfil-placa">PLACA DE LA MOTO / VEHÍCULO</label>
+                        <input
+                            type="text"
+                            id="perfil-placa"
+                            class="input-cyber input-terminal uppercase"
+                            autocapitalize="characters"
+                            autocomplete="off"
+                            enterkeyhint="done"
+                            placeholder="Ej. ABC123D"
+                            maxlength="8"
+                            oninput="this.value = this.value.toUpperCase()"
+                            oninvalid="this.closest('details')?.setAttribute('open', '')"
+                            required />
+                    </div>
+                </div>
             </div>
-            <div class="input-group">
-                <label for="perfil-telefono">TELÉFONO DE CONTACTO</label>
-                <input type="tel" id="perfil-telefono" class="input-cyber input-terminal" inputmode="tel" autocomplete="tel" placeholder="Ej. 3001234567" required />
+        </details>
+
+        <!-- DOCUMENTACIÓN Y EVIDENCIAS -->
+        <details id="acordeon-documentacion-legal" class="cyber-fieldset perfil-acordeon">
+            <summary onclick="if('vibrate' in navigator) navigator.vibrate(20);">
+                <span style="display: flex; align-items: center; gap: 8px;">
+                    <span class="flecha-indicador" aria-hidden="true">▶</span>
+                    _DOCUMENTACION_TECNICA_Y_LEGAL
+                </span>
+                <span class="badge-acordeon-meta" style="color: var(--neon-purple, #b359ff); border-color: rgba(179, 89, 255, 0.45); background: rgba(179, 89, 255, 0.1);">SOAT · TECNO</span>
+            </summary>
+            <div class="perfil-acordeon-body">
+
+                <!-- Tarjeta de Propiedad -->
+                <div class="input-group-doc">
+                    <label for="doc-tarjeta-propiedad">TARJETA DE PROPIEDAD (IMAGEN / PDF)</label>
+                    <input type="file" id="doc-tarjeta-propiedad" class="input-file-cyber" accept="image/*,application/pdf" />
+                    <div id="prev-tarjeta-propiedad" class="preview-box" aria-live="polite"></div>
+                </div>
+
+                <!-- SOAT -->
+                <div class="input-group-doc">
+                    <label for="doc-soat">SOAT (FOTO / PDF)</label>
+                    <input type="file" id="doc-soat" class="input-file-cyber" accept="image/*,application/pdf" />
+                    <label for="perfil-soat-vencimiento">FECHA VENCIMIENTO SOAT <span id="badge-vigencia-soat"></span></label>
+                    <input type="date" id="perfil-soat-vencimiento" class="input-cyber input-terminal" />
+                    <div id="prev-soat" class="preview-box" aria-live="polite"></div>
+                </div>
+
+                <!-- Tecnomecánica -->
+                <div class="input-group-doc">
+                    <label for="doc-tecno">REVISIÓN TECNOMECÁNICA (FOTO / PDF)</label>
+                    <input type="file" id="doc-tecno" class="input-file-cyber" accept="image/*,application/pdf" />
+                    <label for="perfil-tecno-vencimiento">FECHA VENCIMIENTO TECNOMECÁNICA <span id="badge-vigencia-tecno"></span></label>
+                    <input type="date" id="perfil-tecno-vencimiento" class="input-cyber input-terminal" />
+                    <div id="prev-tecno" class="preview-box" aria-live="polite"></div>
+                </div>
+
             </div>
-        </div>
-    </fieldset>
+        </details>
 
-    <!-- DATOS DEL VEHÍCULO -->
-    <fieldset class="cyber-fieldset">
-        <legend class="label">_DATOS_VEHICULO</legend>
-        <div class="grid-form">
-            <div class="input-group">
-                <label for="perfil-placa">PLACA DE LA MOTO / VEHÍCULO</label>
-                <input type="text" id="perfil-placa" class="input-cyber input-terminal uppercase" autocapitalize="characters" autocomplete="off" placeholder="Ej. ABC123D" maxlength="8" required />
-            </div>
-        </div>
-    </fieldset>
-
-    <!-- DOCUMENTACIÓN Y EVIDENCIAS -->
-    <fieldset class="cyber-fieldset">
-        <legend class="label">_DOCUMENTACION_TECNICA_Y_LEGAL</legend>
-
-        <!-- Tarjeta de Propiedad -->
-        <div class="input-group-doc">
-            <label for="doc-tarjeta-propiedad">TARJETA DE PROPIEDAD (IMAGEN / PDF)</label>
-            <input type="file" id="doc-tarjeta-propiedad" class="input-file-cyber" accept="image/*,application/pdf" />
-            <div id="prev-tarjeta-propiedad" class="preview-box"></div>
+        <div class="acciones-form" style="margin-top: 4px;">
+            <button type="submit" class="cyber-btn btn-terminal btn-crypto btn-guardar-perfil" style="width: 100%; min-height: 46px; touch-action: manipulation;">
+                <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> _GUARDAR_FICHA_Y_SINCRONIZAR
+            </button>
         </div>
 
-        <!-- SOAT -->
-        <div class="input-group-doc">
-            <label for="doc-soat">SOAT (FOTO / PDF)</label>
-            <input type="file" id="doc-soat" class="input-file-cyber" accept="image/*,application/pdf" />
-            <label for="perfil-soat-vencimiento">FECHA VENCIMIENTO SOAT <span id="badge-vigencia-soat"></span></label>
-            <input type="date" id="perfil-soat-vencimiento" class="input-cyber input-terminal" />
-            <div id="prev-soat" class="preview-box"></div>
-        </div>
+    </form>
 
-        <!-- Tecnomecánica -->
-        <div class="input-group-doc">
-            <label for="doc-tecno">REVISIÓN TECNOMECÁNICA (FOTO / PDF)</label>
-            <input type="file" id="doc-tecno" class="input-file-cyber" accept="image/*,application/pdf" />
-            <label for="perfil-tecno-vencimiento">FECHA VENCIMIENTO TECNOMECÁNICA <span id="badge-vigencia-tecno"></span></label>
-            <input type="date" id="perfil-tecno-vencimiento" class="input-cyber input-terminal" />
-            <div id="prev-tecno" class="preview-box"></div>
-        </div>
-    </fieldset>
-
-    <div class="acciones-form">
-        <button type="submit" class="cyber-btn btn-terminal btn-crypto btn-guardar-perfil" style="width: 100%; min-height: 46px; touch-action: manipulation;">
-            <i class="fa-solid fa-floppy-disk"></i> _GUARDAR_FICHA_Y_SINCRONIZAR
-        </button>
-    </div>
-
-</form>
+</div>

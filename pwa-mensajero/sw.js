@@ -5,10 +5,11 @@
  */
 
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v2.9.7`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.0.0`;
 const PRECACHE_TIMEOUT_MS = 8000;
 
 const CORE_ASSETS = [
+    "./",
     "./index2.html",
     "./manifest.json",
     "./icon-512.png",
@@ -16,37 +17,88 @@ const CORE_ASSETS = [
     "./script2.js",
 
     // Subsistemas Core ES6
+    "./modulos/ai-agent.js",
     "./modulos/firebase-pool-config.js",
+    "./modulos/image-processor.js",
+    "./modulos/justicia-nodal.js",
+    "./modulos/libro-contable.js",
+    "./modulos/mensajero-flujo.js",
+    "./modulos/mensajero-importer.js",
     "./modulos/mensajero-persistencia.js",
+    "./modulos/mensajero-pwa.js",
+    "./modulos/mensajero-rutas.js",
+    "./modulos/mensajero-sidebar.js",
+    "./modulos/mensajero-ui.js",
+    "./modulos/motor-crypto.js",
+    "./modulos/perfil-ui.js",
+
+    // Persistencia e IndexedDB
+    "./modulos/db/indexed-store.js",
     "./modulos/persistencia/contrato-normalizador.js",
     "./modulos/persistencia/ruta-local-store.js",
     "./modulos/persistencia/pool-transito-sync.js",
-    "./modulos/libro-contable.js",
-    "./modulos/mensajero-ui.js",
-    "./modulos/mensajero-rutas.js",
-    "./modulos/mensajero-pwa.js",
-    "./modulos/mensajero-sidebar.js",
-    "./modulos/mensajero-importer.js",
-    "./modulos/db/indexed-store.js",
+
+    // Importador y Parsers
+    "./modulos/importer/carga-manual-handler.js",
+    "./modulos/importer/fusionador.js",
+    "./modulos/importer/normalizador.js",
+    "./modulos/importer/parser-payload.js",
+    "./modulos/importer/ui-bridge.js",
+
+    // Rutas y Flujo Operativo
+    "./modulos/rutas/modo-pedido-hud.js",
     "./modulos/rutas/puente-contrato-mapa.js",
     "./modulos/rutas/rutas-aislamiento.js",
+    "./modulos/rutas/rutas-handlers.js",
+    "./modulos/rutas/rutas-normalizador.js",
+    "./modulos/rutas/rutas-optimizacion.js",
+    "./modulos/rutas/rutas-orquestador-flujo.js",
     "./modulos/rutas/rutas-ui-acordeon.js",
-    "./modulos/rutas/modo-pedido-hud.js",
+
+    // Planillas y Procesamiento de Datos
+    "./modulos/planilla/planillas-export.js",
+    "./modulos/planilla/planillas-pdf-sync.js",
+    "./modulos/planilla/planillas-ui.js",
+    "./modulos/procesamiento-datos/base-de-datos.js",
+    "./modulos/procesamiento-datos/heuristico.js",
+    "./modulos/procesamiento-datos/ia-gemini.js",
+    "./modulos/procesamiento-datos/perfil-db.js",
+    "./modulos/procesamiento-datos/planillas-db.js",
+
+    // Interfaz y Avisos
+    "./modulos/ui/ui-dnd-persistencia.js",
+    "./modulos/ui/ui-tarjeta-activa.js",
+    "./modulos/ui/ui-zonificacion-mantenimiento.js",
     "./modulos/ui/avisos/visor-animaciones.js",
     "./modulos/ui/avisos/avisos-controller.js",
 
     // Subsistemas Cartográficos Leaflet + OSM
-    "./modulos/mapa/mapa-visor.js",
-    "./modulos/mapa/mapa-marcadores.js",
-    "./modulos/mapa/mapa-rutas.js",
-    "./modulos/mapa/mapa-mensajero-zonas.js",
-    "./modulos/mapa/mapa-iconos.js",
-    "./modulos/mapa/mapa-eventos.js",
     "./modulos/mapa/geocoding-service.js",
-    "./modulos/mapa/marcadores/mapa-overlay-orbital.js",
-    "./modulos/mapa/marcadores/mapa-marcadores-acciones.js",
-    "./modulos/mapa/marcadores/mapa-modal-parada.js",
+    "./modulos/mapa/mapa-activa.js",
+    "./modulos/mapa/mapa-controlador.js",
+    "./modulos/mapa/mapa-eventos.js",
+    "./modulos/mapa/mapa-iconos.js",
+    "./modulos/mapa/mapa-marcadores.js",
+    "./modulos/mapa/mapa-mensajero-zonas.js",
+    "./modulos/mapa/mapa-rutas.js",
+    "./modulos/mapa/mapa-visor.js",
+    "./modulos/mapa/core/mapa-lienzo.js",
+    "./modulos/mapa/core/mapa-sincronizacion.js",
+    "./modulos/mapa/eventos/mapa-buscador.js",
+    "./modulos/mapa/eventos/mapa-controles.js",
+    "./modulos/mapa/eventos/mapa-escanner.js",
     "./modulos/mapa/gps/mapa-gps.js",
+    "./modulos/mapa/marcadores/mapa-marcadores-acciones.js",
+    "./modulos/mapa/marcadores/mapa-marcadores-fabrica.js",
+    "./modulos/mapa/marcadores/mapa-modal-parada.js",
+    "./modulos/mapa/marcadores/mapa-overlay-orbital.js",
+    "./modulos/mapa/utils/mapa-coordenadas.js",
+    "./modulos/mapa/zonificacion/clasificador-zonas.js",
+    "./modulos/mapa/zonificacion/estandar-zonas.js",
+    "./modulos/mapa/zonificacion/geo-utils.js",
+    "./modulos/mapa/zonificacion/geojson-cali.js",
+    "./modulos/mapa/zonificacion/mensajero-zonificacion.js",
+    "./modulos/mapa/zonificacion/paleta-zonas.js",
 
     // Orquestador y Capas CSS
     "./style/style2.css",

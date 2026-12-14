@@ -59,6 +59,36 @@ if (typeof window !== "undefined") {
     console.log(`🌐 [CONFIG_ENDPOINT]: API local configurada -> ${window.ENDPOINT_API_PHP}`);
 }
 
+const MAPA_ALIASES_VISTAS = {
+    "mapa-activa": "mapa-fullscreen-container",
+    mapa: "mapa-fullscreen-container",
+    "pestana-mapa-activa": "mapa-fullscreen-container",
+    "pestana-mapa": "mapa-fullscreen-container",
+    "ruta-activa": "pestana-ruta-activa",
+    crear: "pestana-ruta-crear",
+    historial: "pestana-monedero-historial",
+    saldo: "pestana-monedero-saldo",
+    planillas: "pestana-notificaciones-planillas",
+    reportes: "pestana-notificaciones-reportes",
+    conductor: "pestana-perfil-conductor",
+    carne: "pestana-perfil-conductor",
+    "selector-modalidad": "pestana-selector-modalidad",
+    "pedido-actual": "pestana-pedido-actual",
+    "pedidos-en-pool": "pestana-en-pool",
+    "pedidos-finalizados": "pestana-finalizados",
+    "pestana-pedidos-pool": "pestana-en-pool"
+};
+
+function normalizarIdVista(targetInput) {
+    if (!targetInput) return "";
+    let targetId = String(targetInput).replace("#", "").trim();
+    if (targetId.includes("/")) {
+        const partes = targetId.split("/");
+        targetId = partes[partes.length - 1].replace(".html", "");
+    }
+    return MAPA_ALIASES_VISTAS[targetId] || targetId;
+}
+
 // --- HELPER: MONTAR CARNÉ DIGITAL, WOT, MINGAS Y MITAS EN PERFIL MENSAJERO ---
 function montarCarneDigitalMensajeroUI() {
     const vistaPerfil = document.getElementById("pestana-perfil-conductor");
@@ -76,11 +106,14 @@ function montarCarneDigitalMensajeroUI() {
         window.renderizarInterfazCarneMacondo("macondo-perfil-mensajero", {
             rol: "MENSAJERO",
             onCarneListo: (carne) => {
-                // Autocompletar campos básicos del formulario de conductor si existen
-                const inpNombre = document.querySelector("#pestana-perfil-conductor input[name='nombre'], #perfil-nombre-conductor");
-                const inpTel = document.querySelector("#pestana-perfil-conductor input[name='telefono'], #perfil-telefono-conductor");
-                if (inpNombre && !inpNombre.value) inpNombre.value = carne.nombre;
-                if (inpTel && !inpTel.value) inpTel.value = carne.telefono;
+                const inpNombre = document.querySelector(
+                    "#perfil-nombre, #pestana-perfil-conductor input[name='nombre'], #perfil-nombre-conductor"
+                );
+                const inpTel = document.querySelector(
+                    "#perfil-telefono, #pestana-perfil-conductor input[name='telefono'], #perfil-telefono-conductor"
+                );
+                if (inpNombre && !inpNombre.value && carne?.nombre) inpNombre.value = carne.nombre;
+                if (inpTel && !inpTel.value && carne?.telefono) inpTel.value = carne.telefono;
             }
         });
     }
@@ -88,6 +121,21 @@ function montarCarneDigitalMensajeroUI() {
 
 // --- 2. CONTROL DE BARRA INFERIOR CON MUTEX ANTI-CARRERA ---
 let cargandoBarraPromesa = null;
+
+function sincronizarEstadoBarraInferior(vistaActivaId) {
+    const vistaNormalizada = normalizarIdVista(vistaActivaId);
+    const items = document.querySelectorAll("#contenedor-barra-inferior .nav-item[data-vista]");
+    items.forEach((btn) => {
+        const btnVista = normalizarIdVista(btn.getAttribute("data-vista"));
+        const activo = btnVista === vistaNormalizada;
+        btn.classList.toggle("active", activo);
+        if (activo) {
+            btn.setAttribute("aria-current", "page");
+        } else {
+            btn.removeAttribute("aria-current");
+        }
+    });
+}
 
 export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
     const contenedorFooter = document.getElementById("contenedor-barra-inferior") || document.querySelector("footer");
@@ -99,7 +147,9 @@ export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
         return;
     }
 
-    const vistaActivaActual = vistaTarget || localStorage.getItem("vista_activa") || "pestana-ruta-activa";
+    const vistaActivaActual = normalizarIdVista(
+        vistaTarget || localStorage.getItem("vista_activa") || "pestana-ruta-activa"
+    );
     const esVistaMapa = vistaActivaActual === "mapa-fullscreen-container";
 
     const rutaComponente = esVistaMapa
@@ -107,12 +157,16 @@ export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
         : "componentes/barra-inferior/inicio-barra-infe.html";
 
     if (contenedorFooter.dataset.componenteCargado === rutaComponente && contenedorFooter.children.length > 0) {
+        sincronizarEstadoBarraInferior(vistaActivaActual);
         return;
     }
 
     if (cargandoBarraPromesa) {
         await cargandoBarraPromesa;
-        if (contenedorFooter.dataset.componenteCargado === rutaComponente) return;
+        if (contenedorFooter.dataset.componenteCargado === rutaComponente) {
+            sincronizarEstadoBarraInferior(vistaActivaActual);
+            return;
+        }
     }
 
     cargandoBarraPromesa = fetch(rutaComponente)
@@ -124,6 +178,7 @@ export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
             if (html && html.trim().length > 0) {
                 contenedorFooter.innerHTML = html;
                 contenedorFooter.dataset.componenteCargado = rutaComponente;
+                sincronizarEstadoBarraInferior(vistaActivaActual);
             }
         })
         .catch((err) => {
@@ -140,35 +195,7 @@ export async function cargarBarraInferior(vistaTarget = "", reintentos = 3) {
 export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
     if (!targetInput) return;
 
-    let targetId = String(targetInput).replace("#", "").trim();
-    if (targetId.includes("/")) {
-        const partes = targetId.split("/");
-        targetId = partes[partes.length - 1].replace(".html", "");
-    }
-
-    const mapaAliases = {
-        "mapa-activa": "mapa-fullscreen-container",
-        mapa: "mapa-fullscreen-container",
-        "pestana-mapa-activa": "mapa-fullscreen-container",
-        "pestana-mapa": "mapa-fullscreen-container",
-        "ruta-activa": "pestana-ruta-activa",
-        crear: "pestana-ruta-crear",
-        historial: "pestana-monedero-historial",
-        saldo: "pestana-monedero-saldo",
-        planillas: "pestana-notificaciones-planillas",
-        reportes: "pestana-notificaciones-reportes",
-        conductor: "pestana-perfil-conductor",
-        carne: "pestana-perfil-conductor",
-        "selector-modalidad": "pestana-selector-modalidad",
-        "pedido-actual": "pestana-pedido-actual",
-        "pedidos-en-pool": "pestana-en-pool",
-        "pedidos-finalizados": "pestana-finalizados"
-    };
-
-    if (mapaAliases[targetId]) {
-        targetId = mapaAliases[targetId];
-    }
-
+    const targetId = normalizarIdVista(targetInput);
     const vistaPrevia = localStorage.getItem("vista_activa");
     const esTransicionMapa = targetId === "mapa-fullscreen-container";
 
@@ -190,7 +217,7 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
         if (v.id === targetId) {
             v.style.display = "block";
             v.style.width = "100%";
-            v.style.height = "100vh";
+            v.style.minHeight = esTransicionMapa ? "100dvh" : "auto";
             v.classList.remove("oculto");
             v.classList.add("activa");
             nodoEncontrado = true;
@@ -206,7 +233,6 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
         if (nodoDirecto) {
             nodoDirecto.style.display = "block";
             nodoDirecto.style.width = "100%";
-            nodoDirecto.style.height = "100vh";
             nodoDirecto.classList.remove("oculto");
             nodoDirecto.classList.add("activa");
         }
@@ -230,7 +256,10 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
     } else if (targetId === "pestana-finalizados" || targetId === "pestana-pedido-actual") {
         sincronizarYRenderizarTransito();
     } else if (esTransicionMapa) {
-        const mapaLienzo = document.getElementById("mapa-lienzo") || document.querySelector(".mapa-lienzo");
+        const mapaLienzo =
+            document.getElementById("mapa-mensajero-view") ||
+            document.getElementById("mapa-lienzo") ||
+            document.querySelector(".mapa-canvas");
         if (mapaLienzo) {
             mapaLienzo.style.display = "block";
             mapaLienzo.style.width = "100%";
@@ -238,12 +267,12 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
         }
 
         requestAnimationFrame(() => {
-            inicializarMapaMensajero();
+            inicializarMapaMensajero("mapa-mensajero-view");
             setTimeout(() => {
                 window.dispatchEvent(new Event("resize"));
                 const instanciaMapa = window.mapaInstanciaGlobal || window.mapaMensajero || window.mapaInstancia;
-                if (window.google?.maps && instanciaMapa) {
-                    window.google.maps.event.trigger(instanciaMapa, "resize");
+                if (instanciaMapa && typeof instanciaMapa.invalidateSize === "function") {
+                    instanciaMapa.invalidateSize(true);
                 }
                 refrescarLienzoMapa();
             }, 120);
@@ -255,12 +284,21 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
 
 // --- 4. GESTIÓN DE MODALIDADES Y ROLES OPERATIVOS ---
 function resolverVistaInicialPorModalidad() {
+    const hashRaw = window.location.hash ? window.location.hash.replace("#", "").trim() : "";
+    if (hashRaw) {
+        const vistaPorHash = normalizarIdVista(hashRaw);
+        if (document.getElementById(vistaPorHash)) {
+            localStorage.setItem("vista_activa", vistaPorHash);
+            return vistaPorHash;
+        }
+    }
+
     const modalidadGuardada = localStorage.getItem("modalidad_activa");
     if (!modalidadGuardada) {
         localStorage.setItem("vista_activa", "pestana-selector-modalidad");
         return "pestana-selector-modalidad";
     }
-    return localStorage.getItem("vista_activa") || "pestana-ruta-activa";
+    return normalizarIdVista(localStorage.getItem("vista_activa")) || "pestana-ruta-activa";
 }
 
 export function abrirSelectorModalidades() {
@@ -338,7 +376,7 @@ async function inicializarConsolaYMenu() {
         }
 
         if (vistaInicial !== "mapa-fullscreen-container") {
-            inicializarMapaMensajero();
+            inicializarMapaMensajero("mapa-mensajero-view");
         }
 
         await inicializarRutaPayload();
@@ -366,6 +404,15 @@ document.addEventListener("modulosCargados", inicializarConsolaYMenu);
 document.addEventListener("DOMContentLoaded", () => {
     if (!document.querySelector("[data-include]")) {
         inicializarConsolaYMenu();
+    }
+});
+
+window.addEventListener("hashchange", () => {
+    const hashRaw = window.location.hash ? window.location.hash.replace("#", "").trim() : "";
+    if (!hashRaw) return;
+    const vistaPorHash = normalizarIdVista(hashRaw);
+    if (document.getElementById(vistaPorHash)) {
+        alternarVistaPestaña(vistaPorHash, true);
     }
 });
 
@@ -499,6 +546,21 @@ function obtenerDatosConductorLocal() {
     };
 }
 
+function leerCampoParada(ids = []) {
+    for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el && typeof el.value === "string") return el.value.trim();
+    }
+    return "";
+}
+
+function escribirCampoParada(ids = [], valor = "") {
+    for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el) el.value = valor;
+    }
+}
+
 window.registrarIntentoLlamada = () => {
     registrarLlamadaFlujo(
         () => obtenerLlamadasRealizadas(),
@@ -519,26 +581,39 @@ window.prepararEdicionParadaUI = (idParada) => {
     const parada = obtenerListaPedidosGlobal().find((p) => resolverClaveParada(p) === targetId);
     if (!parada) return;
 
-    const campos = {
-        "edit-parada-id": resolverClaveParada(parada),
-        "edit-parada-destinatario": parada.destinatario || "",
-        "edit-parada-direccion": parada.direccion || "",
-        "edit-parada-telefono": parada.telefono || "",
-        "edit-parada-ssc": parada.ssc || parada.scc || "",
-        "edit-parada-cuota": parada.cuotaModeradora || ""
-    };
+    escribirCampoParada(["input-parada-id", "edit-parada-id"], resolverClaveParada(parada));
+    escribirCampoParada(["input-parada-cliente", "edit-parada-destinatario"], parada.destinatario || "");
+    escribirCampoParada(["input-parada-direccion", "edit-parada-direccion"], parada.direccion || "");
+    escribirCampoParada(["input-parada-telefono", "edit-parada-telefono"], parada.telefono || "");
+    escribirCampoParada(["input-parada-ssc", "edit-parada-ssc"], parada.ssc || parada.scc || "");
+    escribirCampoParada(["input-parada-cuota", "edit-parada-cuota"], parada.cuotaModeradora || "");
+    escribirCampoParada(["input-parada-zona"], parada.zona || "");
+    escribirCampoParada(["input-parada-observaciones"], parada.observaciones || parada.notas || "");
 
-    Object.entries(campos).forEach(([id, valor]) => {
-        const el = document.getElementById(id);
-        if (el) el.value = valor;
-    });
-
-    const detailsForm = document.getElementById("details-formulario-parada");
-    if (detailsForm) detailsForm.open = true;
+    const modalDialog = document.getElementById("modal-gestion-parada");
+    if (modalDialog) {
+        modalDialog.classList.add("active");
+        if (typeof modalDialog.showModal === "function") {
+            if (!modalDialog.open) modalDialog.showModal();
+        } else {
+            modalDialog.style.display = "block";
+        }
+    }
 };
 
 window.limpiarFormularioParadaUI = () => {
+    const form = document.getElementById("form-gestion-parada");
+    if (form) form.reset();
+
     [
+        "input-parada-id",
+        "input-parada-cliente",
+        "input-parada-direccion",
+        "input-parada-telefono",
+        "input-parada-ssc",
+        "input-parada-cuota",
+        "input-parada-zona",
+        "input-parada-observaciones",
         "edit-parada-id",
         "edit-parada-destinatario",
         "edit-parada-direccion",
@@ -549,9 +624,6 @@ window.limpiarFormularioParadaUI = () => {
         const el = document.getElementById(id);
         if (el) el.value = "";
     });
-
-    const detailsForm = document.getElementById("details-formulario-parada");
-    if (detailsForm) detailsForm.open = false;
 };
 
 window.agregarParadaLocal = async (nuevaParadaDatos) => {
@@ -566,6 +638,8 @@ window.agregarParadaLocal = async (nuevaParadaDatos) => {
         telefono: nuevaParadaDatos.telefono || "3000000000",
         puntoOrigen: nuevaParadaDatos.puntoOrigen || "Punto de Origen",
         cuotaModeradora: nuevaParadaDatos.cuotaModeradora || "$0",
+        zona: nuevaParadaDatos.zona || "",
+        observaciones: nuevaParadaDatos.observaciones || "",
         carga: nuevaParadaDatos.carga || "Paquete Estándar",
         estado: "ASIGNADO",
         registroOperaciones: {},
@@ -582,12 +656,14 @@ window.agregarParadaLocal = async (nuevaParadaDatos) => {
 };
 
 window.guardarParadaManualUI = async () => {
-    const id = String(document.getElementById("edit-parada-id")?.value || "").trim();
-    const destinatario = document.getElementById("edit-parada-destinatario")?.value.trim();
-    const direccion = document.getElementById("edit-parada-direccion")?.value.trim();
-    const telefono = document.getElementById("edit-parada-telefono")?.value.trim();
-    const ssc = document.getElementById("edit-parada-ssc")?.value.trim();
-    const cuotaModeradora = document.getElementById("edit-parada-cuota")?.value.trim();
+    const id = leerCampoParada(["input-parada-id", "edit-parada-id"]);
+    const destinatario = leerCampoParada(["input-parada-cliente", "edit-parada-destinatario"]);
+    const direccion = leerCampoParada(["input-parada-direccion", "edit-parada-direccion"]);
+    const telefono = leerCampoParada(["input-parada-telefono", "edit-parada-telefono"]);
+    const ssc = leerCampoParada(["input-parada-ssc", "edit-parada-ssc"]);
+    const cuotaModeradora = leerCampoParada(["input-parada-cuota", "edit-parada-cuota"]);
+    const zona = leerCampoParada(["input-parada-zona"]);
+    const observaciones = leerCampoParada(["input-parada-observaciones"]);
 
     if (!destinatario || !direccion) {
         notificarTactico("Campos Requeridos", "Ingrese al menos el Destinatario y la Dirección.", "error");
@@ -615,6 +691,8 @@ window.guardarParadaManualUI = async () => {
                           telefono: telefono || "3000000000",
                           ssc: ssc || "N/A",
                           cuotaModeradora: cuotaModeradora || "$0",
+                          zona: zona || p.zona || "",
+                          observaciones: observaciones || p.observaciones || "",
                           updated_at: new Date().toISOString()
                       }
                     : p
@@ -631,7 +709,9 @@ window.guardarParadaManualUI = async () => {
                 direccion,
                 telefono,
                 ssc,
-                cuotaModeradora
+                cuotaModeradora,
+                zona,
+                observaciones
             });
         }
 

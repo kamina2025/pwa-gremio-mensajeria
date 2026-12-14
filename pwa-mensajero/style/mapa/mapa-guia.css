@@ -16,7 +16,6 @@
     animation: spiral-flow 1.2s linear infinite;
 }
 
-/* Sin filter: drop-shadow en SVG animado para evitar re-rasterización en GPU Android */
 .poly-ruta-activa {
     stroke-dasharray: 10, 10;
     animation: spiral-flow 1.2s linear infinite;
@@ -30,15 +29,15 @@
     stroke-dasharray: 4, 4;
 }
 
-/* Indicador Superior de Guía Visual y Alertas por Voz */
+/* Indicador Superior de Guía Visual (sin doble env(safe-area-inset-top)) */
 #panel-guia-conduccion {
     position: absolute;
-    top: calc(68px + env(safe-area-inset-top, 0px));
+    top: 66px;
     left: 12px;
-    right: 72px; /* Reserva margen derecho para .cyber-map-controls */
+    right: 72px;
     margin: 0 auto;
     max-width: 440px;
-    z-index: 900;
+    z-index: 955;
     background: var(--bg-panel, rgba(13, 17, 23, 0.95));
     border: 1.5px solid var(--neon-cyan, #00e5ff);
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);

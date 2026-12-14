@@ -6,7 +6,7 @@
     grid-area: sidebar;
     background: var(--panel-bg);
     border-right: 1px solid var(--neon-magenta);
-    padding: 12px 8px calc(84px + env(safe-area-inset-bottom, 0px)) 8px;
+    padding: 12px 8px calc(var(--bottom-nav-height, 68px) + env(safe-area-inset-bottom, 0px) + 16px) 8px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -31,11 +31,11 @@
 @media (max-width: 767px) {
     .sidebar {
         position: fixed;
-        top: 54px;
+        top: calc(var(--header-height, 54px) + env(safe-area-inset-top, 0px));
         left: 0;
         width: min(272px, 82vw);
-        height: calc(100dvh - 54px);
-        z-index: 9800;
+        height: calc(100dvh - var(--header-height, 54px) - env(safe-area-inset-top, 0px));
+        z-index: 1150;
         background: rgba(10, 10, 20, 0.98);
         box-shadow: 6px 0 24px rgba(0, 0, 0, 0.85);
         transform: translate3d(0, 0, 0);

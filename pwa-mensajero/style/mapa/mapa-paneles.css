@@ -3,13 +3,13 @@
    Ubicación: pwa-mensajero/style/mapa/mapa-paneles.css
    ========================================================================== */
 
-/* Panel Inferior de Acciones */
+/* Panel Inferior de Acciones (por encima de capas Leaflet <= 700) */
 .panel-inferior-mapa {
     position: absolute;
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     left: 12px;
     right: 12px;
-    z-index: 100;
+    z-index: 960;
     display: flex;
     justify-content: space-between;
     align-items: center;

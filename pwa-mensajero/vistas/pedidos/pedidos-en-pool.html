@@ -1,39 +1,42 @@
 <!-- Ruta: pwa-mensajero/vistas/pedidos/pedidos-en-pool.html -->
-<div class="vista-header">
-    <h2>// PEDIDOS EN POOL</h2>
-    <h3>Contratos ciudadanos y de comercios aliados disponibles para custodia</h3>
-</div>
+<div class="modulo-pool-container" style="padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
+    <header class="vista-header">
+        <h2>// PEDIDOS EN POOL</h2>
+        <p style="margin: 4px 0 0; font-size: 0.8rem; color: var(--text-muted, #aaa);">
+            Contratos ciudadanos y de comercios aliados disponibles para custodia
+        </p>
+    </header>
 
-<section class="panel-maquina" style="margin-bottom: 12px;">
-    <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-        <div style="display: flex; flex-direction: column; gap: 3px;">
-            <div>
-                <span id="badge-pool-estado-red" style="color: var(--crypto-secure, #00ff66); font-weight: bold;">
-                    [NODO_POOL: FIREBASE_LIVE]
-                </span>
-                <span id="badge-pool-contador" style="margin-left: 8px; color: var(--neon-blue, #00e5ff); font-family: monospace;">
-                    0 DISPONIBLES
-                </span>
+    <section class="panel-maquina" aria-label="Estado y sincronización del pool" style="margin-bottom: 12px;">
+        <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <div style="display: flex; flex-direction: column; gap: 3px;">
+                <div>
+                    <span id="badge-pool-estado-red" style="color: var(--crypto-secure, #00ff66); font-weight: bold;">
+                        [NODO_POOL: FIREBASE_LIVE]
+                    </span>
+                    <span id="badge-pool-contador" style="margin-left: 8px; color: var(--neon-blue, #00e5ff); font-family: monospace;">
+                        0 DISPONIBLES
+                    </span>
+                </div>
+                <small id="badge-pool-ultima-sync" style="color: var(--text-muted, #9aa4b2); font-family: monospace; font-size: 0.72rem;">
+                    Sincronización: pendiente...
+                </small>
             </div>
-            <small id="badge-pool-ultima-sync" style="color: var(--text-muted, #9aa4b2); font-family: monospace; font-size: 0.72rem;">
-                Sincronización: pendiente...
-            </small>
+
+            <button
+                id="btn-actualizar-pool"
+                type="button"
+                class="btn-terminal btn-crypto"
+                onclick="window.sincronizarYRenderizarPool?.()"
+                style="min-height: 44px; padding: 6px 12px; font-size: 0.78rem; touch-action: manipulation;">
+                ↻ ACTUALIZAR_POOL
+            </button>
         </div>
+    </section>
 
-        <button
-            id="btn-actualizar-pool"
-            type="button"
-            class="btn-terminal btn-crypto"
-            onclick="window.sincronizarYRenderizarPool?.()"
-            style="min-height: 44px; padding: 6px 12px; font-size: 0.78rem; touch-action: manipulation;"
-        >
-            ↻ ACTUALIZAR_POOL
-        </button>
-    </div>
-</section>
-
-<div id="pool-pedidos-dinamico" aria-live="polite">
-    <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
-        [POOL_SYNC] Consultando ofertas abiertas en la red Macondo...
+    <div id="pool-pedidos-dinamico" aria-live="polite">
+        <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
+            [POOL_SYNC] Consultando ofertas abiertas en la red Macondo...
+        </div>
     </div>
 </div>

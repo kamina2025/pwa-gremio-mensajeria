@@ -25,7 +25,7 @@
     .cyber-search-wrapper,
     .cyber-search-container,
     .contenedor-busqueda-mapa {
-        top: calc(10px + env(safe-area-inset-top, 0px));
+        top: 10px;
         left: 10px;
         width: calc(100% - 72px);
     }
@@ -65,7 +65,7 @@
     }
 
     #panel-guia-conduccion {
-        top: calc(64px + env(safe-area-inset-top, 0px));
+        top: 62px;
         left: 10px;
         right: 66px;
         padding: 8px 10px;

@@ -10,9 +10,11 @@
         <div class="cyber-search-input-wrapper">
             <span class="cyber-search-icon" aria-hidden="true">🔍</span>
             <input
-                type="text"
+                type="search"
                 id="buscador-paradas-mapa"
                 class="cyber-search-input"
+                inputmode="search"
+                enterkeyhint="search"
                 placeholder="Buscar por SCC, #Stop, cliente o dirección..."
                 autocomplete="off"
                 autocorrect="off"
@@ -35,7 +37,7 @@
                 type="button"
                 id="btn-limpiar-busqueda"
                 class="cyber-search-clear"
-                style="display: none"
+                style="display: none;"
                 title="Limpiar búsqueda"
                 aria-label="Limpiar búsqueda">
                 ✕
@@ -46,7 +48,7 @@
         <ul
             id="sugerencias-paradas-mapa"
             class="cyber-sugerencias-lista"
-            style="display: none"
+            style="display: none;"
             role="listbox"
             aria-label="Sugerencias de paradas"></ul>
     </div>
@@ -109,13 +111,13 @@
     <div
         id="contenedor-escanner-modal"
         class="cyber-scanner-modal"
-        style="display: none"
+        style="display: none;"
         role="dialog"
         aria-modal="true"
-        aria-label="Escáner táctico de código SCC">
+        aria-labelledby="scanner-modal-title">
         <div class="cyber-scanner-overlay">
             <div class="cyber-scanner-header">
-                <span class="scanner-title">⚡ ESCÁNER TÁCTICO SCC</span>
+                <span id="scanner-modal-title" class="scanner-title">⚡ ESCÁNER TÁCTICO SCC</span>
                 <button
                     type="button"
                     id="btn-cerrar-escanner"
@@ -144,7 +146,8 @@
     <section
         class="cyber-stop-card"
         id="tarjeta-detalle-parada"
-        style="display: none"
+        style="display: none;"
+        aria-live="polite"
         aria-label="Detalle de parada seleccionada">
         <div class="cyber-card-header">
             <div class="cyber-card-badges">
@@ -162,7 +165,7 @@
         </div>
         <div class="cyber-card-body">
             <div id="card-stop-scc" class="cyber-scc-tag">SCC: N/A</div>
-            <h4 id="card-stop-destinatario" class="cyber-card-title">Cargando destinatario...</h4>
+            <h3 id="card-stop-destinatario" class="cyber-card-title">Cargando destinatario...</h3>
             <p id="card-stop-direccion" class="cyber-card-sub">📍 Dirección N/A</p>
             <p id="card-stop-telefono" class="cyber-card-sub">📞 Teléfono N/A</p>
             <div id="card-stop-estado" class="cyber-card-status">ESTADO: ASIGNADO</div>

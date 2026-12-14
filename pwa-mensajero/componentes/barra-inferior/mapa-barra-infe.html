@@ -19,7 +19,7 @@
             type="button"
             class="btn-terminal btn-crypto"
             onclick="window.abrirModalCargarRutaUI?.()"
-            style="flex: 1; min-width: 0; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
+            style="flex: 1; min-width: 0; min-height: 44px; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
             📥 CARGAR
         </button>
 
@@ -28,7 +28,7 @@
             id="btn-modo-crear-parada"
             class="btn-terminal btn-crypto"
             onclick="window.activarModoSeleccionMapaUI?.()"
-            style="flex: 1; min-width: 0; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
+            style="flex: 1; min-width: 0; min-height: 44px; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
             ➕ PARADA
         </button>
 
@@ -36,7 +36,7 @@
             type="button"
             class="btn-terminal btn-crypto"
             onclick="window.alternarVistaPestaña?.('pestana-ruta-activa', true)"
-            style="flex: 1; min-width: 0; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
+            style="flex: 1; min-width: 0; min-height: 44px; padding: 0 6px; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; touch-action: manipulation;">
             📋 RUTA
         </button>
 
@@ -46,7 +46,7 @@
             class="btn-terminal"
             title="Cambiar a controles de Pedido P2P"
             onclick="window.alternarModoRutaPedido?.('pedido')"
-            style="display: none; padding: 0 8px; border-color: var(--neon-green, #39ff14); color: var(--neon-green, #39ff14); font-size: 0.72rem; flex-shrink: 0; touch-action: manipulation;">
+            style="display: none; min-height: 44px; padding: 0 8px; border-color: var(--neon-green, #39ff14); color: var(--neon-green, #39ff14); font-size: 0.72rem; flex-shrink: 0; touch-action: manipulation;">
             ⇄ PEDIDO
         </button>
     </div>
@@ -57,6 +57,7 @@
         <div style="display: flex; justify-content: space-between; align-items: center; font-family: 'Fira Code', monospace; font-size: 0.7rem; padding: 0 2px;">
             <span
                 id="hud-pedido-titulo-estado"
+                aria-live="polite"
                 title="Estado operativo del pedido activo"
                 style="color: var(--neon-green, #39ff14); font-weight: bold; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
                 [PEDIDO ACTIVO] • En ruta al punto de recogida
@@ -64,18 +65,18 @@
             <button
                 type="button"
                 onclick="window.alternarModoRutaPedido?.('ruta')"
-                style="background: #131922; border: 1px solid #3a4659; color: #9ab; border-radius: 4px; padding: 3px 8px; font-size: 0.66rem; cursor: pointer; flex-shrink: 0; margin-left: 6px; touch-action: manipulation;">
+                style="min-height: 32px; background: #131922; border: 1px solid #3a4659; color: #9ab; border-radius: 4px; padding: 3px 8px; font-size: 0.66rem; cursor: pointer; flex-shrink: 0; margin-left: 6px; touch-action: manipulation;">
                 ⇄ RUTA
             </button>
         </div>
 
         <!-- Stepper visual táctil de 5 estados -->
         <div id="hud-pedido-stepper" role="group" aria-label="Etapas del pedido" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;">
-            <button type="button" class="hud-step-pill" data-step="EN_RUTA" onclick="window.avanzarEstadoPedidoHUD?.('EN_RUTA')" style="min-width: 0; overflow: hidden;">🏍️<br>En Ruta</button>
-            <button type="button" class="hud-step-pill" data-step="RECOGIENDO" onclick="window.avanzarEstadoPedidoHUD?.('RECOGIENDO')" style="min-width: 0; overflow: hidden;">📦<br>Recogiendo</button>
-            <button type="button" class="hud-step-pill" data-step="TRASLADANDOSE" onclick="window.avanzarEstadoPedidoHUD?.('TRASLADANDOSE')" style="min-width: 0; overflow: hidden;">⚡<br>Traslado</button>
-            <button type="button" class="hud-step-pill" data-step="LLEGANDO" onclick="window.avanzarEstadoPedidoHUD?.('LLEGANDO')" style="min-width: 0; overflow: hidden;">📍<br>Llegando</button>
-            <button type="button" class="hud-step-pill" data-step="FINALIZAR_PEDIDO" onclick="window.avanzarEstadoPedidoHUD?.('FINALIZAR_PEDIDO')" style="min-width: 0; overflow: hidden;">🔐<br>Finalizar</button>
+            <button type="button" class="hud-step-pill" data-step="EN_RUTA" onclick="window.avanzarEstadoPedidoHUD?.('EN_RUTA')" style="min-width: 0; min-height: 42px; overflow: hidden; touch-action: manipulation;">🏍️<br>En Ruta</button>
+            <button type="button" class="hud-step-pill" data-step="RECOGIENDO" onclick="window.avanzarEstadoPedidoHUD?.('RECOGIENDO')" style="min-width: 0; min-height: 42px; overflow: hidden; touch-action: manipulation;">📦<br>Recogiendo</button>
+            <button type="button" class="hud-step-pill" data-step="TRASLADANDOSE" onclick="window.avanzarEstadoPedidoHUD?.('TRASLADANDOSE')" style="min-width: 0; min-height: 42px; overflow: hidden; touch-action: manipulation;">⚡<br>Traslado</button>
+            <button type="button" class="hud-step-pill" data-step="LLEGANDO" onclick="window.avanzarEstadoPedidoHUD?.('LLEGANDO')" style="min-width: 0; min-height: 42px; overflow: hidden; touch-action: manipulation;">📍<br>Llegando</button>
+            <button type="button" class="hud-step-pill" data-step="FINALIZAR_PEDIDO" onclick="window.avanzarEstadoPedidoHUD?.('FINALIZAR_PEDIDO')" style="min-width: 0; min-height: 42px; overflow: hidden; touch-action: manipulation;">🔐<br>Finalizar</button>
         </div>
 
         <!-- Fila de acción principal de 1 toque + Modal Detalle + Llamada -->
@@ -85,7 +86,7 @@
                 class="btn-terminal"
                 aria-label="Abrir consola de detalle y cierre PGP del pedido"
                 onclick="window.abrirModalModoPedido?.()"
-                style="min-height: 40px; padding: 0 10px; border-color: var(--neon-cyan, #00e5ff); color: var(--neon-cyan, #00e5ff); font-size: 0.74rem; touch-action: manipulation;">
+                style="min-height: 44px; padding: 0 10px; border-color: var(--neon-cyan, #00e5ff); color: var(--neon-cyan, #00e5ff); font-size: 0.74rem; touch-action: manipulation;">
                 📋 DETALLE
             </button>
 
@@ -94,7 +95,7 @@
                 id="btn-hud-accion-principal"
                 class="btn-terminal btn-crypto"
                 onclick="window.avanzarEstadoPedidoHUD?.()"
-                style="min-height: 40px; min-width: 0; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: bold; font-size: 0.76rem; touch-action: manipulation;">
+                style="min-height: 44px; min-width: 0; padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: bold; font-size: 0.76rem; touch-action: manipulation;">
                 MARCAR: RECOGIENDO 📦
             </button>
 
@@ -104,7 +105,7 @@
                 aria-label="Llamar al contacto de la fase actual"
                 title="Llamar al contacto de la fase actual"
                 onclick="return window.ejecutarLlamadaContactoActivo?.(event)"
-                style="min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: center; border-color: var(--neon-green, #39ff14); color: var(--neon-green, #39ff14); text-decoration: none; touch-action: manipulation;"
+                style="min-height: 44px; min-width: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: center; border-color: var(--neon-green, #39ff14); color: var(--neon-green, #39ff14); text-decoration: none; touch-action: manipulation;"
                 class="btn-terminal">
                 📞
             </a>

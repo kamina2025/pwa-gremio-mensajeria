@@ -1,18 +1,43 @@
-<nav class="bottom-nav">
-  <a href="#home" class="nav-item active">
-    <span class="icon">🏠</span>
-    <span class="label">Inicio</span></a
-  >
-  <a href="#search" class="nav-item">
-    <span class="icon">🔍</span>
-    <span class="label">Buscar</span>
-  </a>
-  <a href="#notifications" class="nav-item">
-    <span class="icon">🔔</span>
-    <span class="label">Alertas</span>
-  </a>
-  <a href="#profile" class="nav-item">
-    <span class="icon">👤</span>
-    <span class="label">Perfil</span>
-  </a>
+<!-- Ruta: pwa-mensajero/componentes/barra-inferior/inicio-barra-infe.html -->
+<nav class="bottom-nav" id="barra-inferior-inicio" aria-label="Navegación principal inferior">
+    <button
+        type="button"
+        class="nav-item active"
+        data-vista="pestana-pedidos-pool"
+        aria-current="page"
+        onclick="window.alternarVistaPestaña?.('pestana-pedidos-pool', true)"
+        style="min-height: 46px; background: transparent; border: none; cursor: pointer; touch-action: manipulation;">
+        <span class="icon" aria-hidden="true">📦</span>
+        <span class="label">Pool</span>
+    </button>
+
+    <button
+        type="button"
+        class="nav-item"
+        data-vista="mapa-fullscreen-container"
+        onclick="window.alternarVistaPestaña?.('mapa-fullscreen-container', true)"
+        style="min-height: 46px; background: transparent; border: none; cursor: pointer; touch-action: manipulation;">
+        <span class="icon" aria-hidden="true">🗺️</span>
+        <span class="label">Mapa</span>
+    </button>
+
+    <button
+        type="button"
+        class="nav-item"
+        data-vista="pestana-ruta-activa"
+        onclick="window.alternarVistaPestaña?.('pestana-ruta-activa', true)"
+        style="min-height: 46px; background: transparent; border: none; cursor: pointer; touch-action: manipulation;">
+        <span class="icon" aria-hidden="true">📋</span>
+        <span class="label">Ruta</span>
+    </button>
+
+    <button
+        type="button"
+        class="nav-item"
+        data-vista="pestana-perfil-conductor"
+        onclick="window.alternarVistaPestaña?.('pestana-perfil-conductor', true)"
+        style="min-height: 46px; background: transparent; border: none; cursor: pointer; touch-action: manipulation;">
+        <span class="icon" aria-hidden="true">🪪</span>
+        <span class="label">Perfil</span>
+    </button>
 </nav>

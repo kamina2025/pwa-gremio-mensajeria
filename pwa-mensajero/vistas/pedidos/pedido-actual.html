@@ -1,63 +1,66 @@
 <!-- Ruta: pwa-mensajero/vistas/pedidos/pedido-actual.html -->
-<div class="vista-header">
-    <h2>// PEDIDO ACTUAL EN CURSO</h2>
-    <h3>Control auditado paso a paso: Recogida (Inicio) → Entrega (Final)</h3>
+<div class="modulo-pedido-actual-container" style="padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
+    <header class="vista-header">
+        <h2>// PEDIDO ACTUAL EN CURSO</h2>
+        <p style="margin: 4px 0 0; font-size: 0.8rem; color: var(--text-muted, #aaa);">
+            Control auditado paso a paso: Recogida (Inicio) → Entrega (Final)
+        </p>
+    </header>
+
+    <!-- PANEL DE CANDADOS OPERATIVOS EN TIEMPO REAL (GPS + LLAMADAS + FOTO SHA-256 + PGP) -->
+    <section class="panel-maquina" aria-label="Auditoría de campo en vivo" style="margin-bottom: 12px; border-color: var(--neon-green, #39ff14);">
+        <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
+            <span style="color: var(--neon-green, #39ff14); font-weight: bold;">[AUDITORÍA_DE_CAMPO_EN_VIVO]</span>
+            <button
+                type="button"
+                class="btn-terminal"
+                onclick="window.abrirModalNovedad?.()"
+                style="min-height: 44px; padding: 6px 12px; border-color: var(--neon-magenta, #ff3366); color: var(--neon-magenta, #ff3366); font-size: 0.75rem; touch-action: manipulation;">
+                ⚠️ REPORTAR NOVEDAD
+            </button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 6px; font-family: 'Fira Code', monospace; font-size: 0.74rem;">
+            <div id="audit-badge-gps" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #00e5ff;">
+                📡 GPS: VERIFICANDO...
+            </div>
+            <div id="audit-badge-call" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #39ff14;">
+                📞 LLAMADAS: 0
+            </div>
+            <div id="audit-badge-foto" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #ffb300;">
+                📷 TESTIGO FOTO: PENDIENTE
+            </div>
+            <div id="audit-badge-pgp" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #d2a8ff;">
+                🔐 PGP / WoT: LISTO
+            </div>
+        </div>
+    </section>
+
+    <!-- VISOR DE VECTORES GPS INICIO Y FINAL -->
+    <section class="panel-maquina" aria-label="Telemetría inicio y final" style="margin-bottom: 12px; border-color: var(--neon-blue, #00e5ff);">
+        <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+            <span style="color: var(--neon-blue, #00e5ff); font-weight: bold;">[TELEMETRÍA_INICIO_FINAL]</span>
+            <button
+                type="button"
+                class="btn-terminal btn-crypto"
+                onclick="window.enfocarRecorridoContratoEnMapa?.()"
+                style="min-height: 44px; padding: 6px 12px; font-size: 0.78rem; touch-action: manipulation;">
+                🗺️ PROYECTAR EN MAPA
+            </button>
+        </div>
+        <div id="visor-coordenadas-contrato" aria-live="polite" style="overflow-wrap: anywhere;">
+            <span style="color: #aaa; font-family: monospace; font-size: 0.78rem;">
+                Cargando coordenadas de inicio y final del contrato activo...
+            </span>
+        </div>
+    </section>
+
+    <!-- TARJETA DINÁMICA DEL PASO ACTIVO (RENDERIZADA POR mensajero-ui.js) -->
+    <section id="panel-pedido-activo" class="panel-consola-activa" aria-label="Tarjeta operativa del paso activo">
+        <div id="contenedor-tarjeta-activa" aria-live="polite">
+            <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
+                [ESPERANDO_CUSTODIA] Acepte un contrato en "Pedidos en Pool" para iniciar el recorrido.
+            </div>
+        </div>
+    </section>
 </div>
-
-<!-- PANEL DE CANDADOS OPERATIVOS EN TIEMPO REAL (GPS + LLAMADAS + FOTO SHA-256 + PGP) -->
-<section class="panel-maquina" style="margin-bottom: 12px; border-color: var(--neon-green, #39ff14);">
-    <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-        <span style="color: var(--neon-green, #39ff14); font-weight: bold;">[AUDITORÍA_DE_CAMPO_EN_VIVO]</span>
-        <button
-            type="button"
-            class="btn-terminal"
-            onclick="window.abrirModalNovedad?.()"
-            style="min-height: 36px; padding: 4px 10px; border-color: var(--neon-magenta, #ff3366); color: var(--neon-magenta, #ff3366); font-size: 0.72rem; touch-action: manipulation;">
-            ⚠️ REPORTAR NOVEDAD
-        </button>
-    </div>
-
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 6px; font-family: 'Fira Code', monospace; font-size: 0.74rem;">
-        <div id="audit-badge-gps" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #00e5ff;">
-            📡 GPS: VERIFICANDO...
-        </div>
-        <div id="audit-badge-call" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #39ff14;">
-            📞 LLAMADAS: 0
-        </div>
-        <div id="audit-badge-foto" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #ffb300;">
-            📷 TESTIGO FOTO: PENDIENTE
-        </div>
-        <div id="audit-badge-pgp" style="background: #11161f; border: 1px solid #2b384b; padding: 6px 8px; border-radius: 6px; color: #d2a8ff;">
-            🔐 PGP / WoT: LISTO
-        </div>
-    </div>
-</section>
-
-<!-- VISOR DE VECTORES GPS INICIO Y FINAL -->
-<section class="panel-maquina" style="margin-bottom: 12px; border-color: var(--neon-blue, #00e5ff);">
-    <div class="header-status" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
-        <span style="color: var(--neon-blue, #00e5ff); font-weight: bold;">[TELEMETRÍA_INICIO_FINAL]</span>
-        <button
-            type="button"
-            class="btn-terminal btn-crypto"
-            onclick="window.enfocarRecorridoContratoEnMapa?.()"
-            style="min-height: 44px; padding: 6px 12px; font-size: 0.78rem; touch-action: manipulation;"
-        >
-            🗺️ PROYECTAR EN MAPA
-        </button>
-    </div>
-    <div id="visor-coordenadas-contrato" style="overflow-wrap: anywhere;">
-        <span style="color: #aaa; font-family: monospace; font-size: 0.78rem;">
-            Cargando coordenadas de inicio y final del contrato activo...
-        </span>
-    </div>
-</section>
-
-<!-- TARJETA DINÁMICA DEL PASO ACTIVO (RENDERIZADA POR mensajero-ui.js) -->
-<section id="panel-pedido-activo" class="panel-consola-activa">
-    <div id="contenedor-tarjeta-activa">
-        <div class="panel-maquina" style="text-align: center; color: var(--text-muted, #aaa);">
-            [ESPERANDO_CUSTODIA] Acepte un contrato en "Pedidos en Pool" para iniciar el recorrido.
-        </div>
-    </div>
-</section>

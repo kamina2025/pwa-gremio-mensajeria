@@ -1,13 +1,13 @@
 <!-- Ruta: pwa-mensajero/vistas/monedero/historial.html -->
-<div class="vista-header" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
-    <h2>// HISTORIAL CONTABLE</h2>
-    <span class="badge-status online" id="badge-ledger-auditoria">AUDITORÍA_LOCAL</span>
-</div>
+<div class="modulo-monedero-container" style="padding-bottom: calc(95px + env(safe-area-inset-bottom, 0px));">
+    <header class="vista-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <h2>// HISTORIAL CONTABLE</h2>
+        <span class="badge-status online" id="badge-ledger-auditoria">AUDITORÍA_LOCAL</span>
+    </header>
 
-<div class="modulo-monedero-container">
     <div class="card-info-ruta" style="margin-bottom: 12px;">
         <div class="card-header" style="display: flex; align-items: center; gap: 8px;">
-            <i class="fa-solid fa-clock-rotate-left" style="color: var(--neon-blue, #00e5ff);"></i>
+            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true" style="color: var(--neon-blue, #00e5ff);"></i>
             <h3 style="margin: 0;">Historial de Créditos, Pagos y Aportes</h3>
         </div>
         <p style="font-size: 0.8rem; color: var(--text-muted, #aaa); margin-top: 5px; margin-bottom: 0;">
@@ -15,7 +15,7 @@
         </p>
     </div>
 
-    <section class="panel-maquina" style="margin-bottom: 12px;">
+    <section class="panel-maquina" aria-label="Resumen y movimientos contables" style="margin-bottom: 12px;">
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 12px;">
             <div style="background: #0c080f; border: 1px solid var(--border-rigid, #291f33); padding: 8px; border-radius: 4px;">
                 <div style="font-size: 0.68rem; color: #888;">[TOTAL_PAGOS_NETOS]</div>
@@ -43,16 +43,18 @@
                 id="filtro-historial-texto"
                 class="input-terminal"
                 aria-label="Filtrar historial contable"
+                autocomplete="off"
+                enterkeyhint="search"
                 placeholder="Buscar por #CONTRATO, fecha o concepto..."
                 oninput="window.filtrarHistorialMonedero?.()"
-                style="flex: 2; min-width: 180px; min-height: 44px;"
+                style="flex: 2; min-width: 180px; min-height: 44px; font-size: 16px;"
             />
             <select
                 id="filtro-historial-tipo"
                 class="input-terminal"
                 aria-label="Filtrar por tipo de movimiento"
                 onchange="window.filtrarHistorialMonedero?.()"
-                style="flex: 1; min-width: 140px; min-height: 44px; background: #0c080f; color: #fff;">
+                style="flex: 1; min-width: 140px; min-height: 44px; font-size: 16px; background: #0c080f; color: #fff;">
                 <option value="TODOS">Todos los Movimientos</option>
                 <option value="PAGO">Pagos / Honorarios</option>
                 <option value="APORTE">Aportes Fondo Mutual</option>
@@ -64,15 +66,15 @@
             <table class="tabla-contable" style="width: 100%; min-width: 500px; font-size: 0.75rem; border-collapse: collapse;">
                 <thead>
                     <tr style="border-bottom: 1px solid var(--border-rigid, #291f33); text-align: left; background: #120d18;">
-                        <th style="padding: 8px 6px;">FECHA / HORA</th>
-                        <th style="padding: 8px 6px;">TIPO</th>
-                        <th style="padding: 8px 6px;">REFERENCIA</th>
-                        <th style="padding: 8px 6px;">BRUTO</th>
-                        <th style="padding: 8px 6px;">APORTE</th>
-                        <th style="padding: 8px 6px;">NETO / XNO</th>
+                        <th scope="col" style="padding: 8px 6px;">FECHA / HORA</th>
+                        <th scope="col" style="padding: 8px 6px;">TIPO</th>
+                        <th scope="col" style="padding: 8px 6px;">REFERENCIA</th>
+                        <th scope="col" style="padding: 8px 6px;">BRUTO</th>
+                        <th scope="col" style="padding: 8px 6px;">APORTE</th>
+                        <th scope="col" style="padding: 8px 6px;">NETO / XNO</th>
                     </tr>
                 </thead>
-                <tbody id="historial-completo-body">
+                <tbody id="historial-completo-body" aria-live="polite">
                     <tr>
                         <td colspan="6" style="padding: 14px; text-align: center; color: #777;">
                             [SYNC_IDLE] No hay registros históricos de créditos, pagos o aportes todavía.

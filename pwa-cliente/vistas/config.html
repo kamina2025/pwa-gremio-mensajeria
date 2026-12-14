@@ -1,15 +1,16 @@
 <article class="card-solar">
   <div class="card-header-solar">
     <h2><span>⚙️</span> Preferencias del Terminal Ciudadano</h2>
+    <span class="pill-telemetria">Local-First</span>
   </div>
 
   <div class="config-lista">
     <div class="config-item">
       <div>
-        <strong>Autocompletar mis datos con mi perfil</strong>
+        <label for="cfg-autocompletar"><strong>Autocompletar mis datos con mi perfil</strong></label>
         <p>Rellena automáticamente tu nombre, teléfono y dirección en envíos y pedidos a aliados.</p>
       </div>
-      <label class="switch-solar">
+      <label class="switch-solar" aria-label="Activar autocompletado de perfil">
         <input type="checkbox" id="cfg-autocompletar" checked data-change="guardar-config" />
         <span class="slider-solar"></span>
       </label>
@@ -17,7 +18,7 @@
 
     <div class="config-item">
       <div>
-        <strong>Método de pago predeterminado</strong>
+        <label for="cfg-pago-default"><strong>Método de pago predeterminado</strong></label>
         <p>Selecciona cómo prefieres pagar habitualmente al mensajero.</p>
       </div>
       <select class="input-solar select-config-pago" id="cfg-pago-default" data-change="guardar-config">
@@ -30,15 +31,15 @@
     <div class="config-item">
       <div>
         <strong>Respaldo de datos Local-First</strong>
-        <p>Descarga un archivo JSON con tu historial de envíos y perfil.</p>
+        <p>Descarga tu respaldo cifrado (.macondo) o historial JSON desde tu dispositivo.</p>
       </div>
-      <button type="button" class="btn-pill-accion" data-action="exportar-datos">⬇️ Exportar JSON</button>
+      <button type="button" class="btn-pill-accion" data-action="exportar-datos">⬇️ Exportar Respaldo</button>
     </div>
 
     <div class="config-item config-peligro">
       <div>
         <strong>Limpiar historial local</strong>
-        <p>Borra los envíos guardados en la memoria local de este navegador.</p>
+        <p>Borra los envíos guardados en la memoria local de este navegador (no borra tu Carné PGP).</p>
       </div>
       <button type="button" class="btn-pill-peligro" data-action="limpiar-historial">🗑️ Borrar historial</button>
     </div>

@@ -22,9 +22,6 @@ import {
     aplicarModoRolCliente
 } from "./cliente-rol-guard.js";
 
-/**
- * Evalúa si el mensajero ya llegó al destino para habilitar la confirmación física.
- */
 export function evaluarLlegadaMensajeroDestino(contrato) {
     if (!contrato || typeof contrato !== "object") {
         return {
@@ -130,7 +127,7 @@ function aplicarEstadoBloqueoRecepcionUI(evaluacion) {
     }
 }
 
-export function procesarEnlaceEntranteDestinatario(navegarFn) {
+export async function procesarEnlaceEntranteDestinatario(navegarFn) {
     const params = new URLSearchParams(window.location.search);
     const trackId = params.get("track");
     const dataRaw = params.get("data");
@@ -140,7 +137,7 @@ export function procesarEnlaceEntranteDestinatario(navegarFn) {
             const pedidoEntrante = JSON.parse(decodeURIComponent(dataRaw));
             if (pedidoEntrante && typeof pedidoEntrante === "object" && typeof pedidoEntrante.id === "string") {
                 console.log("📥 [DESTINATARIO_LINK]: Paquete entrante importado desde URL ->", pedidoEntrante.id);
-                guardarPedidoEnPool(pedidoEntrante, false);
+                await guardarPedidoEnPool(pedidoEntrante, false);
                 renderizarMisEnviosUI(navegarFn);
             }
         } catch (e) {
@@ -153,7 +150,7 @@ export function procesarEnlaceEntranteDestinatario(navegarFn) {
         aplicarModoRolCliente("DESTINATARIO", navegarFn);
         const inputBuscar = document.getElementById("id-contrato-buscar");
         if (inputBuscar) inputBuscar.value = trackId;
-        buscarContratoEntrante(trackId);
+        await buscarContratoEntrante(trackId);
     }
 }
 
@@ -203,16 +200,26 @@ export async function buscarContratoEntrante(idOpcional = null) {
     const localMatch = obtenerEnviosLocales().find((e) => e.id.toUpperCase() === idNormalizado) || null;
     const remotoMatch = await consultarContratoEnFirebase(idNormalizado);
 
-    const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id: idNormalizado } : localMatch;
+    const localYaEntregado =
+        localMatch &&
+        (localMatch.estado === "ENTREGADO" ||
+            localMatch.estadoOperativo === "ENTREGADO" ||
+            Boolean(localMatch.confirmadoPorDestinatario));
+
+    const encontrado = remotoMatch
+        ? {
+              ...(localMatch || {}),
+              ...remotoMatch,
+              id: idNormalizado,
+              ...(localYaEntregado
+                  ? { estado: "ENTREGADO", estadoOperativo: "ENTREGADO", confirmadoPorDestinatario: true }
+                  : {})
+          }
+        : localMatch;
 
     if (encontrado) {
         await guardarPedidoEnPool(encontrado, false);
     }
-
-    console.log(
-        `🔑 [RECEPTOR_LOOKUP]: Consultando contrato ${idNormalizado} ->`,
-        remotoMatch ? `Sincronizado desde Firebase (${remotoMatch._nodoOrigen})` : localMatch ? "Hallado en local" : "Modo verificación nodal"
-    );
 
     const panelEntrega = document.getElementById("panel-estado-entrega");
     estadoCliente.contratoEnRecepcionId = idNormalizado;
@@ -263,7 +270,6 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     const id = estadoCliente.contratoEnRecepcionId;
     if (!id) return;
 
-    // Verificación estricta contra Firebase antes de permitir confirmar entrega
     const remotoActual = await consultarContratoEnFirebase(id);
     const localActual = obtenerEnviosLocales().find((e) => e.id.toUpperCase() === id.toUpperCase()) || null;
     const contratoVigente = remotoActual ? { ...(localActual || {}), ...remotoActual, id } : localActual;
@@ -276,12 +282,8 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     }
 
     const carneReceptor = obtenerCarnePGPLocal();
-    console.log(
-        `✅ [RECEPTOR_CIERRE]: Confirmando entrega física para ${id} (${carneReceptor ? `PGP ${carneReceptor.codigo}` : "Invitado sin Carné"})...`
-    );
-
     const envios = obtenerEnviosLocales();
-    const encontrado = envios.find((e) => e.id.toUpperCase() === id.toUpperCase());
+    const encontrado = envios.find((e) => e.id.toUpperCase() === id.toUpperCase()) || contratoVigente;
     const fechaEntrega = new Date().toISOString();
 
     let actaCierre = {
@@ -306,8 +308,10 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     }
 
     if (encontrado) {
+        encontrado.id = id;
         encontrado.estado = "ENTREGADO";
         encontrado.estadoOperativo = "ENTREGADO";
+        encontrado.confirmadoPorDestinatario = true;
         encontrado.fechaEntrega = fechaEntrega;
         encontrado.actaRecepcion = actaCierre;
         await guardarPedidoEnPool(encontrado, false);

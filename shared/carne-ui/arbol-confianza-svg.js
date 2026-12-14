@@ -5,7 +5,7 @@
 
 import { ROLES_RED_CONFIANZA, escapeHTML, normalizarCodigoNodo } from "./carne-config-sanitizador.js";
 
-export function construirArbolConfianzaSVG(carne, avales, esCyber) {
+export function construirArbolConfianzaSVG(carne, avales = [], esCyber = false) {
     const cx = 190;
     const cy = 165;
     const radios = { RESPALDO_PLENO: 64, TRABAJO_COMPROBADO: 106, CONOCIDO_BARRIO: 144 };
@@ -14,9 +14,10 @@ export function construirArbolConfianzaSVG(carne, avales, esCyber) {
     const colorAmber = esCyber ? "#ffaa00" : "#fbbf24";
     const colorHuman = esCyber ? "#d946ef" : "#f472b6";
 
+    const listaAvales = Array.isArray(avales) ? avales : [];
     const grupos = { RESPALDO_PLENO: [], TRABAJO_COMPROBADO: [], CONOCIDO_BARRIO: [] };
-    avales.forEach((a, idx) => {
-        const nivel = a.payload?.nivel || "TRABAJO_COMPROBADO";
+    listaAvales.forEach((a, idx) => {
+        const nivel = a?.payload?.nivel || "TRABAJO_COMPROBADO";
         (grupos[nivel] || grupos.TRABAJO_COMPROBADO).push({ ...a, _idx: idx });
     });
 
@@ -32,13 +33,15 @@ export function construirArbolConfianzaSVG(carne, avales, esCyber) {
             const angulo = ((2 * Math.PI) / lista.length) * i - Math.PI / 2 + idxNivel * 0.45;
             const nx = Number((cx + r * Math.cos(angulo)).toFixed(1));
             const ny = Number((cy + r * Math.sin(angulo)).toFixed(1));
-            const nombreCorto = escapeHTML(String(aval.payload?.para_nombre || "Nodo").slice(0, 11));
-            const peso = Number(aval.payload?.peso_otorgado || 5);
-            const rolInfo = ROLES_RED_CONFIANZA[aval.payload?.rol_red] || ROLES_RED_CONFIANZA.VECINO;
+            const nombrePlano = String(aval?.payload?.para_nombre || "Nodo");
+            const nombreCorto = escapeHTML(nombrePlano.slice(0, 11));
+            const peso = Number(aval?.payload?.peso_otorgado || 5);
+            const rolKey = String(aval?.payload?.rol_red || aval?.payload?.rol_destino || "VECINO").toUpperCase();
+            const rolInfo = ROLES_RED_CONFIANZA[rolKey] || ROLES_RED_CONFIANZA.VECINO;
 
             lineasSVG += `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="${colorNodo}" stroke-width="${nivel === "RESPALDO_PLENO" ? 2.2 : 1.4}" stroke-opacity="0.7" ${dash} />`;
             nodosSVG += `
-                <g class="mcn-nodo-interactivo" data-action="inspeccionar-nodo" data-idx="${aval._idx}">
+                <g class="mcn-nodo-interactivo" role="button" tabindex="0" aria-label="Inspeccionar nodo ${escapeHTML(nombrePlano)}" data-action="inspeccionar-nodo" data-idx="${aval._idx}">
                     <circle cx="${nx}" cy="${ny}" r="19" fill="#091311" stroke="${colorNodo}" stroke-width="2" />
                     <text x="${nx}" y="${ny - 2}" text-anchor="middle" font-size="10">${rolInfo.icono}</text>
                     <text x="${nx}" y="${ny + 10}" text-anchor="middle" fill="${colorNodo}" font-size="8.5" font-weight="bold" font-family="monospace">+${peso}</text>
@@ -47,7 +50,7 @@ export function construirArbolConfianzaSVG(carne, avales, esCyber) {
         });
     });
 
-    const miNombreCorto = escapeHTML(String(carne.nombre || "TÚ").split(" ")[0].slice(0, 10));
+    const miNombreCorto = escapeHTML(String(carne?.nombre || "TÚ").split(" ")[0].slice(0, 10));
 
     return `
         <div class="mcn-arbol-contenedor">
@@ -78,11 +81,13 @@ export function renderizarDetalleNodo(aval, idxAval, cajaElemento) {
     if (!aval || !cajaElemento) return;
 
     const codigoLimpio = normalizarCodigoNodo(aval.payload?.para_codigo);
-    const rolActual = aval.payload?.rol_red || "VECINO";
+    const rolRaw = String(aval.payload?.rol_red || aval.payload?.rol_destino || "VECINO").toUpperCase();
+    const rolActual = rolRaw === "NEGOCIO" ? "COMERCIO" : rolRaw;
     const nivelActual = aval.payload?.nivel || "RESPALDO_PLENO";
     const rolInfo = ROLES_RED_CONFIANZA[rolActual] || ROLES_RED_CONFIANZA.VECINO;
 
     const opcionesRol = Object.entries(ROLES_RED_CONFIANZA)
+        .filter(([k]) => k !== "NEGOCIO")
         .map(([k, v]) => `<option value="${k}" ${k === rolActual ? "selected" : ""}>${v.icono} ${v.corto}</option>`)
         .join("");
 
@@ -105,14 +110,14 @@ export function renderizarDetalleNodo(aval, idxAval, cajaElemento) {
         <div class="mcn-grid-2" style="margin-bottom:0; gap:8px;">
             <div>
                 <label class="mcn-label" style="font-size:0.7rem;">Rol en tu red:</label>
-                <select class="mcn-select" style="min-height:36px; padding:4px 8px; font-size:14px;"
+                <select class="mcn-select" style="min-height:38px; padding:6px 8px; font-size:16px;"
                         data-action="actualizar-nodo-arbol" data-campo="rol_red" data-idx="${idxAval}">
                     ${opcionesRol}
                 </select>
             </div>
             <div>
                 <label class="mcn-label" style="font-size:0.7rem;">Órbita de cercanía:</label>
-                <select class="mcn-select" style="min-height:36px; padding:4px 8px; font-size:14px;"
+                <select class="mcn-select" style="min-height:38px; padding:6px 8px; font-size:16px;"
                         data-action="actualizar-nodo-arbol" data-campo="nivel" data-idx="${idxAval}">
                     <option value="RESPALDO_PLENO" ${nivelActual === "RESPALDO_PLENO" ? "selected" : ""}>Órbita 1 · Plena</option>
                     <option value="TRABAJO_COMPROBADO" ${nivelActual === "TRABAJO_COMPROBADO" ? "selected" : ""}>Órbita 2 · Trabajo</option>

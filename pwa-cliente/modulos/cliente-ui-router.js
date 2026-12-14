@@ -7,10 +7,6 @@ import { montarConstructorDireccion, sincronizarValorEnConstructor } from "./cli
 import { obtenerPerfilCiudadano } from "./cliente-persistencia.js";
 
 export function inicializarDelegacionEventosUI(handlers = {}) {
-    console.log("🎛️ [UI_ROUTER]: Inicializando delegación de eventos UI...", {
-        handlersRecibidos: Object.keys(handlers)
-    });
-
     const ejecutarHandler = (nombreHandler, ...args) => {
         const fn =
             handlers?.[nombreHandler] ||
@@ -18,7 +14,6 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             window[nombreHandler];
 
         if (typeof fn === "function") {
-            console.log(`▶️ [UI_ROUTER]: Ejecutando handler -> ${nombreHandler}`);
             return fn(...args);
         }
 
@@ -29,12 +24,10 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
     // 1. Montar constructor estructurado también en el Perfil Ciudadano
     const contenedorBuilderPerfil = document.getElementById("builder-perfil-direccion");
     if (contenedorBuilderPerfil) {
-        console.log("🧭 [UI_ROUTER]: Montando constructor de dirección en #builder-perfil-direccion");
         montarConstructorDireccion({
             contenedorId: "builder-perfil-direccion",
             inputDestinoId: "perfil-direccion",
-            onDireccionActualizada: (texto, estructura) => {
-                console.log("📍 [UI_ROUTER]: Dirección de perfil actualizada ->", { texto, estructura });
+            onDireccionActualizada: (_texto, estructura) => {
                 const inpBarrio = document.getElementById("perfil-barrio");
                 if (inpBarrio && estructura?.barrio && !inpBarrio.value.trim()) {
                     inpBarrio.value = estructura.barrio;
@@ -45,8 +38,6 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
         if (perfil?.direccion) {
             sincronizarValorEnConstructor("perfil-direccion", perfil.direccion);
         }
-    } else {
-        console.warn("⚠️ [UI_ROUTER]: No se encontró #builder-perfil-direccion al inicializar.");
     }
 
     // 2. Delegación centralizada de clics (navegación, filtros, roles y acciones)
@@ -55,13 +46,6 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
         if (btnVista) {
             const vista = btnVista.getAttribute("data-vista");
             ejecutarHandler("navegarVista", vista);
-            document.querySelectorAll("[data-vista]").forEach((el) => {
-                if (el.getAttribute("data-vista") === vista) {
-                    el.setAttribute("aria-current", "page");
-                } else {
-                    el.removeAttribute("aria-current");
-                }
-            });
             return;
         }
 
@@ -126,7 +110,6 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
 
         if (mapaFormularios[form.id]) {
             e.preventDefault();
-            console.log(`📨 [UI_ROUTER]: Submit interceptado en #${form.id}`);
             mapaFormularios[form.id]();
         }
     });

@@ -28,7 +28,15 @@
 
   <form id="form-buscar-contrato" class="input-con-geo" novalidate>
     <label for="id-contrato-buscar" class="sr-only">Código de contrato</label>
-    <input type="text" class="input-solar" id="id-contrato-buscar" placeholder="Ej: #SOL-4821" autocomplete="off" />
+    <input
+      type="text"
+      class="input-solar"
+      id="id-contrato-buscar"
+      placeholder="Ej: #SOL-4821"
+      autocapitalize="characters"
+      spellcheck="false"
+      autocomplete="off"
+      enterkeyhint="search" />
     <button type="submit" class="btn-geo-solar">🔍 Rastrear</button>
   </form>
 
@@ -71,6 +79,12 @@
       Muestra este código al mensajero cuando tengas el pedido físicamente en tus manos para confirmar la recepción.
     </p>
     <div class="token-visor-solar" id="token-display">MCD-00000-SIG</div>
+    <button
+      type="button"
+      class="btn-pill-accion mt-2"
+      onclick="navigator.clipboard?.writeText(document.getElementById('token-display')?.textContent?.trim() || ''); this.textContent='✅ Token copiado'; setTimeout(()=>this.textContent='📋 Copiar Llave Token', 1800);">
+      📋 Copiar Llave Token
+    </button>
   </div>
 
   <!-- AVISO DE RESTRICCIÓN HASTA QUE EL MENSAJERO LLEGUE AL DESTINO -->

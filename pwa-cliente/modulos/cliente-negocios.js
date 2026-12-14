@@ -22,6 +22,7 @@ import {
 } from "./cliente-constructor-direccion.js";
 import { registrarCoordenadaVerificada } from "./cliente-geocode-db.js";
 import { escaparHTML } from "./cliente-dom-utils.js";
+import { obtenerCarnePGPLocal } from "./cliente-rol-guard.js";
 
 let timerDebounceDirNegocio = null;
 let distanciaNegocioCacheKm = null;
@@ -45,7 +46,6 @@ export function inicializarNegociosAliados() {
     const inputDirNeg = document.getElementById("neg-cliente-direccion");
     const tieneBuilder = Boolean(document.getElementById("builder-neg-cliente-direccion"));
 
-    // Solo escuchar input directo si NO está montado el constructor estructurado
     if (inputDirNeg && !tieneBuilder && !inputDirNeg.dataset.geoBound) {
         inputDirNeg.dataset.geoBound = "1";
         inputDirNeg.addEventListener("input", () => {
@@ -70,6 +70,20 @@ export function obtenerNegociosOrdenadosPGP() {
     if (!Array.isArray(lista) || lista.length === 0) lista = [...NEGOCIOS_ALIADOS_BASE];
 
     return lista.sort((a, b) => b.reputacionPgp - a.reputacionPgp || b.entregasVerificadas - a.entregasVerificadas);
+}
+
+function persistirCoordenadasNegocio(idNegocio, lat, lng) {
+    try {
+        const lista = obtenerNegociosOrdenadosPGP();
+        const idx = lista.findIndex((n) => n.id === idNegocio);
+        if (idx !== -1) {
+            lista[idx].lat = lat;
+            lista[idx].lng = lng;
+            localStorage.setItem(STORAGE_KEYS.NEGOCIOS_ALIADOS, JSON.stringify(lista));
+        }
+    } catch {
+        // Ignorar fallo de caché de coordenadas de comercio
+    }
 }
 
 export function seleccionarCategoriaNegocio(categoria) {
@@ -127,12 +141,16 @@ export function renderizarNegociosAliadosUI() {
                 <p class="negocio-dir" style="margin-top:8px;">📍 ${escaparHTML(neg.direccion)}</p>
                 <span class="negocio-pgp-hash">${escaparHTML(neg.fingerprintPgp)} · ${Number(neg.entregasVerificadas) || 0} entregas cumplidas</span>
             </div>
-            <button type="button" class="btn-solar btn-solar-primario" style="padding:10px;" onclick="abrirPedidoNegocio('${escaparHTML(neg.id)}')">
+            <button type="button" class="btn-solar btn-solar-primario" style="padding:10px;" data-abrir-negocio="${escaparHTML(neg.id)}">
                 🛒 Pedir a Precio Real ($0 Comisión)
             </button>
         </div>`
         )
         .join("");
+
+    contenedor.querySelectorAll("[data-abrir-negocio]").forEach((btn) => {
+        btn.addEventListener("click", () => abrirPedidoNegocio(btn.getAttribute("data-abrir-negocio")));
+    });
 }
 
 export async function abrirPedidoNegocio(idNegocio) {
@@ -203,13 +221,22 @@ function renderizarCatalogoNegocioUI() {
                     <span>$${Number(prod.precio).toLocaleString("es-CO")} COP</span>
                 </div>
                 <div class="item-carta-controles">
-                    <button type="button" class="btn-qty" onclick="cambiarCantidadProductoNegocio('${idProdSeguro}', -1)">−</button>
+                    <button type="button" class="btn-qty" data-prod-id="${idProdSeguro}" data-delta="-1">−</button>
                     <span class="qty-valor">${qty}</span>
-                    <button type="button" class="btn-qty" onclick="cambiarCantidadProductoNegocio('${idProdSeguro}', 1)">+</button>
+                    <button type="button" class="btn-qty" data-prod-id="${idProdSeguro}" data-delta="1">+</button>
                 </div>
             </div>`;
         })
         .join("");
+
+    contenedor.querySelectorAll("[data-prod-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            cambiarCantidadProductoNegocio(
+                btn.getAttribute("data-prod-id"),
+                Number(btn.getAttribute("data-delta"))
+            );
+        });
+    });
 }
 
 export function cambiarCantidadProductoNegocio(idProd, delta) {
@@ -236,6 +263,7 @@ async function resolverCoordenadasTrayectoNegocio(negocio, direccionCliente) {
             coordsOrigen = { lat: resOrig.lat, lon: resOrig.lon };
             negocio.lat = resOrig.lat;
             negocio.lng = resOrig.lon;
+            persistirCoordenadasNegocio(negocio.id, resOrig.lat, resOrig.lon);
         }
     }
 
@@ -393,12 +421,14 @@ export async function confirmarPedidoNegocioAliado(onPedidoCreadoCallback) {
         const idContrato = generarIdContratoPrefijo("ALI");
         const tokenCierre = generarTokenDeterminista(idContrato);
         const resumenComanda = itemsSeleccionados.map((i) => `${i.cantidad}x ${i.nombre}`).join(", ");
+        const carneCliente = obtenerCarnePGPLocal();
 
-        const payloadPedido = {
+        let payloadPedido = {
             id: idContrato,
             tokenCierre,
             origenTipo: "NEGOCIO_ALIADO",
             negocioId: neg.id,
+            emisorCodigoMcn: carneCliente?.codigo || neg.id,
             remitente: neg.nombre,
             telefonoRemitente: neg.telefono,
             puntoRecogida: neg.direccion,
@@ -431,6 +461,24 @@ export async function confirmarPedidoNegocioAliado(onPedidoCreadoCallback) {
             estado: "POOL_DISPONIBLE",
             fechaCreacion: new Date().toISOString()
         };
+
+        if (carneCliente && window.MacondoIdentidad?.generarSelloPedidoCliente) {
+            try {
+                const selloPgp = await window.MacondoIdentidad.generarSelloPedidoCliente(payloadPedido);
+                payloadPedido.handshakePgp = selloPgp;
+                payloadPedido.hashContratoPgp = selloPgp.hash_contrato;
+            } catch (err) {
+                console.warn("⚠️ [PGP_FIRMA_NEGOCIO]:", err);
+            }
+        }
+
+        if (window.MacondoHandshakePedido?.firmarContratoPedidoMacondo) {
+            try {
+                payloadPedido = await window.MacondoHandshakePedido.firmarContratoPedidoMacondo(payloadPedido);
+            } catch (err) {
+                console.warn("⚠️ [HANDSHAKE_FIRMA_NEGOCIO]:", err);
+            }
+        }
 
         await guardarPedidoEnPool(payloadPedido, true).catch(() => {});
         if (typeof onPedidoCreadoCallback === "function") onPedidoCreadoCallback();

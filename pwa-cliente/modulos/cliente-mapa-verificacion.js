@@ -8,7 +8,7 @@ import {
     obtenerEstructuraDesdeInput,
     geocodificarDireccionEstructuradaCali
 } from "./cliente-constructor-direccion.js";
-import { guardarAprendizajePinMapa } from "./cliente-envios-remitente.js";
+import { registrarCoordenadaVerificada } from "./cliente-geocode-db.js";
 
 const CALI_CENTRO = [3.4372, -76.5225];
 
@@ -19,6 +19,21 @@ let polilineaTrayecto = null;
 let callbackTarifa = null;
 let controladorOsrmActivo = null;
 let ticketRenderMapa = 0;
+
+function persistirAjustePinLocal(tipoPunto, latFixed, lonFixed) {
+    const inputId = tipoPunto === "ORIGEN" ? "comun-origen" : "comun-destino";
+    const inputEl = document.getElementById(inputId);
+    const direccion = inputEl?.value?.trim();
+    if (!direccion) return;
+
+    registrarCoordenadaVerificada({
+        direccion,
+        estructura: obtenerEstructuraDesdeInput(inputEl) || {},
+        lat: latFixed,
+        lng: lonFixed,
+        fuente: "PIN_CLIENTE"
+    });
+}
 
 async function asegurarLeafletCargado() {
     if (window.L) return true;
@@ -67,7 +82,6 @@ function asegurarContenedorMapaDOM() {
     grupoPadre.insertAdjacentElement("afterend", wrapper);
 
     document.getElementById("btn-forzar-geocoding-mapa")?.addEventListener("click", () => {
-        console.log("🔄 [MAPA_CLIENTE]: Sincronización manual solicitada por el usuario.");
         sincronizarDireccionesConMapa(true);
     });
 
@@ -169,15 +183,13 @@ export async function actualizarMapaVerificacionCliente() {
                 const lonFixed = Number(pos.lng.toFixed(6));
 
                 estadoCliente.coordsOrigen = { lat: latFixed, lon: lonFixed };
-                console.log(`📍 [MAPA_PIN_A]: Recogida ajustada manualmente -> (${latFixed}, ${lonFixed})`);
-
                 const logOrig = document.getElementById("geo-log-origen");
                 if (logOrig) {
                     logOrig.textContent = `📍 Pin recogida ajustado (${latFixed}, ${lonFixed})`;
                     logOrig.style.color = "var(--chlorophyll)";
                 }
 
-                guardarAprendizajePinMapa("ORIGEN", latFixed, lonFixed, false);
+                persistirAjustePinLocal("ORIGEN", latFixed, lonFixed);
                 actualizarMapaVerificacionCliente();
                 if (typeof callbackTarifa === "function") callbackTarifa();
             });
@@ -205,15 +217,13 @@ export async function actualizarMapaVerificacionCliente() {
                 const lonFixed = Number(pos.lng.toFixed(6));
 
                 estadoCliente.coordsDestino = { lat: latFixed, lon: lonFixed };
-                console.log(`📍 [MAPA_PIN_B]: Entrega ajustada manualmente -> (${latFixed}, ${lonFixed})`);
-
                 const logDest = document.getElementById("geo-log-destino");
                 if (logDest) {
                     logDest.textContent = `📍 Pin entrega ajustado (${latFixed}, ${lonFixed})`;
                     logDest.style.color = "var(--chlorophyll)";
                 }
 
-                guardarAprendizajePinMapa("DESTINO", latFixed, lonFixed, false);
+                persistirAjustePinLocal("DESTINO", latFixed, lonFixed);
                 actualizarMapaVerificacionCliente();
                 if (typeof callbackTarifa === "function") callbackTarifa();
             });

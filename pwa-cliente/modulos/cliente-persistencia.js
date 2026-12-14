@@ -91,7 +91,7 @@ export async function notificarRecepcionEnFirebase(idContrato, fechaEntregaIso, 
             const checkResp = await fetch(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, { cache: "no-store" });
             if (!checkResp.ok) continue;
             const existente = await checkResp.json();
-            if (!existente || typeof existente !== "object") continue;
+            if (!existente || typeof existente !== "object" || !existente.id) continue;
 
             const patchResp = await fetch(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, {
                 method: "PATCH",
@@ -128,10 +128,15 @@ export async function guardarPedidoEnPool(pedido, sincronizarNube = true) {
 
     try {
         const actuales = obtenerEnviosLocales();
-        const idx = actuales.findIndex((p) => p.id === pedido.id);
+        const idx = actuales.findIndex((p) => p.id.toUpperCase() === pedido.id.toUpperCase());
 
         if (idx !== -1) {
-            actuales[idx] = pedido;
+            const previo = actuales[idx];
+            const yaEstabaEntregado =
+                previo.estado === "ENTREGADO" || previo.estadoOperativo === "ENTREGADO";
+            actuales[idx] = yaEstabaEntregado
+                ? { ...pedido, estado: "ENTREGADO", estadoOperativo: "ENTREGADO" }
+                : pedido;
         } else {
             actuales.unshift(pedido);
         }
@@ -160,7 +165,6 @@ export function obtenerPerfilCiudadano() {
     try {
         const raw = localStorage.getItem(clave);
         const perfil = raw ? JSON.parse(raw) : {};
-        console.log(`📖 [PERSISTENCIA_PERFIL]: Leído desde [${clave}] ->`, perfil);
         return perfil && typeof perfil === "object" ? perfil : {};
     } catch (err) {
         console.error(`❌ [PERSISTENCIA_PERFIL]: Error leyendo [${clave}]:`, err);
@@ -172,8 +176,6 @@ export function guardarPerfilLocal(perfil) {
     const clave = STORAGE_KEYS.PERFIL_CIUDADANO || "MACONDO_PERFIL_CIUDADANO";
     try {
         localStorage.setItem(clave, JSON.stringify(perfil));
-        const verificacion = localStorage.getItem(clave);
-        console.log(`💾 [PERSISTENCIA_PERFIL]: Guardado en [${clave}] ->`, JSON.parse(verificacion || "{}"));
         return true;
     } catch (err) {
         console.error(`❌ [PERSISTENCIA_PERFIL]: Error escribiendo en [${clave}]:`, err);
@@ -196,7 +198,6 @@ export function guardarConfigLocal(cfg) {
     const clave = STORAGE_KEYS.CONFIG_CIUDADANO || "MACONDO_CONFIG_CIUDADANO";
     try {
         localStorage.setItem(clave, JSON.stringify(cfg));
-        console.log(`⚙️ [PERSISTENCIA_CONFIG]: Guardado en [${clave}] ->`, cfg);
         return true;
     } catch (err) {
         console.error(`❌ [PERSISTENCIA_CONFIG]: Error escribiendo en [${clave}]:`, err);

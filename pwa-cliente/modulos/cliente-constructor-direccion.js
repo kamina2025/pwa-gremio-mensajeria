@@ -271,8 +271,7 @@ export function sincronizarValorEnConstructor(inputDestinoId, textoDireccion) {
     const matchVial = sinBarrio.match(
         /^(Carrera|Calle|Avenida Calle|Avenida Carrera|Avenida|Transversal|Diagonal|Autopista|Circular)\s+([0-9]+[a-zA-Z0-9\s]*?)(?:\s*#\s*([0-9]+[a-zA-Z0-9\s]*?))?(?:\s*-\s*([0-9]+))?$/i
     );
-
-    if (matchVial) {
+if (matchVial) {
         const viaTipo = matchVial[1].trim();
         const viaNum = limpiarTokenVial(matchVial[2]);
         const cruceNum = limpiarTokenVial(matchVial[3] || "");
@@ -290,6 +289,8 @@ export function sincronizarValorEnConstructor(inputDestinoId, textoDireccion) {
         inputOriginal.dataset.cruceNum = cruceNum;
         inputOriginal.dataset.placa = placa;
         inputOriginal.dataset.barrio = barrioExtraido;
+    } else if (lblPreview) {
+        lblPreview.textContent = `📍 Ubicación fijada: ${texto}`;
     }
 }
 

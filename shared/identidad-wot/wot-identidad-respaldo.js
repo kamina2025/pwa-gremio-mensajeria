@@ -12,6 +12,16 @@ import {
     base64ABuffer
 } from "./wot-crypto-core.js";
 
+function notificarCambioCarneGlobal(carne, origen) {
+    if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(
+            new CustomEvent("macondo:carne-actualizado", {
+                detail: { carne, origen }
+            })
+        );
+    }
+}
+
 export function leerCarneBase() {
     try {
         const raw = localStorage.getItem(STORAGE_KEYS_MACONDO.IDENTIDAD);
@@ -133,13 +143,7 @@ export async function crearCarneDigitalMacondo({
     localStorage.setItem(STORAGE_KEYS_MACONDO.IDENTIDAD, JSON.stringify(carne));
     localStorage.setItem(STORAGE_KEYS_MACONDO.LLAVE_PRIVADA, llavePrivada);
 
-    console.log("🪪 [WOT_RESPALDO]: Carné Digital creado ->", {
-        codigo: carne.codigo,
-        algoritmo: carne.algoritmo,
-        barrio: carne.barrio,
-        direccion: carne.direccion
-    });
-
+    notificarCambioCarneGlobal(carne, "CREACION");
     return carne;
 }
 
@@ -154,13 +158,6 @@ export async function exportarCopiaSeguridad(pinUsuario) {
     if (pinLimpio.length < 4) {
         throw new Error("Elige un PIN de al menos 4 números para proteger tu copia.");
     }
-
-    console.log("🔐 [WOT_RESPALDO]: Empaquetando copia cifrada para ->", {
-        codigo: carne.codigo,
-        nombre: carne.nombre,
-        direccion: carne.direccion,
-        barrio: carne.barrio
-    });
 
     const paqueteSecreto = JSON.stringify({
         carne,
@@ -198,7 +195,6 @@ export async function exportarCopiaSeguridad(pinUsuario) {
             enc.encode(paqueteSecreto)
         );
 
-        console.log("✅ [WOT_RESPALDO]: Copia cifrada AES-GCM generada correctamente.");
         return JSON.stringify(
             {
                 formato: "RESPALDO_CARNE_MACONDO_V1",
@@ -220,7 +216,6 @@ export async function exportarCopiaSeguridad(pinUsuario) {
         `${pinLimpio}:${saltB64}:${ivB64}`
     );
 
-    console.log("✅ [WOT_RESPALDO]: Copia cifrada FAILSAFE_LAN_CTR generada correctamente.");
     return JSON.stringify(
         {
             formato: "RESPALDO_CARNE_MACONDO_V1",
@@ -254,12 +249,6 @@ export async function importarCopiaSeguridad(contenidoArchivoJson, pinUsuario, p
     const pinLimpio = String(pinUsuario || "").trim();
     const enc = new TextEncoder();
     const dec = new TextDecoder();
-
-    console.log("📥 [WOT_RESPALDO]: Descifrando respaldo para titular ->", {
-        titular: paquete.titular,
-        codigo: paquete.codigo,
-        modo: paquete.modo_cifrado || "AES-GCM"
-    });
 
     try {
         let textoDescifrado = "";
@@ -332,18 +321,13 @@ export async function importarCopiaSeguridad(contenidoArchivoJson, pinUsuario, p
         localStorage.setItem(STORAGE_KEYS_MACONDO.MINGA_MITA, JSON.stringify(datos.minga_mita || []));
         localStorage.setItem(STORAGE_KEYS_MACONDO.HUMANIDAD, JSON.stringify(datos.humanidad_log || []));
 
-        console.log("✅ [WOT_RESPALDO]: Identidad restaurada en localStorage ->", {
-            codigo: datos.carne.codigo,
-            direccion: datos.carne.direccion,
-            barrio: datos.carne.barrio
-        });
-
         if (typeof postHookSincronizacion === "function") {
             postHookSincronizacion();
         }
-        return leerCarneBase();
+        const carneFinal = leerCarneBase();
+        notificarCambioCarneGlobal(carneFinal, "IMPORTACION");
+        return carneFinal;
     } catch (err) {
-        console.warn("❌ [WOT_RESPALDO]: Fallo al importar respaldo:", err);
         if (err.message?.includes("HTTPS") || err.message?.includes("incompleto")) throw err;
         throw new Error("El PIN ingresado no coincide con esta copia de seguridad.");
     }

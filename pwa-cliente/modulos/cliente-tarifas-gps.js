@@ -392,6 +392,7 @@ export function construirUrlWhatsAppDestinatario(pedido) {
     return `https://wa.me/${prefijoTel}?text=${encodeURIComponent(texto)}`;
 }
 
+// En pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-tarifas-gps.js (construirUrlWhatsAppComercio)
 export function construirUrlWhatsAppComercio(negocio, pedido, resumenComanda, notaComanda, subtotalProductos) {
     const msgComercio =
         `🏪 *NUEVO PEDIDO MACONDO (0% COMISIÓN) - ${pedido.id}*\n` +
@@ -402,7 +403,7 @@ export function construirUrlWhatsAppComercio(negocio, pedido, resumenComanda, no
         `💰 *Valor limpio para tu negocio:* $${subtotalProductos.toLocaleString("es-CO")} COP (Sin descuentos)\n` +
         `🔑 *Llave de entrega:* ${pedido.tokenCierre}`;
 
-    const telComercio = negocio.telefono.replace(/\D/g, "");
+    const telComercio = String(negocio?.telefono || "").replace(/\D/g, "");
     const telComercioCO = telComercio.length === 10 ? `57${telComercio}` : telComercio;
     return `https://wa.me/${telComercioCO}?text=${encodeURIComponent(msgComercio)}`;
 }

@@ -249,7 +249,7 @@ export function generarQRSVG(texto, tamanoPx = 244) {
              width="${tamanoPx}"
              height="${tamanoPx}"
              shape-rendering="crispEdges"
-             style="background:#ffffff; border-radius:10px; padding:8px; display:block; margin:0 auto; box-shadow:0 0 0 4px #ffffff;">
+             style="background:#ffffff; border-radius:10px; padding:8px; display:block; margin:0 auto; max-width:100%; height:auto; box-sizing:border-box; box-shadow:0 0 0 4px #ffffff;">
             <rect width="${total}" height="${total}" fill="#ffffff" />
             <g fill="#000000">${rects}</g>
         </svg>

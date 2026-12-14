@@ -11,6 +11,24 @@ let rafQRModal = null;
 let timerExpiracionQR = null;
 let sesionModalToken = 0;
 
+function copiarTextoResiliente(texto) {
+    if (navigator.clipboard?.writeText && window.isSecureContext) {
+        return navigator.clipboard.writeText(texto);
+    }
+    return new Promise((resolve, reject) => {
+        const ta = document.createElement("textarea");
+        ta.value = texto;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        ta.remove();
+        if (ok) resolve();
+        else reject(new Error("No se pudo copiar al portapapeles"));
+    });
+}
+
 export function cerrarModalActoQRMacondo() {
     sesionModalToken++;
     if (rafQRModal !== null) {
@@ -56,12 +74,11 @@ export async function abrirModalActoQRMacondo(
             <!-- PANEL A: GENERAR QR FIRMADO -->
             <div id="mcn-qr-vista-generar" style="display:none;">
                 <label class="mcn-label" for="mcn-qr-select-acto">Selecciona el acto a firmar:</label>
-               <!-- Reemplaza el <select id="mcn-qr-select-acto"> en shared/carne-ui/qr-scanner-modal.js -->
-<select class="mcn-select" id="mcn-qr-select-acto" style="margin-bottom:10px;">
-    <option value="AVAL_ARBOL" ${tipoActo === "AVAL_ARBOL" || tipoActo === "HUMANIDAD_VIVA" ? "selected" : ""}>🌳💗 Aval en Árbol de Confianza + Humanidad Viva</option>
-    <option value="MINGA_VALIDACION" ${tipoActo === "MINGA_VALIDACION" ? "selected" : ""}>🌱 Verificación de Minga Comunitaria</option>
-    <option value="MITA_VALIDACION" ${tipoActo === "MITA_VALIDACION" ? "selected" : ""}>🛠️ Cierre / Verificación de Mita</option>
-</select>
+                <select class="mcn-select" id="mcn-qr-select-acto" style="margin-bottom:10px;">
+                    <option value="AVAL_ARBOL" ${tipoActo === "AVAL_ARBOL" || tipoActo === "HUMANIDAD_VIVA" ? "selected" : ""}>🌳💗 Aval en Árbol de Confianza + Humanidad Viva</option>
+                    <option value="MINGA_VALIDACION" ${tipoActo === "MINGA_VALIDACION" ? "selected" : ""}>🌱 Verificación de Minga Comunitaria</option>
+                    <option value="MITA_VALIDACION" ${tipoActo === "MITA_VALIDACION" ? "selected" : ""}>🛠️ Cierre / Verificación de Mita</option>
+                </select>
 
                 <div id="mcn-qr-box-titulo-extra" style="margin-bottom:10px; display:${tipoActo === "MINGA_VALIDACION" || tipoActo === "MITA_VALIDACION" ? "block" : "none"};">
                     <label class="mcn-label" for="mcn-qr-input-titulo">Detalle de la Minga o Mita:</label>
@@ -89,7 +106,7 @@ export async function abrirModalActoQRMacondo(
 
                 <details style="margin-top:10px; border-top:1px dashed rgba(255,255,255,0.2); padding-top:8px;">
                     <summary style="font-size:0.78rem; color:#9ca3af; cursor:pointer;">¿Sin cámara? Pegar código MCNQR1 manualmente</summary>
-                    <textarea id="mcn-qr-input-manual" class="mcn-textarea" placeholder="Pega aquí el texto MCNQR1..." style="margin-top:8px; min-height:64px; font-size:13px;"></textarea>
+                    <textarea id="mcn-qr-input-manual" class="mcn-textarea" placeholder="Pega aquí el texto MCNQR1..." style="margin-top:8px; min-height:64px; font-size:16px;"></textarea>
                     <button type="button" id="mcn-qr-btn-validar-manual" class="mcn-btn mcn-btn-primario" style="margin-top:8px;">✅ Verificar Firma Manualmente</button>
                 </details>
             </div>
@@ -98,6 +115,9 @@ export async function abrirModalActoQRMacondo(
 
     document.body.appendChild(overlay);
     document.getElementById("mcn-qr-btn-cerrar").onclick = cerrarModalActoQRMacondo;
+    overlay.addEventListener("click", (e) => {
+        if (e.target === overlay) cerrarModalActoQRMacondo();
+    });
 
     let ultimoTokenGenerado = "";
 
@@ -113,25 +133,38 @@ export async function abrirModalActoQRMacondo(
 
         const contSvg = document.getElementById("mcn-qr-svg-container");
         const lblCount = document.getElementById("mcn-qr-countdown");
-        if (timerExpiracionQR) clearInterval(timerExpiracionQR);
+        if (timerExpiracionQR) {
+            clearInterval(timerExpiracionQR);
+            timerExpiracionQR = null;
+        }
 
         try {
-            ultimoTokenGenerado = await window.MacondoIdentidad.generarPayloadQRMacondo(op, metaActual, 180);
+            const token = await window.MacondoIdentidad.generarPayloadQRMacondo(op, metaActual, 180);
+            if (tokenSesion !== sesionModalToken) return;
+
+            ultimoTokenGenerado = token;
             contSvg.innerHTML = generarQRSVG(ultimoTokenGenerado, 244);
 
             let restantes = 180;
-            lblCount.textContent = `⏱️ Válido por ${restantes}s (firma ECDSA P-256 anti-duplicado)`;
+            lblCount.textContent = `⏱️ Válido por ${restantes}s (firma criptográfica anti-duplicado)`;
             timerExpiracionQR = setInterval(() => {
+                if (tokenSesion !== sesionModalToken) {
+                    clearInterval(timerExpiracionQR);
+                    return;
+                }
                 restantes--;
                 if (restantes <= 0) {
                     clearInterval(timerExpiracionQR);
+                    timerExpiracionQR = null;
                     lblCount.innerHTML = `⚠️ QR expirado. Presiona <strong>Renovar QR</strong>.`;
                 } else {
-                    lblCount.textContent = `⏱️ Válido por ${restantes}s (firma ECDSA P-256 anti-duplicado)`;
+                    lblCount.textContent = `⏱️ Válido por ${restantes}s (firma criptográfica anti-duplicado)`;
                 }
             }, 1000);
         } catch (err) {
-            contSvg.innerHTML = `<p style="color:#ff3366; font-size:0.84rem;">❌ ${escapeHTML(err.message)}</p>`;
+            if (tokenSesion === sesionModalToken && contSvg) {
+                contSvg.innerHTML = `<p style="color:#ff3366; font-size:0.84rem;">❌ ${escapeHTML(err.message)}</p>`;
+            }
         }
     };
 
@@ -163,7 +196,6 @@ export async function abrirModalActoQRMacondo(
             video.srcObject = stream;
             await video.play();
 
-            // Activar enfoque continuo y zoom ligero (1.4x) en Android para leer QRs densos
             const track = stream.getVideoTracks()[0];
             if (track && typeof track.getCapabilities === "function") {
                 const caps = track.getCapabilities();
@@ -249,7 +281,10 @@ export async function abrirModalActoQRMacondo(
         const bEsc = document.getElementById("mcn-qr-tab-escanear");
 
         if (modo === "GENERAR") {
-            if (rafQRModal) cancelAnimationFrame(rafQRModal);
+            if (rafQRModal) {
+                cancelAnimationFrame(rafQRModal);
+                rafQRModal = null;
+            }
             if (streamQRModal) {
                 streamQRModal.getTracks().forEach((t) => t.stop());
                 streamQRModal = null;
@@ -260,7 +295,10 @@ export async function abrirModalActoQRMacondo(
             bEsc.className = "mcn-btn mcn-btn-secundario";
             await renderizarQRActual();
         } else {
-            if (timerExpiracionQR) clearInterval(timerExpiracionQR);
+            if (timerExpiracionQR) {
+                clearInterval(timerExpiracionQR);
+                timerExpiracionQR = null;
+            }
             vGen.style.display = "none";
             vEsc.style.display = "block";
             bGen.className = "mcn-btn mcn-btn-secundario";
@@ -275,8 +313,12 @@ export async function abrirModalActoQRMacondo(
     document.getElementById("mcn-qr-btn-renovar").onclick = renderizarQRActual;
     document.getElementById("mcn-qr-btn-copiar").onclick = async () => {
         if (!ultimoTokenGenerado) return;
-        await navigator.clipboard?.writeText(ultimoTokenGenerado);
-        alert("📋 Código firmado MCNQR1 copiado al portapapeles.");
+        try {
+            await copiarTextoResiliente(ultimoTokenGenerado);
+            alert("📋 Código firmado MCNQR1 copiado al portapapeles.");
+        } catch {
+            alert("⚠️ No se pudo copiar automáticamente. Selecciona y copia el código manualmente.");
+        }
     };
     document.getElementById("mcn-qr-btn-validar-manual").onclick = () => {
         const val = document.getElementById("mcn-qr-input-manual").value.trim();

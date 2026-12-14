@@ -14,6 +14,7 @@ export const ROLES_RED_CONFIANZA = {
     VECINO: { titulo: "Vecino / Cliente de confianza", icono: "🌻", corto: "Vecino" },
     MENSAJERO: { titulo: "Mensajero Aliado (Runner)", icono: "🏍️", corto: "Mensajero" },
     COMERCIO: { titulo: "Comercio / Restaurante Aliado", icono: "🏪", corto: "Comercio" },
+    NEGOCIO: { titulo: "Comercio / Negocio Aliado", icono: "🏪", corto: "Comercio" },
     BODEGA: { titulo: "Punto de Acopio / Bodega", icono: "📦", corto: "Acopio" },
     TESTIGO: { titulo: "Testigo / Coordinador Minga", icono: "🤝", corto: "Testigo" }
 };
@@ -97,7 +98,10 @@ export function normalizarCodigoNodo(codigoRaw) {
         try {
             const b64Url = val.split(".")[1] || "";
             const b64 = b64Url.replace(/-/g, "+").replace(/_/g, "/");
-            const json = JSON.parse(atob(b64));
+            const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+            const bin = atob(padded);
+            const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+            const json = JSON.parse(new TextDecoder().decode(bytes));
             if (json?.iss) return String(json.iss).toUpperCase();
         } catch (err) {
             console.warn("⚠️ [CARNE_SANITIZADOR]: Token MCNQR1 malformado:", err);

@@ -3,11 +3,13 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/script.js
  */
 
+import "./modulos/handshake-pedido-cliente.js";
 import { cargarVistasModulares } from "./modulos/cliente-view-loader.js";
 import { inicializarDelegacionEventosUI } from "./modulos/cliente-ui-router.js";
-import { estadoCliente } from "./modulos/cliente-config.js";
+import { FIREBASE_DB_URL, estadoCliente } from "./modulos/cliente-config.js";
 import { obtenerEnviosLocales } from "./modulos/cliente-persistencia.js";
 import {
+    obtenerCarnePGPLocal,
     detectarRolInicial,
     aplicarModoRolCliente,
     verificarRequisitosRemitentePGP
@@ -30,7 +32,8 @@ import {
 import {
     iniciarRelojLocal,
     navegarVista,
-    toggleSidebar
+    toggleSidebar,
+    setTextoSeguro
 } from "./modulos/cliente-dom-utils.js";
 import {
     guardarAprendizajePinMapa,
@@ -61,9 +64,13 @@ import {
     limpiarHistorialEnvios
 } from "./modulos/cliente-perfil-ui.js";
 
-console.log("🌱 [CLIENTE_SCRIPT]: Módulo principal de Macondo Solar cargado.");
+const BASE_RTDB_URL = String(
+    FIREBASE_DB_URL || "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com"
+)
+    .trim()
+    .replace(/\/+$/, "");
 
-const FIREBASE_RTDB_BASE = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
+const VISTAS_EXCLUSIVAS_PGP = new Set(["vista-solicitar", "vista-negocios"]);
 const notificacionesMostradasCliente = new Set();
 let usarCanalRespaldoTransito = false;
 let appInicializada = false;
@@ -72,8 +79,62 @@ function sanitizarClaveFirebaseCliente(id) {
     return String(id || "").trim().replace(/[.#$\[\]\/]/g, "_");
 }
 
+function usuarioTieneCarnePGP() {
+    return Boolean(obtenerCarnePGPLocal());
+}
+
+/**
+ * Sincroniza el estado de identidad PGP en Topbar, Sidebar, Formularios y Guardia de Roles.
+ */
+function sincronizarUiSegunIdentidadPGP(establecerVistaInicial = false) {
+    const carne = obtenerCarnePGPLocal();
+    const tienePGP = Boolean(carne);
+    const btnActivarTopbar = document.getElementById("btn-activar-carne-topbar");
+    const badgesPgp = [
+        document.getElementById("badge-req-pgp-solicitar"),
+        document.getElementById("badge-contador-aliados")
+    ];
+
+    if (btnActivarTopbar) {
+        btnActivarTopbar.hidden = tienePGP;
+        btnActivarTopbar.style.display = tienePGP ? "none" : "inline-flex";
+    }
+
+    for (const badge of badgesPgp) {
+        if (!badge) continue;
+        badge.textContent = tienePGP ? "LISTO" : "PGP";
+        badge.classList.toggle("verde", tienePGP);
+    }
+
+    document.querySelectorAll("[data-requiere-pgp='true']").forEach((btn) => {
+        btn.title = tienePGP
+            ? ""
+            : "Requiere Carné Digital PGP (pulsa para activarlo en Mi Perfil)";
+    });
+
+    setTextoSeguro(
+        "sidebar-modo-label",
+        tienePGP ? "Nodo Ciudadano Dual · Cali" : "Modo Destinatario · Cali"
+    );
+
+    verificarRequisitosRemitentePGP(carne);
+
+    if (establecerVistaInicial) {
+        const rolInicial = detectarRolInicial();
+        aplicarModoRolCliente(rolInicial, navegarVistaApp);
+    }
+
+    return tienePGP;
+}
+
 const navegarVistaApp = (idVista) => {
-    console.log("🧭 [CLIENTE_NAV]: Navegando a vista ->", idVista);
+    if (VISTAS_EXCLUSIVAS_PGP.has(idVista) && !usuarioTieneCarnePGP()) {
+        alert("🪪 Estás en modo Destinatario.\n\nCrea o importa tu Carné Digital PGP en 'Mi Perfil y Carné' para habilitar los envíos y pedidos a negocios.");
+        return navegarVista("vista-perfil", {
+            "vista-perfil": () => cargarPerfilCiudadanoUI()
+        });
+    }
+
     return navegarVista(idVista, {
         "vista-solicitar": () => {
             verificarRequisitosRemitentePGP();
@@ -89,14 +150,6 @@ const navegarVistaApp = (idVista) => {
 const refrescarBitacoraYReceptor = () => {
     renderizarMisEnviosUI(navegarVistaApp);
     renderizarChipsRapidosReceptor();
-};
-
-const cambiarRolCliente = (param) => {
-    const rolDestino =
-        typeof param === "string"
-            ? param
-            : param?.dataset?.rol || param?.getAttribute?.("data-rol") || "REMITENTE";
-    aplicarModoRolCliente(rolDestino, navegarVistaApp);
 };
 
 function mostrarBannerPresenciaMensajero(texto) {
@@ -138,7 +191,19 @@ function mostrarBannerPresenciaMensajero(texto) {
     wrapper.append(info, btnCerrar);
     banner.appendChild(wrapper);
 
-    if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+    const puedeVibrar =
+        typeof navigator !== "undefined" &&
+        typeof navigator.vibrate === "function" &&
+        (navigator.userActivation ? navigator.userActivation.hasBeenActive : false);
+
+    if (puedeVibrar) {
+        try {
+            navigator.vibrate([120, 60, 120]);
+        } catch {
+            // Ignorar restricción de vibración en segundo plano
+        }
+    }
+
     if ("Notification" in window && Notification.permission === "granted") {
         new Notification("Macondo Mensajería", { body: texto });
     }
@@ -148,15 +213,12 @@ async function consultarNotificacionContrato(claveFb) {
     const encodedKey = encodeURIComponent(claveFb);
 
     if (!usarCanalRespaldoTransito) {
-        const resp = await fetch(`${FIREBASE_RTDB_BASE}/notificaciones_pedidos/${encodedKey}.json`, {
+        const resp = await fetch(`${BASE_RTDB_URL}/notificaciones_pedidos/${encodedKey}.json`, {
             cache: "no-store"
         });
 
         if (resp.status === 401 || resp.status === 403) {
             usarCanalRespaldoTransito = true;
-            console.info(
-                "ℹ️ [NOTIF_CLIENTE]: Nodo /notificaciones_pedidos sin permiso público; conmutando a /transito_pedidos."
-            );
         } else if (resp.ok) {
             const data = await resp.json();
             if (data) return data;
@@ -164,7 +226,7 @@ async function consultarNotificacionContrato(claveFb) {
     }
 
     const respTransito = await fetch(
-        `${FIREBASE_RTDB_BASE}/transito_pedidos/${encodedKey}/presenciaMensajero.json`,
+        `${BASE_RTDB_URL}/transito_pedidos/${encodedKey}/presenciaMensajero.json`,
         { cache: "no-store" }
     );
     if (!respTransito.ok) return null;
@@ -175,7 +237,13 @@ export async function revisarNotificacionesPedidoCliente() {
     if (!navigator.onLine) return;
 
     const enviosPersistidos = typeof obtenerEnviosLocales === "function" ? obtenerEnviosLocales() : [];
-    const enviosLegacy = JSON.parse(localStorage.getItem("macondo_envios_cliente") || "[]");
+    let enviosLegacy = [];
+    try {
+        enviosLegacy = JSON.parse(localStorage.getItem("macondo_envios_cliente") || "[]");
+    } catch {
+        enviosLegacy = [];
+    }
+
     const todosEnvios = [
         ...(Array.isArray(enviosPersistidos) ? enviosPersistidos : []),
         ...(Array.isArray(enviosLegacy) ? enviosLegacy : [])
@@ -224,7 +292,6 @@ export async function revisarNotificacionesPedidoCliente() {
 
             mostrarBannerPresenciaMensajero(mensaje);
 
-            // Desbloquear automáticamente la recepción cuando el mensajero reporte llegada
             if (esDestinatario) {
                 await buscarContratoEntrante(`#${idUpper}`);
             }
@@ -236,7 +303,11 @@ export async function revisarNotificacionesPedidoCliente() {
 
 export function iniciarMonitorNotificacionesPedidoCliente() {
     if ("Notification" in window && Notification.permission === "default") {
-        Notification.requestPermission().catch(() => null);
+        const solicitarPermisoConGesto = () => {
+            Notification.requestPermission().catch(() => null);
+        };
+        window.addEventListener("pointerdown", solicitarPermisoConGesto, { once: true });
+        window.addEventListener("keydown", solicitarPermisoConGesto, { once: true });
     }
 
     revisarNotificacionesPedidoCliente();
@@ -248,8 +319,8 @@ export function iniciarMonitorNotificacionesPedidoCliente() {
 
 const handlersUI = {
     navegarVista: navegarVistaApp,
+    cambiarRol: (nuevoRol) => aplicarModoRolCliente(nuevoRol, navegarVistaApp),
     toggleSidebar,
-    cambiarRol: cambiarRolCliente,
     seleccionarCategoriaNegocio,
     filtrarNegociosAliados: renderizarNegociosAliadosUI,
     abrirPedidoNegocio,
@@ -262,7 +333,7 @@ const handlersUI = {
     calcularTarifaSoberanaReal,
     recalcularSiActivo,
     lanzarPedidoComun: () => {
-        if (!verificarRequisitosRemitentePGP()) {
+        if (!usuarioTieneCarnePGP()) {
             alert("⚠️ Como Remitente debes activar primero tu Carné Digital PGP en 'Mi Perfil y Carné'.");
             navegarVistaApp("vista-perfil");
             return;
@@ -313,12 +384,10 @@ async function inicializarAppCliente() {
     if (appInicializada) return;
     appInicializada = true;
 
-    console.group("☀️ [CLIENTE_INIT]: Inicializando Terminal Ciudadana Macondo Solar...");
     try {
         registrarManejadoresGlobalesDeError();
         iniciarRelojLocal();
 
-        console.log("🧩 [CLIENTE_INIT]: Hidratando plantillas HTML modulares...");
         await cargarVistasModulares();
 
         inicializarConstructoresDireccionCliente();
@@ -330,20 +399,20 @@ async function inicializarAppCliente() {
         inicializarMapaVerificacionCliente(() => recalcularSiActivo());
         renderizarMisEnviosUI(navegarVistaApp);
 
-        // Aplicar separación de rol (Remitente con PGP vs Destinatario con o sin PGP)
-        const rolInicial = detectarRolInicial();
-        aplicarModoRolCliente(rolInicial, navegarVistaApp);
+        // Escuchar creación/importación de Carné PGP para habilitar el modo Remitente al instante
+        window.addEventListener("macondo:carne-actualizado", () => {
+            sincronizarUiSegunIdentidadPGP(false);
+            aplicarModoRolCliente("REMITENTE", navegarVistaApp);
+        });
+
+        sincronizarUiSegunIdentidadPGP(true);
 
         await procesarEnlaceEntranteDestinatario(navegarVistaApp);
         iniciarMonitorNotificacionesPedidoCliente();
         registrarServiceWorkerSeguro();
-
-        console.log("✅ [CLIENTE_INIT]: Subsistema ciudadano listo.");
     } catch (err) {
         appInicializada = false;
         console.error("❌ [CLIENTE_INIT_ERROR]: Fallo durante el arranque:", err);
-    } finally {
-        console.groupEnd();
     }
 }
 
@@ -355,7 +424,7 @@ if (document.readyState === "loading") {
 
 window.navegarVista = navegarVistaApp;
 window.toggleSidebar = toggleSidebar;
-window.aplicarModoRolCliente = (rol) => aplicarModoRolCliente(rol, navegarVistaApp);
+window.sincronizarUiSegunIdentidadPGP = sincronizarUiSegunIdentidadPGP;
 window.revisarNotificacionesPedidoCliente = revisarNotificacionesPedidoCliente;
 window.iniciarMonitorNotificacionesPedidoCliente = iniciarMonitorNotificacionesPedidoCliente;
 window.__MACONDO_CLIENTE__ = Object.freeze(handlersUI);

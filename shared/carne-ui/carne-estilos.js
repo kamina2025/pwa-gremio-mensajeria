@@ -103,37 +103,34 @@ export function inyectarEstilosPerfilUniversal() {
         .mcn-tema-cyber .mcn-btn-alerta { background: transparent; text-transform: uppercase; font-size: 0.76rem; }
         .mcn-btn-humano { background: rgba(244, 114, 182, 0.14); color: var(--mcn-human); border: 1px solid var(--mcn-human); }
         .mcn-tema-cyber .mcn-btn-humano { background: transparent; text-transform: uppercase; font-size: 0.76rem; }
-       /* Reemplazar la regla .mcn-badge existente por esta versión protegida contra desbordamiento: */
-/*
-.mcn-badge {
-    background: rgba(16, 185, 129, 0.16);
-    border: 1px solid var(--mcn-accent);
-    color: var(--mcn-accent);
-    padding: 4px 10px;
-    border-radius: var(--mcn-btn-radius);
-    font-size: 0.78rem;
-    font-weight: 700;
-    font-family: var(--mcn-mono);
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    display: inline-block;
-    vertical-align: middle;
-}
-.mcn-chip-rol {
-    background: rgba(244, 114, 182, 0.14);
-    border: 1px solid var(--mcn-human);
-    color: var(--mcn-human);
-    padding: 2px 8px;
-    border-radius: 99px;
-    font-size: 0.72rem;
-    font-weight: 700;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-}
-*/
+        .mcn-badge {
+            background: rgba(16, 185, 129, 0.16);
+            border: 1px solid var(--mcn-accent);
+            color: var(--mcn-accent);
+            padding: 4px 10px;
+            border-radius: var(--mcn-btn-radius);
+            font-size: 0.78rem;
+            font-weight: 700;
+            font-family: var(--mcn-mono);
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            display: inline-block;
+            vertical-align: middle;
+        }
+        .mcn-chip-rol {
+            background: rgba(244, 114, 182, 0.14);
+            border: 1px solid var(--mcn-human);
+            color: var(--mcn-human);
+            padding: 2px 8px;
+            border-radius: 99px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
         .mcn-metricas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
         .mcn-metrica-box { background: var(--mcn-surface); border: 1px solid var(--mcn-border); border-radius: var(--mcn-btn-radius); padding: 10px 6px; text-align: center; }
         .mcn-metrica-valor { font-size: 1.18rem; font-weight: 800; color: var(--mcn-accent); font-family: var(--mcn-mono); }

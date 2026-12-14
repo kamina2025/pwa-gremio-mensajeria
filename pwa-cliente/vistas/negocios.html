@@ -22,6 +22,7 @@
       class="input-solar"
       id="buscador-negocios"
       placeholder="🔍 Buscar restaurante, plato, panadería o barrio..."
+      enterkeyhint="search"
       data-input="filtrar-negocios" />
   </div>
 
@@ -30,10 +31,10 @@
     id="filtros-categorias-negocios"
     role="group"
     aria-label="Filtrar por categoría">
-    <button type="button" class="chip-filtro active" data-cat="TODOS">🌿 Todos</button>
-    <button type="button" class="chip-filtro" data-cat="RESTAURANTE">🍽️ Restaurantes</button>
-    <button type="button" class="chip-filtro" data-cat="PANADERIA_CAFE">🥖 Panadería & Café</button>
-    <button type="button" class="chip-filtro" data-cat="TIENDA_MERCADO">🛒 Tienda & Mercado</button>
+    <button type="button" class="chip-filtro active" aria-pressed="true" data-cat="TODOS">🌿 Todos</button>
+    <button type="button" class="chip-filtro" aria-pressed="false" data-cat="RESTAURANTE">🍽️ Restaurantes</button>
+    <button type="button" class="chip-filtro" aria-pressed="false" data-cat="PANADERIA_CAFE">🥖 Panadería & Café</button>
+    <button type="button" class="chip-filtro" aria-pressed="false" data-cat="TIENDA_MERCADO">🛒 Tienda & Mercado</button>
   </div>
 
   <div id="grid-negocios-aliados" class="negocios-aliados-grid"></div>
@@ -59,7 +60,14 @@
     <div class="form-grid-2 mt-3">
       <div class="campo-grupo">
         <label for="neg-cliente-nombre">¿Quién recibe el pedido?</label>
-        <input type="text" class="input-solar" id="neg-cliente-nombre" placeholder="Tu nombre completo" required />
+        <input
+          type="text"
+          class="input-solar"
+          id="neg-cliente-nombre"
+          placeholder="Tu nombre completo"
+          autocomplete="name"
+          enterkeyhint="next"
+          required />
       </div>
       <div class="campo-grupo">
         <label for="neg-cliente-tel">Tu celular de contacto</label>
@@ -68,8 +76,11 @@
           class="input-solar"
           id="neg-cliente-tel"
           inputmode="numeric"
+          pattern="[0-9]{10}"
           maxlength="10"
           placeholder="Ej: 3151234567"
+          autocomplete="tel"
+          enterkeyhint="next"
           required />
       </div>
     </div>
@@ -83,6 +94,7 @@
           class="input-solar"
           id="neg-cliente-direccion"
           placeholder="Ej: Calle 9 # 24-18, Apto 302"
+          autocomplete="street-address"
           required />
         <button type="button" class="btn-geo-solar" data-action="gps-negocio">📍 GPS</button>
       </div>
@@ -99,13 +111,22 @@
         </select>
       </div>
       <div class="campo-grupo">
-        <label for="neg-nota-comanda">Notas para cocina / tienda</label>
-        <input
-          type="text"
-          class="input-solar"
-          id="neg-nota-comanda"
-          placeholder="Ej: Sin cebolla, traer vuelto de $50mil" />
+        <label for="neg-pago">Método de pago</label>
+        <select class="input-solar" id="neg-pago" data-change="actualizar-resumen-negocio">
+          <option value="EFECTIVO_DESTINO" selected>💵 Efectivo contra entrega</option>
+          <option value="TRANSFERENCIA_NEQUI">📲 Nequi / Daviplata</option>
+        </select>
       </div>
+    </div>
+
+    <div class="campo-grupo mt-3">
+      <label for="neg-nota-comanda">Notas para cocina / tienda</label>
+      <input
+        type="text"
+        class="input-solar"
+        id="neg-nota-comanda"
+        placeholder="Ej: Sin cebolla, traer vuelto de $50mil"
+        enterkeyhint="done" />
     </div>
 
     <div class="panel-cotizacion-solar mt-3">
@@ -121,7 +142,7 @@
         </div>
         <div class="desglose-linea">
           <span>• Honorario íntegro del mensajero (trayecto):</span>
-          <strong class="txt-secure" id="neg-resumen-honorario">$6.000 COP</strong>
+          <strong class="txt-secure" id="neg-resumen-honorario">$0 COP</strong>
         </div>
         <div class="desglose-linea">
           <span>• Aporte de red ciudadana ($250 dev + $250 arca):</span>
@@ -130,7 +151,7 @@
         <div class="desglose-divider"></div>
         <div class="desglose-linea desglose-destacado verde">
           <span>= TOTAL A PAGAR AL RECIBIR:</span>
-          <span id="neg-resumen-total">$6.500 COP</span>
+          <span id="neg-resumen-total">$0 COP</span>
         </div>
       </div>
       <p class="nota-etica">
@@ -154,10 +175,20 @@
   </div>
   <p class="texto-exito" id="neg-confirmacion-texto"></p>
   <div class="acciones-formulario">
-    <a id="btn-wa-comercio-comanda" href="#" target="_blank" rel="noopener" class="btn-solar btn-solar-secundario">
+    <a
+      id="btn-wa-comercio-comanda"
+      href="#"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="btn-solar btn-solar-secundario">
       🏪 1. Enviar Comanda por WhatsApp al Negocio
     </a>
-    <a id="btn-wa-mensajero-aliado" href="#" target="_blank" rel="noopener" class="btn-solar btn-solar-primario">
+    <a
+      id="btn-wa-mensajero-aliado"
+      href="#"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="btn-solar btn-solar-primario">
       🚲 2. Despachar Orden a Mensajero (Pool)
     </a>
   </div>

@@ -3,6 +3,9 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-view-loader.js
  */
 
+// En pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-view-loader.js
+import { escaparHTML } from "./cliente-dom-utils.js";
+
 export async function cargarVistasModulares() {
     const secciones = Array.from(document.querySelectorAll("section.app-view[data-template]"));
     if (secciones.length === 0) return;
@@ -21,11 +24,10 @@ export async function cargarVistasModulares() {
                 console.error(`❌ [VIEW_LOADER]: No se pudo cargar ${rutaTemplate}:`, err);
                 seccion.innerHTML = `
                     <article class="card-solar">
-                        <p class="texto-suave">⚠️ Error cargando el módulo <code>${rutaTemplate}</code>. Verifica tu conexión o recarga.</p>
+                        <p class="texto-suave">⚠️ Error cargando el módulo <code>${escaparHTML(rutaTemplate)}</code>. Verifica tu conexión o recarga.</p>
                     </article>`;
             }
         })
     );
-
     console.log(`🧩 [VIEW_LOADER]: ${secciones.length} vistas modulares hidratadas en el DOM.`);
 }

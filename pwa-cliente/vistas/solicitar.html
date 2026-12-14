@@ -34,6 +34,7 @@
           id="remitente-nombre"
           placeholder="Ej: Camila Restrepo"
           autocomplete="name"
+          enterkeyhint="next"
           required />
       </div>
       <div class="campo-grupo">
@@ -43,9 +44,11 @@
           class="input-solar"
           id="remitente-tel"
           inputmode="numeric"
+          pattern="[0-9]{10}"
           maxlength="10"
           placeholder="Ej: 3151234567"
           autocomplete="tel"
+          enterkeyhint="next"
           required />
       </div>
     </div>
@@ -82,6 +85,7 @@
           id="destinatario-nombre"
           placeholder="Ej: Mateo Valencia"
           autocomplete="off"
+          enterkeyhint="next"
           required />
       </div>
       <div class="campo-grupo">
@@ -91,9 +95,11 @@
           class="input-solar"
           id="destinatario-tel"
           inputmode="numeric"
+          pattern="[0-9]{10}"
           maxlength="10"
           placeholder="Ej: 3209876543"
           autocomplete="off"
+          enterkeyhint="next"
           required />
       </div>
     </div>
@@ -113,6 +119,24 @@
       </div>
       <span class="telemetria-texto" id="geo-log-destino" aria-live="polite">Sensor GPS en espera</span>
     </div>
+  </article>
+
+  <!-- MAPA INTERACTIVO DE VERIFICACIÓN DE PINES A / B -->
+  <article class="card-solar">
+    <div class="card-header-solar">
+      <h2><span>🗺️</span> Verificación Territorial de Ruta (A → B)</h2>
+      <span class="pill-telemetria">OpenStreetMap · Cali</span>
+    </div>
+    <p class="texto-suave mb-2">
+      Verifica los puntos en el mapa. Si necesitas mayor precisión, arrastra el pin <strong>A</strong> (recogida) o
+      <strong>B</strong> (entrega) directamente sobre la esquina exacta.
+    </p>
+    <div
+      id="mapa-verificacion-cliente"
+      class="mapa-verificacion-box"
+      style="width: 100%; height: 240px; border-radius: 12px; overflow: hidden"
+      role="region"
+      aria-label="Mapa de verificación de origen y destino"></div>
   </article>
 
   <!-- TARJETA DETALLES Y COTIZACIÓN TRANSPARENTE -->
@@ -149,6 +173,7 @@
           class="input-solar"
           id="comun-carga"
           placeholder="Ej: Sobre sellado / Caja de libros"
+          enterkeyhint="done"
           required />
       </div>
 
@@ -238,10 +263,15 @@
   </div>
   <p class="texto-exito" id="contrato-resumen-texto"></p>
   <div class="acciones-formulario">
-    <a id="btn-whatsapp-directo" href="#" target="_blank" rel="noopener" class="btn-solar btn-solar-primario">
+    <a id="btn-whatsapp-directo" href="#" target="_blank" rel="noopener noreferrer" class="btn-solar btn-solar-primario">
       📲 1. Enviar Orden por WhatsApp al Mensajero
     </a>
-    <a id="btn-whatsapp-destinatario" href="#" target="_blank" rel="noopener" class="btn-solar btn-solar-secundario">
+    <a
+      id="btn-whatsapp-destinatario"
+      href="#"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="btn-solar btn-solar-secundario">
       📬 2. Enviar Rastreo y Llave Token al Destinatario
     </a>
     <button type="button" class="btn-solar btn-solar-ghost" data-action="reiniciar-formulario">

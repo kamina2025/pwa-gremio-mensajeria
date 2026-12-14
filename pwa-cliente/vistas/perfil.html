@@ -16,7 +16,13 @@
     <div class="form-grid-2">
       <div class="campo-grupo">
         <label for="perfil-nombre">Nombre para entregas</label>
-        <input type="text" class="input-solar" id="perfil-nombre" autocomplete="name" placeholder="Ej: Camila Restrepo" />
+        <input
+          type="text"
+          class="input-solar"
+          id="perfil-nombre"
+          autocomplete="name"
+          enterkeyhint="next"
+          placeholder="Ej: Camila Restrepo" />
       </div>
       <div class="campo-grupo">
         <label for="perfil-telefono">Celular WhatsApp (10 dígitos)</label>
@@ -25,8 +31,10 @@
           class="input-solar"
           id="perfil-telefono"
           inputmode="numeric"
+          pattern="[0-9]{10}"
           autocomplete="tel"
           maxlength="10"
+          enterkeyhint="next"
           placeholder="Ej: 3151234567" />
       </div>
     </div>
@@ -39,12 +47,19 @@
         class="input-solar"
         id="perfil-direccion"
         autocomplete="street-address"
+        enterkeyhint="next"
         placeholder="Ej: Cra 15 # 28-40, Barrio Obrero, Cali" />
     </div>
 
     <div class="campo-grupo mt-3">
       <label for="perfil-barrio">Barrio / Comuna</label>
-      <input type="text" class="input-solar" id="perfil-barrio" placeholder="Ej: Comuna 8 · Barrio Obrero" />
+      <input
+        type="text"
+        class="input-solar"
+        id="perfil-barrio"
+        autocomplete="address-level2"
+        enterkeyhint="done"
+        placeholder="Ej: Comuna 8 · Barrio Obrero" />
     </div>
 
     <div class="acciones-formulario mt-4">

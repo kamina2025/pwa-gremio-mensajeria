@@ -37,22 +37,23 @@
             <span>☀️ Ecosistema Justo</span>
             <span class="pill-activa">0% COMISIÓN</span>
           </div>
-          <p class="energia-desc">Pide a negocios de tu barrio o envía paquetes punto a punto sin intermediarios.</p>
+          <p class="energia-desc">Recibe envíos al instante o activa tu Carné PGP para despachar sin intermediarios.</p>
         </div>
 
         <nav class="sidebar-nav" aria-label="Vistas principales">
-          <button type="button" class="nav-item active" data-vista="vista-solicitar" aria-current="page">
-            <span class="nav-icono" aria-hidden="true">🚲</span>
-            <span class="nav-texto">Solicitar Mensajero</span>
-          </button>
-          <button type="button" class="nav-item" data-vista="vista-negocios">
-            <span class="nav-icono" aria-hidden="true">🏪</span>
-            <span class="nav-texto">Negocios Aliados</span>
-            <span class="nav-badge verde" id="badge-contador-aliados">PGP</span>
-          </button>
-          <button type="button" class="nav-item" data-vista="vista-recibir">
+          <button type="button" class="nav-item active" data-vista="vista-recibir" aria-current="page">
             <span class="nav-icono" aria-hidden="true">📬</span>
             <span class="nav-texto">Recibir / Rastrear</span>
+          </button>
+          <button type="button" class="nav-item" data-vista="vista-solicitar" data-requiere-pgp="true">
+            <span class="nav-icono" aria-hidden="true">🚲</span>
+            <span class="nav-texto">Solicitar Mensajero</span>
+            <span class="nav-badge" id="badge-req-pgp-solicitar">PGP</span>
+          </button>
+          <button type="button" class="nav-item" data-vista="vista-negocios" data-requiere-pgp="true">
+            <span class="nav-icono" aria-hidden="true">🏪</span>
+            <span class="nav-texto">Negocios Aliados</span>
+            <span class="nav-badge" id="badge-contador-aliados">PGP</span>
           </button>
           <button type="button" class="nav-item" data-vista="vista-envios">
             <span class="nav-icono" aria-hidden="true">📦</span>
@@ -71,7 +72,7 @@
 
         <div class="sidebar-footer">
           <div class="sidebar-nodo-info">
-            <span>Nodo Ciudadano Dual · Cali</span>
+            <span id="sidebar-modo-label">Modo Destinatario · Cali</span>
             <span id="sidebar-reloj">00:00:00 COT</span>
           </div>
         </div>
@@ -92,32 +93,20 @@
             </button>
             <div class="topbar-titulos">
               <span class="topbar-kicker">COMERCIO LOCAL Y MENSAJERÍA SOLIDARIA</span>
-              <h1 id="topbar-titulo-vista">Solicitar Mensajero</h1>
+              <h1 id="topbar-titulo-vista">Recibir / Rastrear</h1>
             </div>
           </div>
 
           <div class="topbar-der">
-            <!-- CONMUTADOR EXPLÍCITO DE ROL: REMITENTE PGP vs DESTINATARIO -->
-            <div class="selector-rol-ciudadano" role="group" aria-label="Rol de operación">
-              <button
-                type="button"
-                id="btn-rol-remitente"
-                class="btn-pill-accion active"
-                data-action="cambiar-rol"
-                data-rol="REMITENTE"
-                aria-pressed="true">
-                📤 Remitente PGP
-              </button>
-              <button
-                type="button"
-                id="btn-rol-destinatario"
-                class="btn-pill-accion"
-                data-action="cambiar-rol"
-                data-rol="DESTINATARIO"
-                aria-pressed="false">
-                📬 Destinatario
-              </button>
-            </div>
+            <!-- ACCESO RÁPIDO PARA ACTIVAR CARNÉ EN MODO INVITADO -->
+            <button
+              type="button"
+              id="btn-activar-carne-topbar"
+              class="btn-pill-accion"
+              data-vista="vista-perfil"
+              title="Crea tu Carné PGP para habilitar envíos">
+              🪪 Activar Carné PGP
+            </button>
 
             <span class="chip-solar" title="Modo Local-First activo">🌱 Local-First</span>
             <span class="chip-reloj" id="reloj-nodo">00:00 COT</span>
@@ -134,13 +123,13 @@
 
         <!-- ÁREA DE VISTAS MODULARES HIDRATADAS DINÁMICAMENTE -->
         <main class="app-main" id="app-main-vistas">
-          <section
-            id="vista-solicitar"
-            class="app-view active"
-            data-template="vistas/solicitar.html"
-            aria-labelledby="topbar-titulo-vista"></section>
+          <section id="vista-solicitar" class="app-view" data-template="vistas/solicitar.html"></section>
           <section id="vista-negocios" class="app-view" data-template="vistas/negocios.html"></section>
-          <section id="vista-recibir" class="app-view" data-template="vistas/recibir.html"></section>
+          <section
+            id="vista-recibir"
+            class="app-view active"
+            data-template="vistas/recibir.html"
+            aria-labelledby="topbar-titulo-vista"></section>
           <section id="vista-envios" class="app-view" data-template="vistas/envios.html"></section>
           <section id="vista-perfil" class="app-view" data-template="vistas/perfil.html"></section>
           <section id="vista-config" class="app-view" data-template="vistas/config.html"></section>
@@ -148,17 +137,17 @@
 
         <!-- BARRA INFERIOR DE NAVEGACIÓN -->
         <nav class="app-bottombar" aria-label="Navegación inferior">
-          <button type="button" class="bottom-tab active" data-vista="vista-solicitar" aria-current="page">
+          <button type="button" class="bottom-tab active" data-vista="vista-recibir" aria-current="page">
+            <span class="tab-ico" aria-hidden="true">📬</span>
+            <span class="tab-lbl">Recibir</span>
+          </button>
+          <button type="button" class="bottom-tab" data-vista="vista-solicitar" data-requiere-pgp="true">
             <span class="tab-ico" aria-hidden="true">🚲</span>
             <span class="tab-lbl">Enviar</span>
           </button>
-          <button type="button" class="bottom-tab" data-vista="vista-negocios">
+          <button type="button" class="bottom-tab" data-vista="vista-negocios" data-requiere-pgp="true">
             <span class="tab-ico" aria-hidden="true">🏪</span>
             <span class="tab-lbl">Aliados</span>
-          </button>
-          <button type="button" class="bottom-tab" data-vista="vista-recibir">
-            <span class="tab-ico" aria-hidden="true">📬</span>
-            <span class="tab-lbl">Recibir</span>
           </button>
           <button type="button" class="bottom-tab" data-vista="vista-envios">
             <span class="tab-ico" aria-hidden="true">📦</span>

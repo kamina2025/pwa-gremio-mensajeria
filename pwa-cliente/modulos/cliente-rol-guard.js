@@ -3,6 +3,8 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-rol-guard.js
  */
 
+import { escaparHTML } from "./cliente-dom-utils.js";
+
 const STORAGE_KEY_ROL = "macondo_cliente_rol_activo";
 
 export function obtenerCarnePGPLocal() {
@@ -10,8 +12,9 @@ export function obtenerCarnePGPLocal() {
         const raw = localStorage.getItem("MACONDO_MI_CEDULA");
         if (!raw) return null;
         const carne = JSON.parse(raw);
-        const codigo = carne?.id_firma_nodal || carne?.codigo || "";
-        return codigo ? { ...carne, codigo } : null;
+        if (!carne || typeof carne !== "object") return null;
+        const codigo = carne.id_firma_nodal || carne.codigo || carne.llavePublica || "";
+        return codigo ? { ...carne, codigo: String(codigo) } : null;
     } catch {
         return null;
     }
@@ -32,7 +35,12 @@ export function detectarRolInicial() {
         return "REMITENTE";
     }
 
-    return sessionStorage.getItem(STORAGE_KEY_ROL) || "REMITENTE";
+    const rolGuardado = sessionStorage.getItem(STORAGE_KEY_ROL);
+    if (rolGuardado === "DESTINATARIO" || rolGuardado === "REMITENTE") {
+        return rolGuardado;
+    }
+
+    return obtenerCarnePGPLocal() ? "REMITENTE" : "DESTINATARIO";
 }
 
 /**
@@ -93,24 +101,27 @@ export function aplicarModoRolCliente(rolSolicitado, navegarFn = null) {
 }
 
 /**
- * Verifica que el Remitente tenga su Carné PGP activo y autocompleta sus datos.
+ * Verifica que el Remitente tenga su Carné PGP activo, habilita despacho y autocompleta datos.
  */
 export function verificarRequisitosRemitentePGP(carne = obtenerCarnePGPLocal()) {
     const banner = document.getElementById("banner-estado-pgp-remitente");
     const btnLanzar = document.getElementById("btn-comun-lanzar");
 
     if (carne) {
+        const codigoSeguro = escaparHTML(carne.codigo);
         const inpNombre = document.getElementById("remitente-nombre");
         const inpTel = document.getElementById("remitente-tel");
         if (inpNombre && !inpNombre.value.trim() && carne.nombre) inpNombre.value = carne.nombre;
         if (inpTel && !inpTel.value.trim() && carne.telefono) inpTel.value = carne.telefono;
+
+        if (btnLanzar) btnLanzar.disabled = false;
 
         if (banner) {
             banner.className = "banner-solarpunk banner-pgp-activo";
             banner.innerHTML = `
                 <div class="banner-icono" aria-hidden="true">🔐</div>
                 <div class="banner-contenido">
-                    <strong>Remitente Verificado · Carné PGP ${carne.codigo}</strong>
+                    <strong>Remitente Verificado · Carné PGP ${codigoSeguro}</strong>
                     <p>Tus envíos saldrán firmados criptográficamente hacia la red de mensajeros.</p>
                 </div>`;
         }
@@ -143,8 +154,9 @@ export function actualizarEstadoReceptorPGP(carne = obtenerCarnePGPLocal()) {
     const bloqueInvitado = document.getElementById("receptor-bloque-invitado-pgp");
 
     if (carne) {
+        const codigoSeguro = escaparHTML(carne.codigo);
         if (banner) {
-            banner.innerHTML = `🔐 <strong>Destinatario con Carné PGP (${carne.codigo}):</strong> Co-firma bilateral, Árbol de Confianza y Auditoría de Humanidad activos.`;
+            banner.innerHTML = `🔐 <strong>Destinatario con Carné PGP (${codigoSeguro}):</strong> Co-firma bilateral, Árbol de Confianza y Auditoría de Humanidad activos.`;
         }
         if (bloqueCofirma) bloqueCofirma.style.display = "block";
         if (bloqueInvitado) bloqueInvitado.style.display = "none";

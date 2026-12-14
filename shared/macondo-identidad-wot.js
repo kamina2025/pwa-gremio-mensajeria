@@ -74,10 +74,6 @@
         }
     }
 
-    /**
-     * Genera un sello de integridad determinístico (SHA-256 o fallback FNV1a)
-     * cuando el navegador corre en contexto HTTP no seguro o sin carné inicializado.
-     */
     async function calcularDigestSeguro(textoPlano) {
         const str = String(textoPlano || "");
         if (typeof crypto !== "undefined" && crypto.subtle && typeof TextEncoder !== "undefined") {
@@ -94,10 +90,6 @@
         return `fnv_${(h >>> 0).toString(16).padStart(8, "0")}`;
     }
 
-    /**
-     * Firma criptográficamente un hito operativo del servicio (RECOGIDA, LLEGADA, ENTREGA)
-     * vinculando GPS, Hash de Fotografía y Contraparte.
-     */
     async function firmarHitoServicioPGP({
         contratoId,
         fase,
@@ -139,15 +131,11 @@
         return {
             ...cuerpoActa,
             huellaActa,
-            firmaPGP: firmaCripto?.firma || `SHA256-SEAL:${huellaActa}`,
-            algoritmo: firmaCripto?.algoritmo || "SHA-256-FALLBACK"
+            firmaPGP: firmaCripto?.firma_criptografica || `SHA256-SEAL:${huellaActa}`,
+            algoritmo: firmaCripto?.firma_criptografica ? (carne?.algoritmo || "ECDSA-P256") : "SHA-256-FALLBACK"
         };
     }
 
-    /**
-     * Valida la co-firma entre Cliente y Mensajero al finalizar el servicio,
-     * registra el Encuentro Cara a Cara (Auditoría de Humanidad) y acredita Minga Comunitaria.
-     */
     async function ejecutarCierreCriptograficoEntrega({
         contratoId,
         tokenEsperado,
@@ -185,24 +173,32 @@
         try {
             const m = await cargarModulosIdentidad();
             const carne = obtenerCarneNormalizado();
+            const codigoContraparte =
+                String(clienteCodigo || "").trim().toUpperCase() ||
+                `CLI-${String(contratoId || "").replace(/[^A-Z0-9]/gi, "")}`;
 
             if (carne && typeof m.registrarEncuentroHumano === "function") {
                 await m.registrarEncuentroHumano({
-                    codigoPar: clienteCodigo || `CLI-${String(contratoId || "").replace(/[^A-Z0-9]/gi, "")}`,
-                    nombrePar: clienteNombre,
-                    contexto: `Entrega verificada ${contratoId}`,
-                    huellaPrueba: actaEntrega.huellaActa
+                    codigoCompanero: codigoContraparte,
+                    nombreCompanero: clienteNombre,
+                    contexto: `Entrega verificada ${contratoId} · Huella ${actaEntrega.huellaActa.slice(0, 12)}`
                 });
                 humanidadActualizada = true;
             }
 
             if (carne && typeof m.registrarMingaVoluntaria === "function") {
                 await m.registrarMingaVoluntaria({
-                    titulo: `Servicio Comunitario ${contratoId}`,
-                    rol: "Custodio Logístico Verificado",
-                    puntos: 5,
-                    evidenciaHash: actaEntrega.huellaActa
+                    tituloTarea: `Servicio Comunitario ${contratoId}`,
+                    descripcion: `Custodio Logístico Verificado · Evidencia ${actaEntrega.huellaActa}`,
+                    pasosChecklist: [
+                        "Recogida y custodia verificada con evidencia",
+                        `Entrega co-firmada con ${clienteNombre} (${codigoContraparte})`
+                    ],
+                    puntosConfianza: 5
                 });
+                if (typeof m.completarMitaRestaurativa === "function") {
+                    m.completarMitaRestaurativa(0);
+                }
                 mingaAcreditada = true;
             }
         } catch (err) {
@@ -235,8 +231,7 @@
         },
         importarCopiaSeguridad: async (json, pin) => {
             const m = await cargarModulosIdentidad();
-            const res = await m.importarCopiaSeguridad(json, pin, () => m.sincronizarHumanidadConArbol());
-            return res;
+            return m.importarCopiaSeguridad(json, pin, () => m.sincronizarHumanidadConArbol());
         },
         firmarDeclaracionLocal: async (datos) => {
             const m = await cargarModulosIdentidad();
@@ -248,19 +243,19 @@
             (await cargarModulosIdentidad()).procesarYVerificarQRMacondo(cadenaQR),
         emitirAvalConfianza: async (params) => (await cargarModulosIdentidad()).emitirAvalConfianza(params),
         registrarEncuentroHumano: async (params) => (await cargarModulosIdentidad()).registrarEncuentroHumano(params),
-        actualizarPropositoHumano: (prop) => {
-            cargarModulosIdentidad().then((m) => m.actualizarPropositoHumano(prop));
-            return true;
+        actualizarPropositoHumano: async (prop) => {
+            const m = await cargarModulosIdentidad();
+            return m.actualizarPropositoHumano(prop);
         },
         registrarMingaVoluntaria: async (params) => (await cargarModulosIdentidad()).registrarMingaVoluntaria(params),
         acordarMitaRestaurativa: async (params) => (await cargarModulosIdentidad()).acordarMitaRestaurativa(params),
-        alternarPasoChecklistMingaMita: (idxH, idxP) => {
-            cargarModulosIdentidad().then((m) => m.alternarPasoChecklistMingaMita(idxH, idxP));
-            return { ok: true };
+        alternarPasoChecklistMingaMita: async (idxH, idxP) => {
+            const m = await cargarModulosIdentidad();
+            return m.alternarPasoChecklistMingaMita(idxH, idxP);
         },
-        completarMitaRestaurativa: (idxH) => {
-            cargarModulosIdentidad().then((m) => m.completarMitaRestaurativa(idxH));
-            return true;
+        completarMitaRestaurativa: async (idxH) => {
+            const m = await cargarModulosIdentidad();
+            return m.completarMitaRestaurativa(idxH);
         },
         sincronizarHumanidadConArbol: async () => (await cargarModulosIdentidad()).sincronizarHumanidadConArbol()
     };

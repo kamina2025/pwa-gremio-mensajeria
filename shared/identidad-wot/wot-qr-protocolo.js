@@ -98,35 +98,41 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
     }
 
     let firmaVerificada = false;
-    if (paquete.pk && !paquete.pk.endsWith("...MCN") && paquete.sig) {
-        const { sig, ...cuerpoSinFirma } = paquete;
-        if (String(sig).startsWith("SIG-HTTP-")) {
-            const esperada = `SIG-HTTP-${hashContingencia256(JSON.stringify(cuerpoSinFirma), paquete.pk)}`;
-            if (sig !== esperada) {
-                throw new Error("Firma digital inválida: el QR fue alterado.");
-            }
-            firmaVerificada = true;
-        } else if (soportaWebCryptoSeguro()) {
-            const pubKey = await window.crypto.subtle.importKey(
-                "spki",
-                base64ABuffer(paquete.pk),
-                { name: "ECDSA", namedCurve: "P-256" },
-                false,
-                ["verify"]
-            );
+    if (!paquete.pk || paquete.pk.endsWith("...MCN") || !paquete.sig) {
+        throw new Error("El código QR carece de sello público o firma criptográfica verificable.");
+    }
 
-            const esValida = await window.crypto.subtle.verify(
-                { name: "ECDSA", hash: { name: "SHA-256" } },
-                pubKey,
-                base64UrlABuffer(sig),
-                new TextEncoder().encode(JSON.stringify(cuerpoSinFirma))
-            );
-
-            if (!esValida) {
-                throw new Error("Firma digital inválida: el QR fue alterado o no corresponde al titular.");
-            }
-            firmaVerificada = true;
+    const { sig, ...cuerpoSinFirma } = paquete;
+    if (String(sig).startsWith("SIG-HTTP-")) {
+        const esperada = `SIG-HTTP-${hashContingencia256(JSON.stringify(cuerpoSinFirma), paquete.pk)}`;
+        if (sig !== esperada) {
+            throw new Error("Firma digital LAN inválida: el QR fue alterado.");
         }
+        console.warn("⚠️ [WOT_QR]: QR verificado en modo contingencia HTTP/LAN sin WebCrypto SSL.");
+        firmaVerificada = true;
+    } else {
+        if (!soportaWebCryptoSeguro()) {
+            throw new Error("Abre la app en HTTPS o localhost para verificar la firma criptográfica ECDSA de este QR.");
+        }
+        const pubKey = await window.crypto.subtle.importKey(
+            "spki",
+            base64ABuffer(paquete.pk),
+            { name: "ECDSA", namedCurve: "P-256" },
+            false,
+            ["verify"]
+        );
+
+        const esValida = await window.crypto.subtle.verify(
+            { name: "ECDSA", hash: { name: "SHA-256" } },
+            pubKey,
+            base64UrlABuffer(sig),
+            new TextEncoder().encode(JSON.stringify(cuerpoSinFirma))
+        );
+
+        if (!esValida) {
+            throw new Error("Firma digital inválida: el QR fue alterado o no corresponde al titular.");
+        }
+        firmaVerificada = true;
     }
 
     nonces[paquete.nonce] = ahora;
@@ -136,13 +142,6 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
     localStorage.setItem(STORAGE_KEYS_MACONDO.QR_NONCES, JSON.stringify(nonces));
 
     if (paquete.op === "HUMANIDAD_VIVA" || paquete.op === "AVAL_ARBOL") {
-        await registrarEncuentroHumano({
-            codigoCompanero: paquete.iss,
-            nombreCompanero: paquete.nom,
-            contexto: `Verificación presencial por QR (${paquete.meta?.sector || "En persona"})`,
-            omitirAutoSyncArbol: true
-        });
-
         await emitirAvalConfianza({
             codigoDestino: paquete.iss,
             nombreDestino: paquete.nom,
@@ -150,6 +149,13 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
             nivelConocimiento: "RESPALDO_PLENO",
             verificadoQr: true,
             comentario: paquete.meta?.nota || "Humanidad y confianza verificadas por QR"
+        });
+
+        await registrarEncuentroHumano({
+            codigoCompanero: paquete.iss,
+            nombreCompanero: paquete.nom,
+            contexto: `Verificación presencial por QR (${paquete.meta?.sector || "En persona"})`,
+            omitirAutoSyncArbol: true
         });
 
         return {

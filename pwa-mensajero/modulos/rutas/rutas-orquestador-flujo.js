@@ -38,6 +38,17 @@ function sanitizarClaveFirebase(id) {
     return String(id || "").trim().replace(/[.#$\[\]\/]/g, "_");
 }
 
+function normalizarParadaConCoords(paradaObj) {
+    if (!paradaObj || typeof paradaObj !== "object") return paradaObj;
+    const lngResuelto = paradaObj.lng ?? paradaObj.lon ?? paradaObj.coordsDestino?.lng ?? paradaObj.coordsDestino?.lon ?? paradaObj.coordsOrigen?.lng ?? paradaObj.coordsOrigen?.lon;
+    const latResuelto = paradaObj.lat ?? paradaObj.coordsDestino?.lat ?? paradaObj.coordsOrigen?.lat;
+    return {
+        ...paradaObj,
+        lat: latResuelto !== undefined ? Number(latResuelto) : paradaObj.lat,
+        lng: lngResuelto !== undefined ? Number(lngResuelto) : paradaObj.lng
+    };
+}
+
 async function registrarOperacionPendienteDefensivo(accion, payload) {
     try {
         await indexedStore.encolarSincronizacion({ tipo: accion, payload });
@@ -69,23 +80,43 @@ async function sincronizarEstadoContratoEnFirebase(paradaObj, nuevoEstado, extra
 }
 
 /**
- * Valida la geocerca GPS de la parada (<= 80 m). Si el mensajero está fuera de rango o en modo estimado,
- * exige una justificación explícita auditada antes de permitir continuar.
+ * Valida la geocerca GPS de la parada (<= 80 m) intentando primero una captura
+ * satelital en vivo si aún no existe en memoria. Si está fuera de rango o en modo
+ * estimado de escritorio, exige justificación auditada (mín. 8 caracteres).
  */
-function validarCandadoGeocercaConOverride(paradaObj, nombreEtapa) {
-    const checkGps = verificarProximidadParadaGPS(paradaObj, RADIO_GEOCERCA_METROS);
-    if (checkGps.cumple) {
+async function validarCandadoGeocercaConOverride(paradaObj, nombreEtapa) {
+    const paradaNormalizada = normalizarParadaConCoords(paradaObj);
+
+    if (!window.posicionActualMensajero || window.gpsEsEstimado === true) {
+        const gpsVivo = await capturarCoordenadasGPS().catch(() => null);
+        if (gpsVivo && Number.isFinite(Number(gpsVivo.lat)) && Number.isFinite(Number(gpsVivo.lng ?? gpsVivo.lon))) {
+            window.posicionActualMensajero = {
+                lat: Number(gpsVivo.lat),
+                lng: Number(gpsVivo.lng ?? gpsVivo.lon),
+                accuracy: gpsVivo.accuracy || 15,
+                timestamp: Date.now()
+            };
+            window.gpsEsEstimado = false;
+        }
+    }
+
+    const checkGps = verificarProximidadParadaGPS(paradaNormalizada, RADIO_GEOCERCA_METROS);
+    if (checkGps.cumple && !checkGps.esEstimado) {
         return { aprobado: true, gps: checkGps.coordsMensajero, override: null };
     }
 
+    const motivoDetalle = checkGps.esEstimado
+        ? "La ubicación actual corresponde a un respaldo estimado de escritorio (sin señal GNSS satelital)."
+        : checkGps.motivo;
+
     const justificacion = prompt(
         `📡 RESTRICCIÓN DE GEOCERCA GPS (${nombreEtapa} - máx. ${RADIO_GEOCERCA_METROS} m):\n\n` +
-            `${checkGps.motivo}\n\n` +
+            `${motivoDetalle}\n\n` +
             `Para continuar sin coincidencia satelital exacta, escribe el motivo de campo (mín. 8 caracteres) o pulsa Cancelar:`
     );
 
     if (!justificacion || justificacion.trim().length < 8) {
-        window.notificarMensajeroUI?.(`⛔ ${nombreEtapa} bloqueada: ${checkGps.motivo}`, "error");
+        window.notificarMensajeroUI?.(`⛔ ${nombreEtapa} bloqueada: ${motivoDetalle}`, "error");
         return { aprobado: false, gps: null, override: null };
     }
 
@@ -262,13 +293,14 @@ export async function ejecutarPasoNotificarLlegada(idPedido) {
     const etiquetaFase = esRecogida ? "ARRIBO A RECOGIDA" : "ARRIBO A DESTINO";
 
     // 1. Candado de Geocerca GPS (<= 80 m)
-    const validacionGps = validarCandadoGeocercaConOverride(paradaObjetivo, etiquetaFase);
+    const validacionGps = await validarCandadoGeocercaConOverride(paradaObjetivo, etiquetaFase);
     if (!validacionGps.aprobado) return false;
 
     // 2. Emitir notificación en vivo PWA al remitente y destinatario si es contrato P2P
     if (paradaObjetivo.contratoId && typeof window.validarGeocercaYNotificarPresencia === "function") {
         const etapa = esRecogida ? "RECOGIENDO" : "LLEGANDO";
-        await window.validarGeocercaYNotificarPresencia(paradaObjetivo, etapa).catch(() => null);
+        const resPresencia = await window.validarGeocercaYNotificarPresencia(paradaObjetivo, etapa).catch(() => null);
+        if (resPresencia && resPresencia.ok === false) return false;
     }
 
     const toastId = `llegada-${idPedido}`;
@@ -351,7 +383,7 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
     const etiquetaCierre = esEntregaFinalCliente ? "ENTREGA FINAL" : "CUSTODIA DE RECOGIDA";
 
     // 1. Candado de Geocerca GPS (<= 80 m)
-    const validacionGps = validarCandadoGeocercaConOverride(paradaObjetivo, etiquetaCierre);
+    const validacionGps = await validarCandadoGeocercaConOverride(paradaObjetivo, etiquetaCierre);
     if (!validacionGps.aprobado) return false;
 
     // 2. Candado de Testigo Fotográfico con SHA-256
@@ -392,15 +424,17 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
 
     try {
         const coordsRaw = validacionGps.gps || (await capturarCoordenadasGPS().catch(() => null));
+        const latFinal = Number(coordsRaw?.lat);
+        const lngFinal = Number(coordsRaw?.lng ?? coordsRaw?.lon);
         const gpsValido =
             coordsRaw &&
-            Number.isFinite(Number(coordsRaw.lat)) &&
-            Number.isFinite(Number(coordsRaw.lng)) &&
-            Math.abs(Number(coordsRaw.lat)) > 0.1 &&
-            Math.abs(Number(coordsRaw.lng)) > 0.1
+            Number.isFinite(latFinal) &&
+            Number.isFinite(lngFinal) &&
+            Math.abs(latFinal) > 0.1 &&
+            Math.abs(lngFinal) > 0.1
                 ? {
-                      lat: Number(Number(coordsRaw.lat).toFixed(6)),
-                      lng: Number(Number(coordsRaw.lng).toFixed(6)),
+                      lat: Number(latFinal.toFixed(6)),
+                      lng: Number(lngFinal.toFixed(6)),
                       timestamp: new Date().toISOString()
                   }
                 : null;
@@ -475,10 +509,12 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
             await sincronizarAtomicamenteRAM(listaActualizada);
 
             if (paradaCerrada?.contratoId) {
+                const latRec = Number(paradaCerrada.lat);
+                const lngRec = Number(paradaCerrada.lng ?? paradaCerrada.lon);
                 const gpsRecogidaSeguro =
                     gpsValido ||
-                    (Number.isFinite(Number(paradaCerrada.lat)) && Number.isFinite(Number(paradaCerrada.lng))
-                        ? { lat: Number(paradaCerrada.lat), lng: Number(paradaCerrada.lng), fuente: "FALLBACK_ORIGEN" }
+                    (Number.isFinite(latRec) && Number.isFinite(lngRec)
+                        ? { lat: latRec, lng: lngRec, fuente: "FALLBACK_ORIGEN" }
                         : null);
 
                 await sincronizarEstadoContratoEnFirebase(paradaCerrada, "RECOGIDO_EN_RUTA", {

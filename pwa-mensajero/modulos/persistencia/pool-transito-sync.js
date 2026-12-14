@@ -48,37 +48,99 @@ function calcularDistanciaMetrosHaversine(lat1, lng1, lat2, lng2) {
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-async function obtenerGpsMensajeroActual() {
-    const fuentesMemoria = [window.ultimaUbicacionGpsMensajero, window.posicionActualMensajero];
-    for (const pos of fuentesMemoria) {
+function extraerCoordenadasParadaNormalizadas(parada, etapaUpper = "") {
+    if (!parada || typeof parada !== "object") return null;
+
+    const esRecogida =
+        etapaUpper === "RECOGIENDO" ||
+        String(parada.tipoParada || "").toUpperCase() === "RECOGIDA";
+
+    const origenObj = parada.coordsOrigen || parada.origenCoords || null;
+    const destinoObj = parada.coordsDestino || parada.destinoCoords || null;
+
+    const candidatos = esRecogida
+        ? [
+              { lat: parada.latOrigen, lng: parada.lngOrigen ?? parada.lonOrigen },
+              { lat: origenObj?.lat, lng: origenObj?.lng ?? origenObj?.lon },
+              { lat: parada.lat, lng: parada.lng ?? parada.lon }
+          ]
+        : [
+              { lat: parada.latDestino, lng: parada.lngDestino ?? parada.lonDestino },
+              { lat: destinoObj?.lat, lng: destinoObj?.lng ?? destinoObj?.lon },
+              { lat: parada.lat, lng: parada.lng ?? parada.lon }
+          ];
+
+    for (const c of candidatos) {
+        const lat = Number(c.lat);
+        const lng = Number(c.lng);
         if (
-            pos &&
-            Number.isFinite(Number(pos.lat)) &&
-            Number.isFinite(Number(pos.lng)) &&
-            Math.abs(Number(pos.lat)) > 0.1 &&
-            Math.abs(Number(pos.lng)) > 0.1
+            Number.isFinite(lat) &&
+            Number.isFinite(lng) &&
+            Math.abs(lat) > 0.1 &&
+            Math.abs(lng) > 0.1
         ) {
             return {
-                lat: Number(Number(pos.lat).toFixed(6)),
-                lng: Number(Number(pos.lng).toFixed(6)),
-                fuente: "MAPA_LIVE"
+                lat: Number(lat.toFixed(6)),
+                lng: Number(lng.toFixed(6))
+            };
+        }
+    }
+    return null;
+}
+
+async function obtenerGpsMensajeroActual(opciones = {}) {
+    const { rechazarFallback = false } = opciones;
+    const fuentesMemoria = [window.ultimaUbicacionGpsMensajero, window.posicionActualMensajero];
+
+    for (const pos of fuentesMemoria) {
+        if (!pos) continue;
+        const esEstimado = Boolean(pos.esFallback || pos.esEstimado || window.gpsEsEstimado === true);
+        if (rechazarFallback && esEstimado) continue;
+
+        const lat = Number(pos.lat);
+        const lng = Number(pos.lng ?? pos.lon);
+        const antiguedadMs = pos.timestamp ? Date.now() - Number(pos.timestamp) : 0;
+
+        if (
+            Number.isFinite(lat) &&
+            Number.isFinite(lng) &&
+            Math.abs(lat) > 0.1 &&
+            Math.abs(lng) > 0.1 &&
+            (!rechazarFallback || antiguedadMs < 30000)
+        ) {
+            return {
+                lat: Number(lat.toFixed(6)),
+                lng: Number(lng.toFixed(6)),
+                accuracy: Number(pos.accuracy || 15),
+                fuente: esEstimado ? "MAPA_FALLBACK" : "MAPA_LIVE"
             };
         }
     }
 
     const raw = await capturarCoordenadasGPS().catch(() => null);
-    if (
-        raw &&
-        Number.isFinite(Number(raw.lat)) &&
-        Number.isFinite(Number(raw.lng)) &&
-        Math.abs(Number(raw.lat)) > 0.1 &&
-        Math.abs(Number(raw.lng)) > 0.1
-    ) {
-        return {
-            lat: Number(Number(raw.lat).toFixed(6)),
-            lng: Number(Number(raw.lng).toFixed(6)),
-            fuente: "SENSOR_GPS"
-        };
+    if (raw) {
+        const esEstimadoRaw = Boolean(raw.esFallback || raw.esEstimado);
+        if (rechazarFallback && esEstimadoRaw) return null;
+
+        const lat = Number(raw.lat);
+        const lng = Number(raw.lng ?? raw.lon);
+        if (
+            Number.isFinite(lat) &&
+            Number.isFinite(lng) &&
+            Math.abs(lat) > 0.1 &&
+            Math.abs(lng) > 0.1
+        ) {
+            const lectura = {
+                lat: Number(lat.toFixed(6)),
+                lng: Number(lng.toFixed(6)),
+                accuracy: Number(raw.accuracy || 20),
+                timestamp: Date.now(),
+                fuente: "SENSOR_GPS"
+            };
+            window.ultimaUbicacionGpsMensajero = lectura;
+            window.posicionActualMensajero = lectura;
+            return lectura;
+        }
     }
     return null;
 }
@@ -132,10 +194,6 @@ function actualizarBadgesEstadoPool(enVivo, totalDisponibles) {
 }
 
 /**
- * Valida cercanía (<= 80 m) y notifica vía Firebase PWA al remitente y destinatario
- * cuando el mensajero marca RECOGIENDO o LLEGANDO.
- */
-/**
  * Garantiza que cualquier variante de ID ("SOL-KHF335", "#SOL-KHF335", "_SOL-KHF335")
  * se normalice al formato canónico "#SOL-KHF335" antes de sanitizar -> "_SOL-KHF335".
  */
@@ -148,6 +206,10 @@ function obtenerClaveContratoFirebase(idCrudo) {
     return limpio ? sanitizarClaveFirebase(`#${limpio}`) : "";
 }
 
+/**
+ * Valida cercanía real (<= 80 m) mediante Haversine y notifica vía Firebase PWA
+ * al remitente y destinatario cuando el mensajero marca RECOGIENDO o LLEGANDO.
+ */
 export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
     const etapaUpper = String(nuevaEtapa || "").toUpperCase();
     if (!["RECOGIENDO", "LLEGANDO"].includes(etapaUpper)) return { ok: true };
@@ -157,6 +219,62 @@ export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
     if (!claveContrato) return { ok: false, motivo: "SIN_ID_CONTRATO" };
 
     const idLegible = `#${claveContrato.replace(/^_+/, "")}`;
+    const coordsObjetivo = extraerCoordenadasParadaNormalizadas(parada, etapaUpper);
+    const gpsActual = await obtenerGpsMensajeroActual({ rechazarFallback: true });
+
+    let distanciaMetros = null;
+    let overrideGpsManual = false;
+    let motivoOverride = null;
+
+    if (coordsObjetivo && gpsActual) {
+        distanciaMetros = Math.round(
+            calcularDistanciaMetrosHaversine(
+                gpsActual.lat,
+                gpsActual.lng,
+                coordsObjetivo.lat,
+                coordsObjetivo.lng
+            )
+        );
+
+        if (distanciaMetros > RADIO_GEOCERCA_METROS) {
+            const nombrePunto = etapaUpper === "RECOGIENDO" ? "punto de recogida" : "punto de entrega";
+            const msgBloqueo =
+                `⛔ RESTRICCIÓN DE PROXIMIDAD (${distanciaMetros} m)\n\n` +
+                `Debes estar a máximo ${RADIO_GEOCERCA_METROS} metros del ${nombrePunto} para marcar [${etapaUpper}].\n` +
+                `Distancia actual detectada: ${distanciaMetros} m.`;
+
+            window.notificarMensajeroUI?.(`⛔ ${etapaUpper} bloqueada (${distanciaMetros} m > ${RADIO_GEOCERCA_METROS} m)`, "error");
+            alert(msgBloqueo);
+            return {
+                ok: false,
+                motivo: "FUERA_DE_RANGO",
+                distanciaMetros,
+                radioPermitido: RADIO_GEOCERCA_METROS
+            };
+        }
+    } else {
+        const causa = !gpsActual
+            ? "No se detectó señal GPS satelital activa (modo escritorio o sensor sin fijación)."
+            : "La parada no tiene coordenadas geográficas verificadas.";
+
+        const justificacion = prompt(
+            `📡 RESTRICCIÓN DE GEOCERCA GPS (${etapaUpper} - máx. ${RADIO_GEOCERCA_METROS} m):\n\n` +
+                `${causa}\n\n` +
+                `Si ya estás físicamente en el sitio, escribe el motivo de campo (mín. 8 caracteres) para auditar el avance o pulsa Cancelar:`
+        );
+
+        if (!justificacion || justificacion.trim().length < 8) {
+            window.notificarMensajeroUI?.(`⛔ ${etapaUpper} cancelada: validación de proximidad requerida.`, "error");
+            return {
+                ok: false,
+                motivo: !gpsActual ? "SIN_SENAL_GPS" : "SIN_COORDS_PARADA"
+            };
+        }
+
+        overrideGpsManual = true;
+        motivoOverride = justificacion.trim();
+    }
+
     const ahoraIso = new Date().toISOString();
 
     const mensajeRemitente =
@@ -172,6 +290,10 @@ export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
     const payloadNotificacion = {
         contratoId: idLegible,
         etapa: etapaUpper,
+        distanciaMetros,
+        overrideGpsManual,
+        motivoOverride,
+        gpsMensajero: gpsActual ? { lat: gpsActual.lat, lng: gpsActual.lng, fuente: gpsActual.fuente } : null,
         mensajeRemitente,
         mensajeDestinatario,
         timestamp: ahoraIso
@@ -183,15 +305,20 @@ export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
                 presenciaMensajero: payloadNotificacion,
                 ultimaActualizacion: ahoraIso
             }),
-            guardarRegistroFirebase("notificaciones_pedidos", claveContrato, payloadNotificacion).catch(() => null)
+            guardarRegistroFirebase(NODO_NOTIFICACIONES_PEDIDOS, claveContrato, payloadNotificacion).catch(() => null)
         ]);
-        console.log(`📡 [PRESENCIA_SYNC_OK]: Aviso ${etapaUpper} emitido en /transito_pedidos/${claveContrato}`);
-        return { ok: true };
+        console.log(
+            `📡 [PRESENCIA_SYNC_OK]: Aviso ${etapaUpper} emitido en /transito_pedidos/${claveContrato} (${
+                distanciaMetros !== null ? `${distanciaMetros} m` : "OVERRIDE_AUDITADO"
+            })`
+        );
+        return { ok: true, distanciaMetros, overrideGpsManual, gpsMensajero: gpsActual };
     } catch (err) {
         console.warn("⚠️ [PRESENCIA_SYNC_WARN]: No se pudo emitir notificación remota:", err);
-        return { ok: false, error: err };
+        return { ok: true, offline: true, distanciaMetros, overrideGpsManual, error: err };
     }
 }
+
 export async function sincronizarYRenderizarPool() {
     const contenedor = document.getElementById("pool-pedidos-dinamico");
     if (!contenedor) return;
@@ -391,6 +518,13 @@ export async function actualizarEstadoPedido(idPedido, nuevoEstado, metadataExtr
     const claveFirebase = sanitizarClaveFirebase(contratoBaseId);
     const esContratoPool = Boolean(parada.contratoId) || /^(SOL|MAC|CTR)-/i.test(contratoBaseId);
 
+    // Exigir geocerca también al marcar LLEGADO desde cualquier flujo directo
+    if (esContratoPool && estadoUpper === "LLEGADO") {
+        const etapa = String(parada.tipoParada || "").toUpperCase() === "RECOGIDA" ? "RECOGIENDO" : "LLEGANDO";
+        const checkGeocerca = await validarGeocercaYNotificarPresencia(parada, etapa);
+        if (!checkGeocerca?.ok) return ruta;
+    }
+
     if (estadoUpper === "FINALIZADO" && parada.tipoParada === "ENTREGA" && parada.tokenCierre) {
         const tokenIngresado = prompt(
             `>>> PROTOCOLO DE CIERRE MACONDO (${contratoBaseId}):\n\n` +
@@ -578,6 +712,9 @@ export async function liquidarEntregaEnAsfalto(idLote, evidenciaPrevalidada = nu
     }
 
     if (!evidenciaPrevalidada) {
+        const checkGeocerca = await validarGeocercaYNotificarPresencia(contrato, "LLEGANDO");
+        if (!checkGeocerca?.ok) return false;
+
         if (contrato.tokenCierre) {
             const tokenIngresado = prompt(
                 `>>> PROTOCOLO DE CIERRE MACONDO (${contrato.id}):\n\n` +

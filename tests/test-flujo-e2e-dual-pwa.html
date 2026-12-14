@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Test E2E Dual PWA — Protocolo Macondo</title>
+    <title>Test E2E Tripartito PGP — Protocolo Macondo (Calle)</title>
     <style>
         :root {
             --bg: #070b10;
@@ -13,6 +13,7 @@
             --cyan: #00e5ff;
             --red: #ff3366;
             --amber: #ffb300;
+            --purple: #c084fc;
             --text: #e6edf3;
         }
         * { box-sizing: border-box; }
@@ -22,7 +23,7 @@
             color: var(--text);
             font-family: 'Fira Code', monospace;
             display: grid;
-            grid-template-rows: auto 1fr;
+            grid-template-rows: auto auto 1fr;
             height: 100vh;
             overflow: hidden;
         }
@@ -34,15 +35,16 @@
             justify-content: space-between;
             align-items: center;
             gap: 12px;
+            flex-wrap: wrap;
         }
         .titulo {
-            font-size: 0.9rem;
+            font-size: 0.88rem;
             font-weight: bold;
             color: var(--green);
         }
         .controles {
             display: flex;
-            gap: 8px;
+            gap: 10px;
             align-items: center;
         }
         button {
@@ -60,11 +62,29 @@
             opacity: 0.45;
             cursor: not-allowed;
         }
+        .barra-identidades {
+            background: #0a1018;
+            border-bottom: 1px solid var(--border);
+            padding: 6px 16px;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            font-size: 0.72rem;
+        }
+        .chip-actor {
+            background: #111927;
+            border: 1px solid #243447;
+            border-radius: 5px;
+            padding: 5px 9px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
         .workspace {
             display: grid;
-            grid-template-columns: 380px 1fr 1fr;
-            gap: 10px;
-            padding: 10px;
+            grid-template-columns: 360px 1fr 1fr 1fr;
+            gap: 8px;
+            padding: 8px;
             height: 100%;
             overflow: hidden;
         }
@@ -77,17 +97,21 @@
             overflow: hidden;
         }
         .col-header {
-            padding: 8px 12px;
-            font-size: 0.75rem;
+            padding: 7px 10px;
+            font-size: 0.72rem;
             font-weight: bold;
             border-bottom: 1px solid var(--border);
             color: var(--cyan);
             display: flex;
             justify-content: space-between;
+            align-items: center;
         }
+        .col-header.remitente { color: var(--green); }
+        .col-header.mensajero { color: var(--amber); }
+        .col-header.destinatario { color: var(--purple); }
         #log-e2e {
             padding: 10px;
-            font-size: 0.74rem;
+            font-size: 0.72rem;
             line-height: 1.45;
             overflow-y: auto;
             flex: 1;
@@ -97,49 +121,79 @@
         .log-err { color: var(--red); font-weight: bold; }
         .log-info { color: var(--cyan); }
         .log-warn { color: var(--amber); }
+        .log-pgp { color: var(--purple); }
         iframe {
             width: 100%;
             height: 100%;
             border: none;
             background: #000;
         }
-        @media (max-width: 1024px) {
-            .workspace { grid-template-columns: 1fr; grid-template-rows: 260px 1fr 1fr; overflow-y: auto; }
+        @media (max-width: 1280px) {
+            body { overflow-y: auto; height: auto; }
+            .barra-identidades { grid-template-columns: 1fr; }
+            .workspace {
+                grid-template-columns: 1fr;
+                grid-template-rows: 280px 560px 560px 560px;
+                height: auto;
+            }
         }
     </style>
 </head>
 <body>
     <header>
-        <div class="titulo">🧪 SUITE E2E DUAL PWA // CLIENTE ↔ MENSAJERO (EN RUTA → FINALIZACIÓN)</div>
+        <div class="titulo">🧪 SIMULACIÓN E2E EN CALLE // REMITENTE ↔ MENSAJERO ↔ DESTINATARIO (PGP + WoT + RTDB)</div>
         <div class="controles">
-            <span id="estado-global-e2e" style="font-size:0.75rem; color:var(--cyan);">[LISTO_PARA_EJECUTAR]</span>
-            <button id="btn-iniciar-test-e2e" type="button">▶ EJECUTAR FLUJO COMPLETO</button>
+            <span id="estado-global-e2e" style="font-size:0.75rem; color:var(--cyan);">[LISTO_PARA_OPERACION_CALLE]</span>
+            <button id="btn-iniciar-test-e2e" type="button">▶ SIMULAR OPERACIÓN COMPLETA (10 PASOS)</button>
         </div>
     </header>
+
+    <section class="barra-identidades">
+        <div class="chip-actor">
+            <span>🌱 <strong>1. REMITENTE:</strong> Angela E2E</span>
+            <span id="badge-pgp-remitente" style="color:var(--green);">PGP: pendiente...</span>
+        </div>
+        <div class="chip-actor">
+            <span>🏍️ <strong>2. MENSAJERO:</strong> Kevin Custodio</span>
+            <span id="badge-pgp-mensajero" style="color:var(--amber);">PGP: pendiente...</span>
+        </div>
+        <div class="chip-actor">
+            <span>📬 <strong>3. DESTINATARIO:</strong> Carlos Receptor</span>
+            <span id="badge-pgp-destinatario" style="color:var(--purple);">PGP: pendiente...</span>
+        </div>
+    </section>
 
     <main class="workspace">
         <section class="columna">
             <div class="col-header">
-                <span>📋 BITÁCORA DE ASERCIONES</span>
-                <span id="contador-pasos-e2e">0 / 7</span>
+                <span>📋 BITÁCORA AUDITADA E2E</span>
+                <span id="contador-pasos-e2e">0 / 10</span>
             </div>
             <div id="log-e2e"></div>
         </section>
 
         <section class="columna">
-            <div class="col-header">
-                <span>🌱 PWA CLIENTE (REMITENTE / DESTINATARIO)</span>
-                <span>../pwa-cliente/index.html</span>
+            <div class="col-header remitente">
+                <span>🌱 1. PWA CLIENTE (REMITENTE)</span>
+                <span>Origen · Comuna 8</span>
             </div>
-            <iframe id="frame-pwa-cliente" src="../pwa-cliente/index.html" title="PWA Cliente"></iframe>
+            <iframe id="frame-pwa-remitente" src="../pwa-cliente/index.html?e2e_actor=remitente" title="PWA Cliente Remitente"></iframe>
         </section>
 
         <section class="columna">
-            <div class="col-header">
-                <span>🏍️ PWA MENSAJERO (HUD / CONSOLA)</span>
-                <span>../pwa-mensajero/index2.html</span>
+            <div class="col-header mensajero">
+                <span>🏍️ 2. PWA MENSAJERO (CUSTODIO)</span>
+                <span>HUD + GPS + SHA-256</span>
             </div>
-            <iframe id="frame-pwa-mensajero" src="../pwa-mensajero/index2.html" title="PWA Mensajero"></iframe>
+            <iframe id="frame-pwa-mensajero" src="../pwa-mensajero/index2.html?e2e_actor=mensajero" title="PWA Mensajero"></iframe>
+        </section>
+
+        <section class="columna">
+            <div class="col-header destinatario">
+                <span>📬 3. PWA CLIENTE (DESTINATARIO)</span>
+                <span>Destino · Santa Mónica</span>
+            </div>
+            <iframe id="frame-pwa-destinatario" src="../pwa-cliente/index.html?rol=destinatario&e2e_actor=destinatario" title="PWA Cliente Destinatario"></iframe>
         </section>
     </main>
 

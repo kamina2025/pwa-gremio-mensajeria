@@ -95,7 +95,30 @@
               <h1 id="topbar-titulo-vista">Solicitar Mensajero</h1>
             </div>
           </div>
+
           <div class="topbar-der">
+            <!-- CONMUTADOR EXPLÍCITO DE ROL: REMITENTE PGP vs DESTINATARIO -->
+            <div class="selector-rol-ciudadano" role="group" aria-label="Rol de operación">
+              <button
+                type="button"
+                id="btn-rol-remitente"
+                class="btn-pill-accion active"
+                data-action="cambiar-rol"
+                data-rol="REMITENTE"
+                aria-pressed="true">
+                📤 Remitente PGP
+              </button>
+              <button
+                type="button"
+                id="btn-rol-destinatario"
+                class="btn-pill-accion"
+                data-action="cambiar-rol"
+                data-rol="DESTINATARIO"
+                aria-pressed="false">
+                📬 Destinatario
+              </button>
+            </div>
+
             <span class="chip-solar" title="Modo Local-First activo">🌱 Local-First</span>
             <span class="chip-reloj" id="reloj-nodo">00:00 COT</span>
             <button

@@ -49,7 +49,7 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
         console.warn("⚠️ [UI_ROUTER]: No se encontró #builder-perfil-direccion al inicializar.");
     }
 
-    // 2. Delegación centralizada de clics (navegación, filtros y acciones)
+    // 2. Delegación centralizada de clics (navegación, filtros, roles y acciones)
     document.addEventListener("click", (e) => {
         const btnVista = e.target.closest("[data-vista]");
         if (btnVista) {
@@ -76,6 +76,7 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
 
         const accion = btnAccion.getAttribute("data-action");
         const mapaAcciones = {
+            "cambiar-rol": () => ejecutarHandler("cambiarRol", btnAccion.getAttribute("data-rol")),
             "abrir-sidebar": () => ejecutarHandler("toggleSidebar", true),
             "cerrar-sidebar": () => ejecutarHandler("toggleSidebar", false),
             "autocompletar-perfil": () => ejecutarHandler("autocompletarDesdePerfil"),

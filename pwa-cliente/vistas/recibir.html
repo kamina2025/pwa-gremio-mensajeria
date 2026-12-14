@@ -2,7 +2,7 @@
   <div class="banner-icono" aria-hidden="true">📬</div>
   <div class="banner-contenido">
     <strong>Estación Ciudadana de Recepción</strong>
-    <p>
+    <p id="receptor-estado-pgp-banner" aria-live="polite">
       Rastrea un paquete o domicilio que viene hacia ti y muestra tu Llave Token al mensajero para validar la entrega
       física.
     </p>
@@ -12,6 +12,14 @@
 <article class="card-solar">
   <div class="card-header-solar">
     <h2><span>01</span> Monitoreo de Custodia Entrante</h2>
+    <button
+      type="button"
+      class="btn-pill-accion"
+      data-action="cambiar-rol"
+      data-rol="REMITENTE"
+      title="Cambiar a modo Remitente con Carné PGP">
+      📤 Modo Enviar
+    </button>
   </div>
   <p class="texto-suave mb-3">
     Introduce el código de envío (ej. <strong>#SOL-4821</strong> o <strong>#ALI-3012</strong>) o selecciona uno de tus
@@ -56,6 +64,7 @@
     </div>
   </div>
 
+  <!-- LLAVE TOKEN (Funciona igual tenga o no Carné PGP el destinatario) -->
   <div class="bloque-token-solarpunk">
     <span class="token-titulo">🔑 LLAVE DE CIERRE DE CONTRATO (Firma Token)</span>
     <p class="texto-suave mt-1 mb-2">
@@ -64,13 +73,52 @@
     <div class="token-visor-solar" id="token-display">MCD-00000-SIG</div>
   </div>
 
+  <!-- AVISO DE RESTRICCIÓN HASTA QUE EL MENSAJERO LLEGUE AL DESTINO -->
+  <div id="aviso-restriccion-llegada-mensajero" class="banner-solarpunk mt-3" aria-live="polite">
+    <div class="banner-icono" aria-hidden="true">⏳</div>
+    <div class="banner-contenido">
+      <strong id="aviso-llegada-titulo">Esperando llegada del mensajero al destino</strong>
+      <p id="aviso-llegada-detalle">
+        Por seguridad, el botón de confirmación permanecerá bloqueado hasta que el mensajero reporte su llegada a tu
+        dirección.
+      </p>
+    </div>
+  </div>
+
+  <!-- BLOQUE VISIBLE SOLO SI EL DESTINATARIO TIENE CARNÉ PGP -->
+  <div id="receptor-bloque-cofirma-pgp" class="banner-solarpunk mt-3" style="display: none">
+    <div class="banner-icono" aria-hidden="true">🛡️</div>
+    <div class="banner-contenido">
+      <strong>Co-firma Criptográfica Bilateral Activa</strong>
+      <p>
+        Al confirmar recepción, tu Carné PGP avalará al mensajero en el Árbol de Confianza y certificará el encuentro
+        humano.
+      </p>
+    </div>
+  </div>
+
   <div class="acciones-formulario mt-3">
     <button
       type="button"
       class="btn-solar btn-solar-primario"
       id="btn-confirmar-recepcion-fisica"
-      data-action="confirmar-recepcion">
-      ✅ Confirmar Pedido Recibido en Mano
+      data-action="confirmar-recepcion"
+      disabled>
+      ⏳ Esperando Llegada del Mensajero
     </button>
+  </div>
+
+  <!-- INVITACIÓN OPCIONAL SOLO SI EL DESTINATARIO NO TIENE CARNÉ PGP -->
+  <div id="receptor-bloque-invitado-pgp" class="banner-solarpunk mt-3" style="display: none">
+    <div class="banner-icono" aria-hidden="true">🌻</div>
+    <div class="banner-contenido">
+      <strong>¿Quieres enviar paquetes o construir reputación en Macondo?</strong>
+      <p>
+        No necesitas carné para recibir este paquete, pero puedes activar tu Carné Digital PGP gratuito en 15 segundos.
+      </p>
+      <button type="button" class="btn-pill-accion mt-2" data-vista="vista-perfil">
+        🪪 Crear mi Carné PGP Opcional
+      </button>
+    </div>
   </div>
 </article>

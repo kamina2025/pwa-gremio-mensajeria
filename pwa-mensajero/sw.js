@@ -5,7 +5,7 @@
  */
 
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v2.9.6`;
+const CACHE_NAME = `${CACHE_PREFIX}v2.9.7`;
 const PRECACHE_TIMEOUT_MS = 8000;
 
 const CORE_ASSETS = [

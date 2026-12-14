@@ -1,5 +1,5 @@
 /**
- * PROTOCOLO MACONDO SOLAR - FLUJO REMITENTE, TARIFA SOBERANA Y APRENDIZAJE GEO
+ * PROTOCOLO MACONDO SOLAR - FLUJO REMITENTE (CON FIRMA PGP), TARIFA SOBERANA Y APRENDIZAJE GEO
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-envios-remitente.js
  */
 
@@ -26,6 +26,10 @@ import {
 import { registrarCoordenadaVerificada } from "./cliente-geocode-db.js";
 import { actualizarResumenPedidoNegocio } from "./cliente-negocios.js";
 import { setTextoSeguro, generarIdContratoUnico } from "./cliente-dom-utils.js";
+import {
+    obtenerCarnePGPLocal,
+    verificarRequisitosRemitentePGP
+} from "./cliente-rol-guard.js";
 
 const ultimasCoordsAprendidas = { ORIGEN: "", DESTINO: "" };
 const timersAprendizajePin = { ORIGEN: null, DESTINO: null };
@@ -342,7 +346,10 @@ export async function calcularTarifaSoberanaReal() {
     const modulo = document.getElementById("modulo-contra-monopolio");
     const btnLanzar = document.getElementById("btn-comun-lanzar");
     if (modulo) modulo.style.display = "block";
-    if (btnLanzar) btnLanzar.disabled = false;
+
+    // Habilitar publicación únicamente si el Remitente posee Carné PGP activo
+    const tieneCarneRemitente = verificarRequisitosRemitentePGP();
+    if (btnLanzar) btnLanzar.disabled = !tieneCarneRemitente;
 }
 
 export function recalcularSiActivo() {
@@ -357,6 +364,14 @@ export function recalcularSiActivo() {
 export async function lanzarPedidoComun(onPedidoCreado) {
     if (despachandoContrato) {
         console.warn("⏳ [POOL_TX]: Despacho en curso, ignorando doble envío.");
+        return;
+    }
+
+    const carneRemitente = obtenerCarnePGPLocal();
+    if (!carneRemitente) {
+        verificarRequisitosRemitentePGP(null);
+        alert("⚠️ Como Remitente debes crear o activar primero tu Carné Digital PGP en 'Mi Perfil y Carné'.");
+        window.navegarVista?.("vista-perfil");
         return;
     }
 
@@ -381,11 +396,12 @@ export async function lanzarPedidoComun(onPedidoCreado) {
     const tokenCierre = generarTokenDeterminista(idContrato);
     const cot = estadoCliente.ultimaCotizacion;
 
-    const payloadPedido = {
+    let payloadPedido = {
         id: idContrato,
         tokenCierre,
         origenTipo: "CLIENTE_PARTICULAR",
-        remitente: document.getElementById("remitente-nombre")?.value.trim() || "",
+        emisorCodigoMcn: carneRemitente.codigo,
+        remitente: document.getElementById("remitente-nombre")?.value.trim() || carneRemitente.nombre || "",
         telefonoRemitente: remTelLimpio,
         puntoRecogida: document.getElementById("comun-origen")?.value.trim() || "",
         latOrigen: estadoCliente.coordsOrigen ? estadoCliente.coordsOrigen.lat : null,
@@ -419,7 +435,26 @@ export async function lanzarPedidoComun(onPedidoCreado) {
         fechaCreacion: new Date().toISOString()
     };
 
-    console.log(`🚀 [POOL_TX]: Despachando contrato ${idContrato} ->`, payloadPedido);
+    // Firmar criptográficamente el contrato con el Carné PGP del Remitente
+    if (window.MacondoIdentidad?.generarSelloPedidoCliente) {
+        try {
+            const selloPgp = await window.MacondoIdentidad.generarSelloPedidoCliente(payloadPedido);
+            payloadPedido.handshakePgp = selloPgp;
+            payloadPedido.hashContratoPgp = selloPgp.hash_contrato;
+        } catch (err) {
+            console.warn("⚠️ [PGP_FIRMA_PEDIDO]: Error generando sello PGP del cliente:", err);
+        }
+    }
+
+    if (window.MacondoHandshakePedido?.firmarContratoPedidoMacondo) {
+        try {
+            payloadPedido = await window.MacondoHandshakePedido.firmarContratoPedidoMacondo(payloadPedido);
+        } catch (err) {
+            console.warn("⚠️ [HANDSHAKE_FIRMA_PEDIDO]:", err);
+        }
+    }
+
+    console.log(`🚀 [POOL_TX]: Despachando contrato firmado ${idContrato} ->`, payloadPedido);
 
     if (estadoCliente.coordsOrigen) {
         guardarAprendizajePinMapa("ORIGEN", estadoCliente.coordsOrigen.lat, estadoCliente.coordsOrigen.lon, true);
@@ -429,12 +464,12 @@ export async function lanzarPedidoComun(onPedidoCreado) {
     }
 
     const logs = [
-        "☀️ [NODO_SOLAR]: Preparando semilla de envío comunitario...",
+        `🔐 [CARNÉ_PGP]: Emisor verificado ${carneRemitente.codigo}`,
         `🌱 [CONTRATO]: Identificador generado ${idContrato}`,
         `📍 [VECTORES_GPS]: Origen (${payloadPedido.latOrigen ?? "N/A"}, ${payloadPedido.lngOrigen ?? "N/A"}) -> Destino (${payloadPedido.lat ?? "N/A"}, ${payloadPedido.lng ?? "N/A"})`,
         `🔑 [LLAVE_RECEPTOR]: Token de liberación ${tokenCierre} vinculado`,
         `💚 [HONORARIO]: $${cot.honorarioMensajeroCop.toLocaleString("es-CO")} COP íntegros para el mensajero`,
-        "☁️ [FIREBASE_POOL]: Publicando contrato en pool abierto..."
+        "☁️ [FIREBASE_POOL]: Publicando contrato firmado en pool abierto..."
     ];
 
     const overlay = document.getElementById("overlay-cifrando");
@@ -455,7 +490,7 @@ export async function lanzarPedidoComun(onPedidoCreado) {
             try {
                 await guardarPedidoEnPool(payloadPedido, true);
                 console.log(`✅ [POOL_SYNC]: Contrato ${idContrato} sincronizado en Pool.`);
-                if (consolaLogs) consolaLogs.textContent += "✅ [POOL_SYNC]: Contrato visible para mensajeros.\n";
+                if (consolaLogs) consolaLogs.textContent += "✅ [POOL_SYNC]: Contrato firmado visible para mensajeros.\n";
             } catch (err) {
                 console.warn(`⚠️ [OFFLINE_LOCAL]: Fallo sync nube para ${idContrato}:`, err);
                 if (consolaLogs) {
@@ -537,6 +572,7 @@ export function reiniciarFormularioCliente(onPostReinicio) {
     if (modConf) modConf.style.display = "none";
     if (btnLanzar) btnLanzar.disabled = true;
 
+    verificarRequisitosRemitentePGP();
     if (typeof onPostReinicio === "function") onPostReinicio();
     actualizarMapaVerificacionCliente();
     window.scrollTo({ top: 0, behavior: "smooth" });

@@ -323,40 +323,69 @@ export function generarTokenDeterminista(idContrato) {
     const codigo = Math.abs(hash).toString(36).toUpperCase().padStart(5, "0").slice(0, 5);
     return `MCD-${codigo}-SIG`;
 }
-
 export function construirUrlWhatsAppMensajero(pedido) {
     const payloadCodificado = encodeURIComponent(JSON.stringify([pedido]));
     const urlPwaMensajero = `https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/?payload=${payloadCodificado}`;
 
     const esAliado = pedido.origenTipo === "NEGOCIO_ALIADO";
+    const firmaEmisor = pedido.handshakePgp?.emisor_codigo || pedido.emisorCodigoMcn;
+    const etiquetaPgp = firmaEmisor ? ` [PGP: ${firmaEmisor}]` : "";
     const encabezado = esAliado
-        ? `🏪 *DOMICILIO NEGOCIO ALIADO - ${pedido.id}*`
-        : `🌿 *SOLICITUD DE ENVÍO CIUDADANO - ${pedido.id}*`;
+        ? `🏪 *DOMICILIO NEGOCIO ALIADO - ${pedido.id}*${etiquetaPgp}`
+        : `🌿 *SOLICITUD DE ENVÍO CIUDADANO - ${pedido.id}*${etiquetaPgp}`;
+
+    const cobroTotal = Number(pedido.liquidacion?.cobro_total_cliente_cop || 0);
+    const honorarioMensajero = Number(pedido.liquidacion?.honorario_mensajero_cop || 0);
+    const tarifaRed = Number(pedido.liquidacion?.tarifa_servicio_cop ?? 500);
 
     const texto =
         `${encabezado}\n` +
-        `👤 *Origen:* ${pedido.remitente} (${pedido.telefonoRemitente})\n` +
-        `📍 *Recoger en:* ${pedido.puntoRecogida}\n` +
-        `🏁 *Entregar en:* ${pedido.direccion} (Recibe: ${pedido.destinatario} - ${pedido.telefono})\n` +
-        `📦 *Detalle:* ${pedido.carga}\n` +
-        `💵 *Total Cliente:* $${pedido.liquidacion.cobro_total_cliente_cop.toLocaleString("es-CO")} COP ` +
-        `(Tu honorario íntegro: $${pedido.liquidacion.honorario_mensajero_cop.toLocaleString("es-CO")} | Aporte red: $500)\n` +
+        `👤 *Origen:* ${pedido.remitente || "Remitente"} (${pedido.telefonoRemitente || "N/A"})\n` +
+        `📍 *Recoger en:* ${pedido.puntoRecogida || "Origen"}\n` +
+        `🏁 *Entregar en:* ${pedido.direccion || "Destino"} (Recibe: ${pedido.destinatario || "Destinatario"} - ${pedido.telefono || "N/A"})\n` +
+        `📦 *Detalle:* ${pedido.carga || "Paquete"}\n` +
+        `💵 *Total Cliente:* $${cobroTotal.toLocaleString("es-CO")} COP ` +
+        `(Tu honorario íntegro: $${honorarioMensajero.toLocaleString("es-CO")} | Aporte red: $${tarifaRed.toLocaleString("es-CO")})\n` +
         `🔗 *Abrir ruta en PWA Mensajero:*\n${urlPwaMensajero}`;
 
     return `https://wa.me/?text=${encodeURIComponent(texto)}`;
 }
 
 export function construirUrlWhatsAppDestinatario(pedido) {
-    const baseUrl = window.location.href.split("?")[0];
-    const trackingPayload = encodeURIComponent(JSON.stringify(pedido));
-    const urlRastreo = `${baseUrl}?track=${encodeURIComponent(pedido.id)}&data=${trackingPayload}`;
+    const baseUrl = window.location.href.split("?")[0].split("#")[0];
+    const urlObj = new URL(baseUrl);
+    urlObj.searchParams.set("rol", "destinatario");
+    urlObj.searchParams.set("track", pedido.id);
+
+    // Payload compacto de respaldo offline (evita truncamiento de URL en WhatsApp)
+    const resumenDestinatario = {
+        id: pedido.id,
+        tokenCierre: pedido.tokenCierre,
+        remitente: pedido.remitente,
+        puntoRecogida: pedido.puntoRecogida,
+        destinatario: pedido.destinatario,
+        direccion: pedido.direccion,
+        carga: pedido.carga,
+        metodoPago: pedido.metodoPago,
+        origenTipo: pedido.origenTipo,
+        emisorCodigoMcn: pedido.handshakePgp?.emisor_codigo || pedido.emisorCodigoMcn || null,
+        liquidacion: {
+            cobro_total_cliente_cop: pedido.liquidacion?.cobro_total_cliente_cop || 0
+        },
+        estado: pedido.estado || "POOL_DISPONIBLE"
+    };
+    urlObj.searchParams.set("data", JSON.stringify(resumenDestinatario));
+
+    const firmaOrigen = resumenDestinatario.emisorCodigoMcn
+        ? `${pedido.remitente} (PGP: ${resumenDestinatario.emisorCodigoMcn})`
+        : pedido.remitente;
 
     const texto =
         `📬 *¡Tienes un envío en camino! (${pedido.id})*\n` +
-        `👤 *Envía:* ${pedido.remitente}\n` +
+        `👤 *Envía:* ${firmaOrigen}\n` +
         `📦 *Paquete:* ${pedido.carga}\n` +
         `🔑 *Tu Llave de Recepción:* *${pedido.tokenCierre}*\n` +
-        `📲 *Rastrea y muestra tu llave al mensajero aquí:*\n${urlRastreo}`;
+        `📲 *Rastrea y muestra tu llave al mensajero aquí (no requiere crear cuenta):*\n${urlObj.toString()}`;
 
     const telLimpio = (pedido.telefono || "").replace(/\D/g, "");
     const prefijoTel = telLimpio.length === 10 ? `57${telLimpio}` : telLimpio;
@@ -377,7 +406,7 @@ export function construirUrlWhatsAppComercio(negocio, pedido, resumenComanda, no
     const telComercioCO = telComercio.length === 10 ? `57${telComercio}` : telComercio;
     return `https://wa.me/${telComercioCO}?text=${encodeURIComponent(msgComercio)}`;
 }
-// Exportar la cola serializada para que cliente-mapa-verificacion.js respete el límite de 1 req/s de OSM
+
 export { encolarPeticionNominatim };
 
 export function generarIdContratoPrefijo(prefijo = "SOL") {

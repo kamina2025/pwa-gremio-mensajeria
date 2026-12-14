@@ -6,6 +6,12 @@
 import { cargarVistasModulares } from "./modulos/cliente-view-loader.js";
 import { inicializarDelegacionEventosUI } from "./modulos/cliente-ui-router.js";
 import { estadoCliente } from "./modulos/cliente-config.js";
+import { obtenerEnviosLocales } from "./modulos/cliente-persistencia.js";
+import {
+    detectarRolInicial,
+    aplicarModoRolCliente,
+    verificarRequisitosRemitentePGP
+} from "./modulos/cliente-rol-guard.js";
 import {
     inicializarNegociosAliados,
     seleccionarCategoriaNegocio,
@@ -60,7 +66,6 @@ console.log("🌱 [CLIENTE_SCRIPT]: Módulo principal de Macondo Solar cargado."
 const FIREBASE_RTDB_BASE = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
 const notificacionesMostradasCliente = new Set();
 let usarCanalRespaldoTransito = false;
-
 let appInicializada = false;
 
 function sanitizarClaveFirebaseCliente(id) {
@@ -70,7 +75,10 @@ function sanitizarClaveFirebaseCliente(id) {
 const navegarVistaApp = (idVista) => {
     console.log("🧭 [CLIENTE_NAV]: Navegando a vista ->", idVista);
     return navegarVista(idVista, {
-        "vista-solicitar": () => actualizarMapaVerificacionCliente(),
+        "vista-solicitar": () => {
+            verificarRequisitosRemitentePGP();
+            actualizarMapaVerificacionCliente();
+        },
         "vista-negocios": () => renderizarNegociosAliadosUI(),
         "vista-envios": () => renderizarMisEnviosUI(navegarVistaApp),
         "vista-recibir": () => renderizarChipsRapidosReceptor(),
@@ -83,32 +91,12 @@ const refrescarBitacoraYReceptor = () => {
     renderizarChipsRapidosReceptor();
 };
 
-const handlersUI = {
-    navegarVista: navegarVistaApp,
-    toggleSidebar,
-    seleccionarCategoriaNegocio,
-    filtrarNegociosAliados: renderizarNegociosAliadosUI,
-    abrirPedidoNegocio,
-    cerrarPedidoNegocio,
-    cambiarCantidadProductoNegocio,
-    actualizarResumenPedidoNegocio,
-    capturarGpsNegocio,
-    confirmarPedidoNegocioAliado: () => confirmarPedidoNegocioAliado(refrescarBitacoraYReceptor),
-    capturarGeolocalizacion,
-    calcularTarifaSoberanaReal,
-    recalcularSiActivo,
-    lanzarPedidoComun: () => lanzarPedidoComun(refrescarBitacoraYReceptor),
-    reiniciarFormularioCliente: () => reiniciarFormularioCliente(aplicarPreferenciasIniciales),
-    buscarContratoEntrante,
-    cargarContratoEnReceptor,
-    confirmarRecepcionDestinatario: () => confirmarRecepcionDestinatario(navegarVistaApp),
-    abrirEnEstacionRecepcion: (idEnvio) => abrirEnEstacionRecepcion(idEnvio, navegarVistaApp),
-    guardarPerfilCiudadano,
-    autocompletarDesdePerfil: () => autocompletarDesdePerfil(navegarVistaApp),
-    guardarConfiguraciones,
-    exportarDatosLocales,
-    limpiarHistorialEnvios: () => limpiarHistorialEnvios(refrescarBitacoraYReceptor),
-    guardarAprendizajePinMapa
+const cambiarRolCliente = (param) => {
+    const rolDestino =
+        typeof param === "string"
+            ? param
+            : param?.dataset?.rol || param?.getAttribute?.("data-rol") || "REMITENTE";
+    aplicarModoRolCliente(rolDestino, navegarVistaApp);
 };
 
 function mostrarBannerPresenciaMensajero(texto) {
@@ -170,11 +158,11 @@ async function consultarNotificacionContrato(claveFb) {
                 "ℹ️ [NOTIF_CLIENTE]: Nodo /notificaciones_pedidos sin permiso público; conmutando a /transito_pedidos."
             );
         } else if (resp.ok) {
-            return await resp.json();
+            const data = await resp.json();
+            if (data) return data;
         }
     }
 
-    // Respaldo automático sobre /transito_pedidos/{clave}/presenciaMensajero
     const respTransito = await fetch(
         `${FIREBASE_RTDB_BASE}/transito_pedidos/${encodedKey}/presenciaMensajero.json`,
         { cache: "no-store" }
@@ -183,58 +171,118 @@ async function consultarNotificacionContrato(claveFb) {
     return await respTransito.json();
 }
 
+export async function revisarNotificacionesPedidoCliente() {
+    if (!navigator.onLine) return;
+
+    const enviosPersistidos = typeof obtenerEnviosLocales === "function" ? obtenerEnviosLocales() : [];
+    const enviosLegacy = JSON.parse(localStorage.getItem("macondo_envios_cliente") || "[]");
+    const todosEnvios = [
+        ...(Array.isArray(enviosPersistidos) ? enviosPersistidos : []),
+        ...(Array.isArray(enviosLegacy) ? enviosLegacy : [])
+    ];
+
+    const idsRemitente = new Set(
+        todosEnvios
+            .filter(
+                (e) =>
+                    !["FINALIZADA", "FINALIZADO", "ENTREGADO", "CANCELADO"].includes(
+                        String(e?.estado || "").toUpperCase()
+                    )
+            )
+            .map((e) => String(e?.id || "").trim().replace(/^#+/, "").toUpperCase())
+            .filter(Boolean)
+    );
+
+    const idReceptorActivo = String(estadoCliente?.contratoEnRecepcionId || "")
+        .trim()
+        .replace(/^#+/, "")
+        .toUpperCase();
+
+    const contratosAMonitorear = new Set(idsRemitente);
+    if (idReceptorActivo) contratosAMonitorear.add(idReceptorActivo);
+
+    if (contratosAMonitorear.size === 0) return;
+
+    for (const idUpper of contratosAMonitorear) {
+        try {
+            const claveFb = sanitizarClaveFirebaseCliente(`#${idUpper}`);
+            const notif = await consultarNotificacionContrato(claveFb);
+            if (!notif || !notif.etapa || !notif.timestamp) continue;
+
+            const huella = `${idUpper}_${notif.etapa}_${notif.timestamp}`;
+            if (notificacionesMostradasCliente.has(huella)) continue;
+
+            notificacionesMostradasCliente.add(huella);
+            const esDestinatario = Boolean(idReceptorActivo) && idReceptorActivo === idUpper;
+
+            let mensaje = esDestinatario ? notif.mensajeDestinatario : notif.mensajeRemitente;
+            if (!mensaje) {
+                mensaje = esDestinatario
+                    ? `🛵 El mensajero llegó al destino para el envío #${idUpper}. Ten lista tu llave token.`
+                    : `🛵 El mensajero está en el punto de recogida para #${idUpper}.`;
+            }
+
+            mostrarBannerPresenciaMensajero(mensaje);
+
+            // Desbloquear automáticamente la recepción cuando el mensajero reporte llegada
+            if (esDestinatario) {
+                await buscarContratoEntrante(`#${idUpper}`);
+            }
+        } catch {
+            // Silencioso en caso de microcorte de red
+        }
+    }
+}
+
 export function iniciarMonitorNotificacionesPedidoCliente() {
     if ("Notification" in window && Notification.permission === "default") {
         Notification.requestPermission().catch(() => null);
     }
 
-    const revisar = async () => {
-        if (!navigator.onLine) return;
-
-        const enviosLocales = JSON.parse(localStorage.getItem("macondo_envios_cliente") || "[]");
-        const idsRemitente = new Set(
-            enviosLocales
-                .filter((e) => !["FINALIZADA", "FINALIZADO", "ENTREGADO", "CANCELADO"].includes(String(e?.estado || "").toUpperCase()))
-                .map((e) => String(e?.id || "").trim().replace(/^#+/, "").toUpperCase())
-                .filter(Boolean)
-        );
-
-        const idReceptorActivo = String(estadoCliente?.contratoEnRecepcionId || "")
-            .trim()
-            .replace(/^#+/, "")
-            .toUpperCase();
-
-        const contratosAMonitorear = new Set(idsRemitente);
-        if (idReceptorActivo) contratosAMonitorear.add(idReceptorActivo);
-
-        // Si el usuario no tiene pedidos activos ni recepción abierta, no hacer peticiones
-        if (contratosAMonitorear.size === 0) return;
-
-        for (const idUpper of contratosAMonitorear) {
-            try {
-                const claveFb = sanitizarClaveFirebaseCliente(`#${idUpper}`);
-                const notif = await consultarNotificacionContrato(claveFb);
-                if (!notif || !notif.etapa || !notif.timestamp) continue;
-
-                const huella = `${idUpper}_${notif.etapa}_${notif.timestamp}`;
-                if (notificacionesMostradasCliente.has(huella)) continue;
-
-                notificacionesMostradasCliente.add(huella);
-                const esDestinatario = Boolean(idReceptorActivo) && idReceptorActivo === idUpper;
-                const mensaje = esDestinatario ? notif.mensajeDestinatario : notif.mensajeRemitente;
-                if (mensaje) mostrarBannerPresenciaMensajero(mensaje);
-            } catch {
-                // Silencioso en caso de microcorte de red
-            }
-        }
-    };
-
-    revisar();
+    revisarNotificacionesPedidoCliente();
     if (window.__monitorNotifClienteInterval) {
         clearInterval(window.__monitorNotifClienteInterval);
     }
-    window.__monitorNotifClienteInterval = setInterval(revisar, 8000);
+    window.__monitorNotifClienteInterval = setInterval(revisarNotificacionesPedidoCliente, 5000);
 }
+
+const handlersUI = {
+    navegarVista: navegarVistaApp,
+    toggleSidebar,
+    cambiarRol: cambiarRolCliente,
+    seleccionarCategoriaNegocio,
+    filtrarNegociosAliados: renderizarNegociosAliadosUI,
+    abrirPedidoNegocio,
+    cerrarPedidoNegocio,
+    cambiarCantidadProductoNegocio,
+    actualizarResumenPedidoNegocio,
+    capturarGpsNegocio,
+    confirmarPedidoNegocioAliado: () => confirmarPedidoNegocioAliado(refrescarBitacoraYReceptor),
+    capturarGeolocalizacion,
+    calcularTarifaSoberanaReal,
+    recalcularSiActivo,
+    lanzarPedidoComun: () => {
+        if (!verificarRequisitosRemitentePGP()) {
+            alert("⚠️ Como Remitente debes activar primero tu Carné Digital PGP en 'Mi Perfil y Carné'.");
+            navegarVistaApp("vista-perfil");
+            return;
+        }
+        return lanzarPedidoComun(refrescarBitacoraYReceptor);
+    },
+    reiniciarFormularioCliente: () => reiniciarFormularioCliente(aplicarPreferenciasIniciales),
+    buscarContratoEntrante,
+    cargarContratoEnReceptor,
+    confirmarRecepcionDestinatario: () => confirmarRecepcionDestinatario(navegarVistaApp),
+    abrirEnEstacionRecepcion: (idEnvio) => abrirEnEstacionRecepcion(idEnvio, navegarVistaApp),
+    guardarPerfilCiudadano,
+    autocompletarDesdePerfil: () => autocompletarDesdePerfil(navegarVistaApp),
+    guardarConfiguraciones,
+    exportarDatosLocales,
+    limpiarHistorialEnvios: () => limpiarHistorialEnvios(refrescarBitacoraYReceptor),
+    guardarAprendizajePinMapa,
+    revisarNotificacionesPedidoCliente,
+    iniciarMonitorNotificacionesPedidoCliente
+};
 
 function registrarManejadoresGlobalesDeError() {
     window.addEventListener("error", (event) => {
@@ -272,13 +320,8 @@ async function inicializarAppCliente() {
 
         console.log("🧩 [CLIENTE_INIT]: Hidratando plantillas HTML modulares...");
         await cargarVistasModulares();
-        console.log(
-            "🧩 [CLIENTE_INIT]: Plantillas inyectadas. Verificando #form-perfil-ciudadano ->",
-            Boolean(document.getElementById("form-perfil-ciudadano"))
-        );
 
         inicializarConstructoresDireccionCliente();
-        console.log("🔗 [CLIENTE_INIT]: Registrando handlersUI ->", Object.keys(handlersUI));
         inicializarDelegacionEventosUI(handlersUI);
         inicializarNegociosAliados();
         cargarConfiguracionesUI();
@@ -286,7 +329,12 @@ async function inicializarAppCliente() {
         aplicarPreferenciasIniciales();
         inicializarMapaVerificacionCliente(() => recalcularSiActivo());
         renderizarMisEnviosUI(navegarVistaApp);
-        procesarEnlaceEntranteDestinatario(navegarVistaApp);
+
+        // Aplicar separación de rol (Remitente con PGP vs Destinatario con o sin PGP)
+        const rolInicial = detectarRolInicial();
+        aplicarModoRolCliente(rolInicial, navegarVistaApp);
+
+        await procesarEnlaceEntranteDestinatario(navegarVistaApp);
         iniciarMonitorNotificacionesPedidoCliente();
         registrarServiceWorkerSeguro();
 
@@ -307,4 +355,7 @@ if (document.readyState === "loading") {
 
 window.navegarVista = navegarVistaApp;
 window.toggleSidebar = toggleSidebar;
+window.aplicarModoRolCliente = (rol) => aplicarModoRolCliente(rol, navegarVistaApp);
+window.revisarNotificacionesPedidoCliente = revisarNotificacionesPedidoCliente;
+window.iniciarMonitorNotificacionesPedidoCliente = iniciarMonitorNotificacionesPedidoCliente;
 window.__MACONDO_CLIENTE__ = Object.freeze(handlersUI);

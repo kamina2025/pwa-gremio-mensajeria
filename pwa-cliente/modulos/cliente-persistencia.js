@@ -69,32 +69,46 @@ export async function consultarContratoEnFirebase(idContrato) {
     return null;
 }
 
-export async function notificarRecepcionEnFirebase(idContrato, fechaEntregaIso) {
-    if (!idContrato) return false;
+export async function notificarRecepcionEnFirebase(idContrato, fechaEntregaIso, actaRecepcion = null) {
+    if (!navigator.onLine || !idContrato) return false;
     const claveSegura = sanitizarClaveFirebase(idContrato);
 
-    try {
-        const [resTransito, resPool] = await Promise.all([
-            fetch(`${BASE_RTDB_URL}/transito_pedidos/${claveSegura}.json`, {
+    const patchPayload = {
+        estado: "ENTREGADO",
+        estadoOperativo: "ENTREGADO",
+        confirmadoPorDestinatario: true,
+        fechaConfirmacionDestinatario: fechaEntregaIso || new Date().toISOString(),
+        ultimaActualizacion: new Date().toISOString()
+    };
+
+    if (actaRecepcion && typeof actaRecepcion === "object") {
+        patchPayload.actaRecepcionDestinatario = actaRecepcion;
+    }
+
+    const nodosCandidatos = ["transito_pedidos", "finalizados_pedidos"];
+    for (const nodo of nodosCandidatos) {
+        try {
+            const checkResp = await fetch(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, { cache: "no-store" });
+            if (!checkResp.ok) continue;
+            const existente = await checkResp.json();
+            if (!existente || typeof existente !== "object") continue;
+
+            const patchResp = await fetch(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    estado: "ENTREGADO",
-                    estadoOperativo: "ENTREGADO",
-                    confirmadoPorDestinatario: true,
-                    fechaConfirmacionDestinatario: fechaEntregaIso
-                })
-            }),
-            fetch(`${BASE_RTDB_URL}/pool_pedidos/${claveSegura}.json`, {
-                method: "DELETE"
-            })
-        ]);
+                body: JSON.stringify(patchPayload)
+            });
 
-        return resTransito.ok || resPool.ok;
-    } catch (err) {
-        console.warn("⚠️ [FIREBASE_CLIENTE]: Confirmación guardada localmente:", err);
-        return false;
+            if (patchResp.ok) {
+                console.log(`✅ [FIREBASE_RECEPTOR]: Confirmación registrada en /${nodo}/${claveSegura}`);
+                return true;
+            }
+        } catch (err) {
+            console.warn(`⚠️ [FIREBASE_RECEPTOR]: Fallo actualizando /${nodo}/${claveSegura}:`, err);
+        }
     }
+
+    return false;
 }
 
 // ============================================================================

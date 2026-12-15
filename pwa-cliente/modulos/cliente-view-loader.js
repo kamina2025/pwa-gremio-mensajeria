@@ -3,7 +3,6 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-view-loader.js
  */
 
-// En pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-view-loader.js
 import { escaparHTML } from "./cliente-dom-utils.js";
 
 export async function cargarVistasModulares() {
@@ -28,6 +27,10 @@ export async function cargarVistasModulares() {
                     </article>`;
             }
         })
+    );
+
+    document.dispatchEvent(
+        new CustomEvent("macondo:vistas-cargadas", { detail: { total: secciones.length } })
     );
     console.log(`🧩 [VIEW_LOADER]: ${secciones.length} vistas modulares hidratadas en el DOM.`);
 }

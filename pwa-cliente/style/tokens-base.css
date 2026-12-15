@@ -1,0 +1,46 @@
+/* Ruta: pwa-gremio-mensajeria/pwa-cliente/style/tokens-base.css */
+:root {
+  /* Paleta Solarpunk: Bosque profundo, clorofila luminosa, oro solar y crema cálido */
+  --bg-canopy: #061511;
+  --bg-leaf: #0c241d;
+  --bg-leaf-elevated: #123329;
+  --bg-input: #071914;
+
+  --border-organic: #1d4d3e;
+  --border-glow: #34d399;
+
+  --solar-gold: #f6b93b;
+  --solar-amber: #ffd166;
+  --chlorophyll: #2ee59d;
+  --mint-soft: #a7f3d0;
+  --cream-text: #f3f7f2;
+  --sage-muted: #94b8ab;
+  --danger-coral: #ff6b6b;
+
+  --shadow-card: 0 10px 28px rgba(2, 12, 9, 0.45), inset 0 1px 0 rgba(167, 243, 208, 0.08);
+  --shadow-btn: 0 6px 18px rgba(46, 229, 157, 0.25);
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --radius-sm: 8px;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--bg-canopy);
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(246, 185, 59, 0.09) 0%, transparent 38%),
+    radial-gradient(circle at 88% 85%, rgba(46, 229, 157, 0.08) 0%, transparent 42%);
+  color: var(--cream-text);
+  font-family: var(--font-sans);
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}

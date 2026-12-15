@@ -7,10 +7,11 @@
     <meta name="theme-color" content="#071914" />
     <meta
       name="description"
-      content="Macondo Solar: mensajería ciudadana solidaria y domicilios a comercios locales con 0% comisión." />
+      content="Macondo Solar: mensajería ciudadana solidaria punto a punto con tarifa justa y cero intermediarios." />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>Macondo Solar · Envía, Recibe y Apoya Comercios Locales</title>
+    <title>Macondo Solar · Mensajería Ciudadana Punto a Punto</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -25,7 +26,7 @@
           <div class="brand-emblema" aria-hidden="true">🌿</div>
           <div>
             <span class="brand-titulo">MACONDO SOLAR</span>
-            <span class="brand-sub">Red Ciudadana y Aliados</span>
+            <span class="brand-sub">Red Ciudadana P2P</span>
           </div>
           <button type="button" class="btn-cerrar-sidebar" data-action="cerrar-sidebar" aria-label="Cerrar menú">
             ✕
@@ -37,7 +38,7 @@
             <span>☀️ Ecosistema Justo</span>
             <span class="pill-activa">0% COMISIÓN</span>
           </div>
-          <p class="energia-desc">Recibe envíos al instante o activa tu Carné PGP para despachar sin intermediarios.</p>
+          <p class="energia-desc">Recibe envíos al instante o activa tu Carné PGP para despachar punto a punto.</p>
         </div>
 
         <nav class="sidebar-nav" aria-label="Vistas principales">
@@ -50,11 +51,6 @@
             <span class="nav-texto">Solicitar Mensajero</span>
             <span class="nav-badge" id="badge-req-pgp-solicitar">PGP</span>
           </button>
-          <button type="button" class="nav-item" data-vista="vista-negocios" data-requiere-pgp="true">
-            <span class="nav-icono" aria-hidden="true">🏪</span>
-            <span class="nav-texto">Negocios Aliados</span>
-            <span class="nav-badge" id="badge-contador-aliados">PGP</span>
-          </button>
           <button type="button" class="nav-item" data-vista="vista-envios">
             <span class="nav-icono" aria-hidden="true">📦</span>
             <span class="nav-texto">Mis Envíos</span>
@@ -63,6 +59,11 @@
           <button type="button" class="nav-item" data-vista="vista-perfil">
             <span class="nav-icono" aria-hidden="true">🌻</span>
             <span class="nav-texto">Mi Perfil y Carné</span>
+          </button>
+          <button type="button" class="nav-item nav-item-pronto" data-vista="vista-negocios">
+            <span class="nav-icono" aria-hidden="true">🏪</span>
+            <span class="nav-texto">Negocios Aliados</span>
+            <span class="nav-badge badge-pronto" id="badge-contador-aliados">PRONTO</span>
           </button>
           <button type="button" class="nav-item" data-vista="vista-config">
             <span class="nav-icono" aria-hidden="true">⚙️</span>
@@ -92,7 +93,7 @@
               ☰
             </button>
             <div class="topbar-titulos">
-              <span class="topbar-kicker">COMERCIO LOCAL Y MENSAJERÍA SOLIDARIA</span>
+              <span class="topbar-kicker">MENSAJERÍA SOLIDARIA PUNTO A PUNTO</span>
               <h1 id="topbar-titulo-vista">Recibir / Rastrear</h1>
             </div>
           </div>
@@ -145,10 +146,6 @@
             <span class="tab-ico" aria-hidden="true">🚲</span>
             <span class="tab-lbl">Enviar</span>
           </button>
-          <button type="button" class="bottom-tab" data-vista="vista-negocios" data-requiere-pgp="true">
-            <span class="tab-ico" aria-hidden="true">🏪</span>
-            <span class="tab-lbl">Aliados</span>
-          </button>
           <button type="button" class="bottom-tab" data-vista="vista-envios">
             <span class="tab-ico" aria-hidden="true">📦</span>
             <span class="tab-lbl">Bitácora</span>
@@ -156,6 +153,10 @@
           <button type="button" class="bottom-tab" data-vista="vista-perfil">
             <span class="tab-ico" aria-hidden="true">🌻</span>
             <span class="tab-lbl">Carné</span>
+          </button>
+          <button type="button" class="bottom-tab bottom-tab-pronto" data-vista="vista-negocios">
+            <span class="tab-ico" aria-hidden="true">🏪</span>
+            <span class="tab-lbl">Pronto</span>
           </button>
         </nav>
       </div>

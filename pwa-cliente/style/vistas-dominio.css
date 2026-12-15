@@ -1,0 +1,610 @@
+/* Ruta: pwa-gremio-mensajeria/pwa-cliente/style/vistas-dominio.css */
+
+/* MAPA DE VERIFICACIÓN */
+.mapa-verificacion-box {
+  width: 100%;
+  height: 240px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-organic);
+  overflow: hidden;
+  background: var(--bg-input);
+}
+
+/* PANEL DE COTIZACIÓN TRANSPARENTE */
+.panel-cotizacion-solar {
+  margin-top: 16px;
+  background: rgba(6, 21, 17, 0.85);
+  border: 1px solid rgba(46, 229, 157, 0.4);
+  border-radius: var(--radius-md);
+  padding: 15px;
+}
+
+.cotizacion-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cotizacion-titulo {
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: var(--solar-amber);
+}
+
+.pill-telemetria {
+  font-size: 0.72rem;
+  background: rgba(46, 229, 157, 0.15);
+  color: var(--chlorophyll);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.comparativa-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+@media (max-width: 560px) {
+  .comparativa-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.comp-box {
+  background: var(--bg-leaf);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+}
+
+.comp-justo {
+  border-color: var(--chlorophyll);
+  background: rgba(46, 229, 157, 0.08);
+}
+
+.comp-lbl {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--sage-muted);
+  margin-bottom: 3px;
+}
+
+.comp-val {
+  font-size: 0.95rem;
+  color: var(--cream-text);
+}
+
+.comp-val.tachado {
+  text-decoration: line-through;
+  color: var(--danger-coral);
+}
+
+.comp-justo .comp-val {
+  color: var(--chlorophyll);
+  font-size: 1.05rem;
+}
+
+.comp-ahorro .comp-val {
+  color: var(--solar-amber);
+}
+
+.desglose-caja {
+  background: rgba(18, 51, 41, 0.55);
+  border-left: 3px solid var(--solar-gold);
+  border-radius: var(--radius-sm);
+  padding: 11px 12px;
+  font-size: 0.8rem;
+}
+
+.desglose-caja h3 {
+  font-size: 0.8rem;
+  color: var(--solar-amber);
+  margin-bottom: 7px;
+}
+
+.desglose-linea {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 3px 0;
+  color: var(--cream-text);
+}
+
+.desglose-destacado {
+  font-weight: 800;
+  margin-top: 3px;
+}
+
+.desglose-destacado.verde span:last-child { color: var(--chlorophyll); }
+.desglose-destacado.dorado span:last-child { color: var(--solar-amber); }
+
+.desglose-divider {
+  border-top: 1px dashed var(--border-organic);
+  margin: 6px 0;
+}
+
+.nota-etica {
+  margin-top: 10px;
+  font-size: 0.74rem;
+  color: var(--sage-muted);
+  line-height: 1.4;
+}
+
+/* ESTACIÓN DE RECEPCIÓN (DESTINATARIO INTEGRADO) */
+.chips-rapidos-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.telemetria-recepcion-box {
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.rec-fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 0.83rem;
+}
+
+.rec-lbl {
+  color: var(--sage-muted);
+  flex-shrink: 0;
+}
+
+.rec-val {
+  color: var(--cream-text);
+  text-align: right;
+}
+
+.rec-val.verde { color: var(--chlorophyll); }
+.rec-val.dorado { color: var(--solar-amber); }
+
+.bloque-token-solarpunk {
+  background: rgba(46, 229, 157, 0.06);
+  border: 1px dashed var(--chlorophyll);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  text-align: center;
+}
+
+.token-titulo {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--solar-amber);
+  letter-spacing: 0.5px;
+}
+
+.token-visor-solar {
+  background: var(--bg-input);
+  border: 1px solid var(--chlorophyll);
+  color: var(--chlorophyll);
+  font-family: var(--font-mono);
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: 2px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 16px rgba(46, 229, 157, 0.18);
+  user-select: all;
+}
+
+/* VISTA MIS ENVÍOS */
+.metricas-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.metrica-card {
+  background: var(--bg-leaf);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-md);
+  padding: 14px 12px;
+  text-align: center;
+}
+
+.metrica-num {
+  display: block;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--solar-amber);
+}
+
+.metrica-lbl {
+  font-size: 0.72rem;
+  color: var(--sage-muted);
+}
+
+.lista-envios-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.envio-item-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-md);
+  padding: 14px;
+}
+
+.envio-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.envio-estado-pill {
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(246, 185, 59, 0.16);
+  color: var(--solar-amber);
+}
+
+.envio-estado-pill.entregado {
+  background: rgba(46, 229, 157, 0.16);
+  color: var(--chlorophyll);
+}
+
+.envio-ruta {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+
+.envio-acciones-mini {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lista-guia-solar {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: var(--sage-muted);
+  line-height: 1.45;
+}
+
+.lista-guia-solar strong {
+  color: var(--mint-soft);
+}
+
+.lista-guia-solar code {
+  font-family: var(--font-mono);
+  color: var(--chlorophyll);
+  background: rgba(46, 229, 157, 0.1);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* VISTA PERFIL Y CONFIGURACIONES */
+.perfil-cabecera {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-organic);
+}
+
+.perfil-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(246, 185, 59, 0.25), rgba(46, 229, 157, 0.2));
+  border: 1px solid var(--solar-gold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.7rem;
+}
+
+.config-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.config-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-md);
+}
+
+.config-item strong {
+  display: block;
+  font-size: 0.86rem;
+  color: var(--cream-text);
+  margin-bottom: 2px;
+}
+
+.config-item p {
+  font-size: 0.75rem;
+  color: var(--sage-muted);
+}
+
+/* SECCIÓN NEGOCIOS ALIADOS Y ROADMAP */
+.filtros-categorias-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chip-filtro {
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  color: var(--sage-muted);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: all 0.2s ease;
+}
+
+.chip-filtro.active,
+.chip-filtro:hover {
+  background: rgba(46, 229, 157, 0.16);
+  border-color: var(--chlorophyll);
+  color: var(--chlorophyll);
+}
+
+.negocios-aliados-grid,
+.catalogo-items-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+@media (min-width: 640px) {
+  .negocios-aliados-grid,
+  .catalogo-items-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.negocio-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 0.2s ease, transform 0.15s ease;
+}
+
+.negocio-card:hover {
+  border-color: var(--solar-gold);
+  transform: translateY(-2px);
+}
+
+.negocio-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.negocio-titulo {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--cream-text);
+}
+
+.negocio-cat-tag {
+  display: inline-block;
+  font-size: 0.68rem;
+  color: var(--solar-amber);
+  margin-top: 2px;
+}
+
+.badge-pgp-score {
+  background: rgba(46, 229, 157, 0.14);
+  border: 1px solid rgba(46, 229, 157, 0.45);
+  color: var(--chlorophyll);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.negocio-emblemas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.emblema-pgp {
+  font-size: 0.68rem;
+  background: rgba(246, 185, 59, 0.12);
+  color: var(--solar-amber);
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.negocio-dir {
+  font-size: 0.76rem;
+  color: var(--sage-muted);
+}
+
+.negocio-pgp-hash {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: #679484;
+}
+
+.card-pedido-negocio {
+  border-color: var(--solar-gold);
+}
+
+.negocio-meta-bar {
+  font-size: 0.78rem;
+  color: var(--mint-soft);
+  background: var(--bg-input);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-organic);
+}
+
+.item-carta-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.item-carta-info strong {
+  display: block;
+  font-size: 0.83rem;
+  color: var(--cream-text);
+}
+
+.item-carta-info span {
+  font-size: 0.76rem;
+  color: var(--chlorophyll);
+  font-weight: 700;
+}
+
+.item-carta-controles {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-qty {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border-organic);
+  background: var(--bg-leaf);
+  color: var(--cream-text);
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.qty-valor {
+  min-width: 18px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.coming-soon-card {
+  border-color: rgba(246, 185, 59, 0.45);
+}
+
+.coming-soon-hero {
+  text-align: center;
+  padding: 16px 10px 6px;
+}
+
+.coming-soon-orb {
+  font-size: 2.4rem;
+  margin-bottom: 8px;
+}
+
+.coming-soon-hero h3 {
+  font-size: 1.05rem;
+  color: var(--solar-amber);
+  margin-bottom: 8px;
+}
+
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .roadmap-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.roadmap-item {
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.roadmap-item strong {
+  font-size: 0.82rem;
+  color: var(--chlorophyll);
+}
+
+.roadmap-item span {
+  font-size: 0.75rem;
+  color: var(--sage-muted);
+  line-height: 1.4;
+}
+
+/* UTILIDADES ÚNICAS Y ACCESIBILIDAD */
+.m-0 { margin: 0; }
+.mt-1 { margin-top: 4px; }
+.mb-2 { margin-bottom: 6px; }
+.mb-3 { margin-bottom: 12px; }
+.mt-3 { margin-top: 12px; }
+.mt-4 { margin-top: 16px; }
+.negocio-nombre-destacado { font-style: normal; color: var(--solar-amber); }
+.select-config-pago { max-width: 220px; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

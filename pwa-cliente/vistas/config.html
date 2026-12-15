@@ -31,9 +31,13 @@
     <div class="config-item">
       <div>
         <strong>Respaldo de datos Local-First</strong>
-        <p>Descarga tu respaldo cifrado (.macondo) o historial JSON desde tu dispositivo.</p>
+        <p>Exporta o restaura tu respaldo cifrado (.macondo) o historial JSON desde tu dispositivo.</p>
       </div>
-      <button type="button" class="btn-pill-accion" data-action="exportar-datos">⬇️ Exportar Respaldo</button>
+      <div class="card-header-actions">
+        <button type="button" class="btn-pill-accion" data-action="exportar-datos">⬇️ Exportar</button>
+        <button type="button" class="btn-pill-accion" data-action="importar-datos">⬆️ Importar</button>
+        <input type="file" id="input-importar-respaldo" accept=".json,.macondo" class="sr-only" />
+      </div>
     </div>
 
     <div class="config-item config-peligro">

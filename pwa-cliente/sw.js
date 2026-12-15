@@ -4,7 +4,7 @@
  * Estrategia: App Shell Precache + Stale-While-Revalidate + Bypass Firebase RTDB & Geocoding
  */
 const CACHE_PREFIX = "macondo-cliente-solar-";
-const CACHE_NAME = `${CACHE_PREFIX}v2.5.1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2.7.0`;
 const PRECACHE_TIMEOUT_MS = 8000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -22,10 +22,16 @@ const CORE_ASSETS = [
   "./",
   "./index.html",
   "./style.css",
+  "./style/tokens-base.css",
+  "./style/app-shell.css",
+  "./style/componentes-solar.css",
+  "./style/vistas-dominio.css",
   "./script.js",
   "./manifest.json",
 
   // Subsistemas Modulares Cliente ES6
+  "./modulos/handshake-pedido-cliente.js",
+  "./modulos/cliente-rol-guard.js",
   "./modulos/cliente-config.js",
   "./modulos/cliente-persistencia.js",
   "./modulos/cliente-tarifas-gps.js",
@@ -123,6 +129,7 @@ self.addEventListener("activate", (event) => {
       .then(() => self.clients.claim())
   );
 });
+
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
@@ -155,12 +162,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navegación HTML: soporta enlaces compartidos con ?track= y ?data= aun sin internet
+  // Navegación HTML: soporta enlaces compartidos con ?track=, ?vista= y ?data= aun sin internet
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
         .then((networkRes) => {
-          if (networkRes && networkRes.ok) {
+          if (networkRes && networkRes.ok && networkRes.type === "basic") {
             const clone = networkRes.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", clone));
           }

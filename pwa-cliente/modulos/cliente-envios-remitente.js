@@ -56,14 +56,89 @@ function construirFirmaConsulta(textoEstandar, estructura) {
     return `${textoNorm}|${barrioNorm}`;
 }
 
+export function completarPasoSolicitar(elemento) {
+    const pasoActual = Number(elemento?.dataset?.pasoActual || 1);
+    const pasoSiguiente = Number(elemento?.dataset?.pasoSiguiente || pasoActual + 1);
+    const detailsActual = document.getElementById(`paso-solicitar-${pasoActual}`);
+    if (!detailsActual) return;
+
+    const campos = Array.from(detailsActual.querySelectorAll("input, select, textarea"));
+    for (const campo of campos) {
+        if (!campo.checkValidity()) {
+            campo.reportValidity();
+            return;
+        }
+    }
+
+    const resumenEl = document.getElementById(`resumen-paso-${pasoActual}`);
+    const badgeEl = document.getElementById(`badge-paso-${pasoActual}`);
+
+    if (pasoActual === 1 && resumenEl) {
+        const nom = document.getElementById("remitente-nombre")?.value.trim() || "";
+        const dir = document.getElementById("comun-origen")?.value.trim() || "";
+        resumenEl.textContent = `${nom} · ${dir}`;
+    } else if (pasoActual === 2 && resumenEl) {
+        const nom = document.getElementById("destinatario-nombre")?.value.trim() || "";
+        const dir = document.getElementById("comun-destino")?.value.trim() || "";
+        resumenEl.textContent = `${nom} · ${dir}`;
+    } else if (pasoActual === 3 && resumenEl) {
+        resumenEl.textContent = "Coordenadas A → B verificadas en mapa";
+    }
+
+    if (badgeEl) {
+        badgeEl.textContent = "✓ Guardado";
+        badgeEl.classList.remove("pendiente");
+        badgeEl.classList.add("completado");
+    }
+
+    detailsActual.open = false;
+    const detailsSiguiente = document.getElementById(`paso-solicitar-${pasoSiguiente}`);
+    if (detailsSiguiente) {
+        detailsSiguiente.open = true;
+        const badgeSig = document.getElementById(`badge-paso-${pasoSiguiente}`);
+        if (badgeSig && !badgeSig.classList.contains("completado")) {
+            badgeSig.textContent = "En curso";
+            badgeSig.classList.add("pendiente");
+        }
+
+        if (pasoSiguiente === 3) {
+            requestAnimationFrame(() => {
+                window.dispatchEvent(new Event("resize"));
+                window.mapaVerificacionCliente?.invalidateSize?.();
+            });
+        }
+
+        detailsSiguiente.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+}
+
+export function reiniciarAcordeonesSolicitar() {
+    const textosDefault = {
+        1: "Completa los datos de origen",
+        2: "Pendiente de registro",
+        3: "OpenStreetMap · Cali",
+        4: "Carga, pago y publicación"
+    };
+    const badgesDefault = { 1: "En curso", 2: "Paso 2", 3: "Mapa", 4: "Final" };
+
+    [1, 2, 3, 4].forEach((n) => {
+        const det = document.getElementById(`paso-solicitar-${n}`);
+        const res = document.getElementById(`resumen-paso-${n}`);
+        const bdg = document.getElementById(`badge-paso-${n}`);
+        if (det) det.open = n === 1;
+        if (res) res.textContent = textosDefault[n];
+        if (bdg) {
+            bdg.textContent = badgesDefault[n];
+            bdg.className = `acordeon-estado-badge${n === 1 ? " pendiente" : ""}`;
+        }
+    });
+}
+
 export function guardarAprendizajePinMapa(tipoPunto, lat, lng, inmediato = false) {
     const inputId = tipoPunto === "ORIGEN" ? "comun-origen" : "comun-destino";
     const inputEl = document.getElementById(inputId);
     const direccion = inputEl?.value?.trim();
-    if (!direccion || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-        console.warn(`⚠️ [GEO_DB_LEARN]: Datos insuficientes para aprender pin ${tipoPunto}.`, { direccion, lat, lng });
-        return;
-    }
+    if (!direccion || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
 
     const latFixed = Number(lat.toFixed(6));
     const lngFixed = Number(lng.toFixed(6));
@@ -74,10 +149,6 @@ export function guardarAprendizajePinMapa(tipoPunto, lat, lng, inmediato = false
     const persistir = () => {
         ultimasCoordsAprendidas[tipoPunto] = firmaActual;
         const estructura = obtenerEstructuraDesdeInput(inputEl) || {};
-        console.log(
-            `📌 [GEO_DB_LEARN]: Guardando punto verificado ${tipoPunto} -> "${direccion}" (${latFixed}, ${lngFixed})`
-        );
-
         registrarCoordenadaVerificada({
             direccion,
             estructura,
@@ -100,8 +171,6 @@ export function guardarAprendizajePinMapa(tipoPunto, lat, lng, inmediato = false
 }
 
 export function inicializarConstructoresDireccionCliente() {
-    console.log("🧭 [GEO_BUILDER]: Montando constructores estructurados de dirección...");
-
     montarConstructorDireccion({
         contenedorId: "builder-comun-origen",
         inputDestinoId: "comun-origen",
@@ -113,8 +182,6 @@ export function inicializarConstructoresDireccionCliente() {
             ultimaFirmaConsulta.ORIGEN = firma;
 
             const ticket = ++secuenciaGeocoding.ORIGEN;
-            console.log(`🔍 [GEO_BUILDER_ORIGEN #${ticket}]: Consultando -> "${textoEstandar}"`, estructura);
-
             const logEl = document.getElementById("geo-log-origen");
             if (logEl) {
                 logEl.textContent = "🧭 Ubicando dirección en Cali...";
@@ -122,16 +189,10 @@ export function inicializarConstructoresDireccionCliente() {
             }
 
             const coords = await geocodificarDireccionEstructuradaCali(estructura, textoEstandar);
-            if (ticket !== secuenciaGeocoding.ORIGEN) {
-                console.log(`⏭️ [GEO_BUILDER_ORIGEN #${ticket}]: Respuesta rezagada descartada.`);
-                return;
-            }
+            if (ticket !== secuenciaGeocoding.ORIGEN) return;
 
             if (coords) {
                 estadoCliente.coordsOrigen = { lat: coords.lat, lon: coords.lon };
-                console.log(
-                    `✅ [GEO_BUILDER_ORIGEN #${ticket}]: Ubicado vía ${coords.fuente} -> (${coords.lat}, ${coords.lon}) [${coords.queryUsada}]`
-                );
                 if (logEl) {
                     logEl.textContent = `🌿 Origen fijado (${coords.fuente}): ${coords.queryUsada}`;
                     logEl.style.color = "var(--chlorophyll)";
@@ -140,7 +201,6 @@ export function inicializarConstructoresDireccionCliente() {
                 recalcularSiActivo();
             } else {
                 ultimaFirmaConsulta.ORIGEN = "";
-                console.warn(`⚠️ [GEO_BUILDER_ORIGEN #${ticket}]: Sin coincidencia exacta para "${textoEstandar}".`);
                 if (logEl) {
                     logEl.textContent = "⚠️ Cruce no hallado; ajusta el pin A manualmente en el mapa.";
                     logEl.style.color = "var(--danger-coral)";
@@ -160,8 +220,6 @@ export function inicializarConstructoresDireccionCliente() {
             ultimaFirmaConsulta.DESTINO = firma;
 
             const ticket = ++secuenciaGeocoding.DESTINO;
-            console.log(`🔍 [GEO_BUILDER_DESTINO #${ticket}]: Consultando -> "${textoEstandar}"`, estructura);
-
             const logEl = document.getElementById("geo-log-destino");
             if (logEl) {
                 logEl.textContent = "🧭 Ubicando dirección en Cali...";
@@ -169,16 +227,10 @@ export function inicializarConstructoresDireccionCliente() {
             }
 
             const coords = await geocodificarDireccionEstructuradaCali(estructura, textoEstandar);
-            if (ticket !== secuenciaGeocoding.DESTINO) {
-                console.log(`⏭️ [GEO_BUILDER_DESTINO #${ticket}]: Respuesta rezagada descartada.`);
-                return;
-            }
+            if (ticket !== secuenciaGeocoding.DESTINO) return;
 
             if (coords) {
                 estadoCliente.coordsDestino = { lat: coords.lat, lon: coords.lon };
-                console.log(
-                    `✅ [GEO_BUILDER_DESTINO #${ticket}]: Ubicado vía ${coords.fuente} -> (${coords.lat}, ${coords.lon}) [${coords.queryUsada}]`
-                );
                 if (logEl) {
                     logEl.textContent = `🌿 Destino fijado (${coords.fuente}): ${coords.queryUsada}`;
                     logEl.style.color = "var(--chlorophyll)";
@@ -187,7 +239,6 @@ export function inicializarConstructoresDireccionCliente() {
                 recalcularSiActivo();
             } else {
                 ultimaFirmaConsulta.DESTINO = "";
-                console.warn(`⚠️ [GEO_BUILDER_DESTINO #${ticket}]: Sin coincidencia exacta para "${textoEstandar}".`);
                 if (logEl) {
                     logEl.textContent = "⚠️ Cruce no hallado; ajusta el pin B manualmente en el mapa.";
                     logEl.style.color = "var(--danger-coral)";
@@ -207,8 +258,6 @@ export function inicializarConstructoresDireccionCliente() {
             ultimaFirmaConsulta.NEGOCIO = firma;
 
             const ticket = ++secuenciaGeocoding.NEGOCIO;
-            console.log(`🔍 [GEO_BUILDER_NEGOCIO #${ticket}]: Consultando entrega -> "${textoEstandar}"`, estructura);
-
             const logEl = document.getElementById("geo-log-negocio");
             if (logEl) {
                 logEl.textContent = "🧭 Calculando distancia real al comercio...";
@@ -220,16 +269,24 @@ export function inicializarConstructoresDireccionCliente() {
 
             if (coords) {
                 estadoCliente.coordsNegocioCliente = { lat: coords.lat, lon: coords.lon };
-                console.log(`✅ [GEO_BUILDER_NEGOCIO #${ticket}]: Ubicado vía ${coords.fuente} -> (${coords.lat}, ${coords.lon})`);
                 if (logEl) {
                     logEl.textContent = `🌿 Entrega ubicada (${coords.fuente}): ${coords.queryUsada}`;
                     logEl.style.color = "var(--chlorophyll)";
                 }
             } else {
                 ultimaFirmaConsulta.NEGOCIO = "";
-                console.warn(`⚠️ [GEO_BUILDER_NEGOCIO #${ticket}]: No se pudo geocodificar "${textoEstandar}".`);
             }
             await actualizarResumenPedidoNegocio();
+        }
+    });
+
+    // Asegurar recálculo de Leaflet si el usuario abre manualmente el acordeón Paso 03
+    document.getElementById("paso-solicitar-3")?.addEventListener("toggle", (e) => {
+        if (e.target.open) {
+            requestAnimationFrame(() => {
+                window.dispatchEvent(new Event("resize"));
+                window.mapaVerificacionCliente?.invalidateSize?.();
+            });
         }
     });
 }
@@ -239,7 +296,6 @@ export async function capturarGeolocalizacion(campo) {
     const inputElemento = document.getElementById(`comun-${campo}`);
     if (!logElemento || !inputElemento) return;
 
-    console.log(`🛰️ [GPS_SENSOR]: Solicitando coordenadas satelitales para '${campo}'...`);
     logElemento.textContent = "🛰️ Sincronizando coordenadas satelitales...";
     logElemento.style.color = "var(--solar-amber)";
 
@@ -258,21 +314,18 @@ export async function capturarGeolocalizacion(campo) {
 
         inputElemento.value = `${coords.lat}, ${coords.lon}`;
         sincronizarValorEnConstructor(`comun-${campo}`, inputElemento.value);
-        console.log(`✅ [GPS_SENSOR]: '${campo}' fijado -> (${coords.lat}, ${coords.lon}) +/- ${coords.precision}m`);
 
         logElemento.textContent = `🌿 Ubicación fijada (+/- ${coords.precision} m)`;
         logElemento.style.color = "var(--chlorophyll)";
         await actualizarMapaVerificacionCliente();
         recalcularSiActivo();
-    } catch (err) {
-        console.warn(`⚠️ [GPS_SENSOR]: Error capturando GPS para '${campo}':`, err);
+    } catch {
         logElemento.textContent = "⚠️ No se obtuvo señal GPS. Escribe la dirección manualmente.";
         logElemento.style.color = "var(--danger-coral)";
     }
 }
 
 export async function calcularTarifaSoberanaReal() {
-    console.log("🧮 [TARIFA_SOBERANA]: Iniciando cálculo de tarifa...");
     const remNombre = document.getElementById("remitente-nombre")?.value.trim() || "";
     const remTel = limpiarTelefonoColombia(document.getElementById("remitente-tel")?.value);
     const origen = document.getElementById("comun-origen")?.value.trim() || "";
@@ -283,27 +336,16 @@ export async function calcularTarifaSoberanaReal() {
     const tipoEnvio = document.getElementById("comun-tipo-envio")?.value || "paquete_pequeno";
 
     if (!remNombre || !remTel || !origen || !destNombre || !destTel || !destino || !carga) {
-        console.warn("⚠️ [TARIFA_SOBERANA]: Campos obligatorios incompletos en formulario.", {
-            remNombre: Boolean(remNombre),
-            remTel: Boolean(remTel),
-            origen: Boolean(origen),
-            destNombre: Boolean(destNombre),
-            destTel: Boolean(destTel),
-            destino: Boolean(destino),
-            carga: Boolean(carga)
-        });
         alert("🌿 Completa los datos de recogida, entrega y descripción del paquete para calcular tu envío.");
         return;
     }
 
     if (!esCelularColombiaValido(remTel) || !esCelularColombiaValido(destTel)) {
-        console.warn("⚠️ [TARIFA_SOBERANA]: Número de WhatsApp inválido.", { remTel, destTel });
         alert("📱 Verifica los números de WhatsApp: deben tener 10 dígitos y empezar en 3 (ej. 3001234567).");
         return;
     }
 
     if (!estadoCliente.coordsOrigen || !estadoCliente.coordsDestino) {
-        console.log("🗺️ [TARIFA_SOBERANA]: Sincronizando coordenadas faltantes antes de liquidar...");
         await sincronizarDireccionesConMapa(false);
     }
 
@@ -323,14 +365,6 @@ export async function calcularTarifaSoberanaReal() {
     const cot = calcularLiquidacionTrayecto(distanciaKm, recargoTipo);
     estadoCliente.ultimaCotizacion = cot;
 
-    console.log("💚 [TARIFA_SOBERANA]: Liquidación calculada ->", {
-        distanciaKm,
-        fuenteTelemetria,
-        totalClienteCop: cot.totalClienteCop,
-        honorarioMensajeroCop: cot.honorarioMensajeroCop,
-        ahorroReal: cot.ahorroReal
-    });
-
     setTextoSeguro("badge-telemetria-ruta", `${fuenteTelemetria} · ~${cot.minutosEstimados} min`);
     setTextoSeguro("precio-corpo", `$${cot.tarifaCorporativa.toLocaleString("es-CO")} COP`);
     setTextoSeguro("precio-macondo", `$${cot.totalClienteCop.toLocaleString("es-CO")} COP`);
@@ -347,7 +381,6 @@ export async function calcularTarifaSoberanaReal() {
     const btnLanzar = document.getElementById("btn-comun-lanzar");
     if (modulo) modulo.style.display = "block";
 
-    // Habilitar publicación únicamente si el Remitente posee Carné PGP activo
     const tieneCarneRemitente = verificarRequisitosRemitentePGP();
     if (btnLanzar) btnLanzar.disabled = !tieneCarneRemitente;
 }
@@ -361,17 +394,18 @@ export function recalcularSiActivo() {
     }
 }
 
-export async function lanzarPedidoComun(onPedidoCreado) {
-    if (despachandoContrato) {
-        console.warn("⏳ [POOL_TX]: Despacho en curso, ignorando doble envío.");
-        return;
-    }
+export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
+    if (despachandoContrato) return;
 
     const carneRemitente = obtenerCarnePGPLocal();
     if (!carneRemitente) {
         verificarRequisitosRemitentePGP(null);
         alert("⚠️ Como Remitente debes crear o activar primero tu Carné Digital PGP en 'Mi Perfil y Carné'.");
-        window.navegarVista?.("vista-perfil");
+        if (typeof navegarFn === "function") {
+            navegarFn("vista-perfil");
+        } else {
+            window.navegarVista?.("vista-perfil");
+        }
         return;
     }
 
@@ -383,7 +417,6 @@ export async function lanzarPedidoComun(onPedidoCreado) {
     const remTelLimpio = limpiarTelefonoColombia(document.getElementById("remitente-tel")?.value);
     const destTelLimpio = limpiarTelefonoColombia(document.getElementById("destinatario-tel")?.value);
     if (!esCelularColombiaValido(remTelLimpio) || !esCelularColombiaValido(destTelLimpio)) {
-        console.warn("⚠️ [POOL_TX]: Teléfono inválido al lanzar pedido.", { remTelLimpio, destTelLimpio });
         alert("📱 Verifica los números de WhatsApp antes de lanzar el pedido (10 dígitos empezando en 3).");
         return;
     }
@@ -435,7 +468,6 @@ export async function lanzarPedidoComun(onPedidoCreado) {
         fechaCreacion: new Date().toISOString()
     };
 
-    // Firmar criptográficamente el contrato con el Carné PGP del Remitente
     if (window.MacondoIdentidad?.generarSelloPedidoCliente) {
         try {
             const selloPgp = await window.MacondoIdentidad.generarSelloPedidoCliente(payloadPedido);
@@ -453,8 +485,6 @@ export async function lanzarPedidoComun(onPedidoCreado) {
             console.warn("⚠️ [HANDSHAKE_FIRMA_PEDIDO]:", err);
         }
     }
-
-    console.log(`🚀 [POOL_TX]: Despachando contrato firmado ${idContrato} ->`, payloadPedido);
 
     if (estadoCliente.coordsOrigen) {
         guardarAprendizajePinMapa("ORIGEN", estadoCliente.coordsOrigen.lat, estadoCliente.coordsOrigen.lon, true);
@@ -489,10 +519,8 @@ export async function lanzarPedidoComun(onPedidoCreado) {
         } else {
             try {
                 await guardarPedidoEnPool(payloadPedido, true);
-                console.log(`✅ [POOL_SYNC]: Contrato ${idContrato} sincronizado en Pool.`);
                 if (consolaLogs) consolaLogs.textContent += "✅ [POOL_SYNC]: Contrato firmado visible para mensajeros.\n";
-            } catch (err) {
-                console.warn(`⚠️ [OFFLINE_LOCAL]: Fallo sync nube para ${idContrato}:`, err);
+            } catch {
                 if (consolaLogs) {
                     consolaLogs.textContent +=
                         "⚠️ [OFFLINE_LOCAL]: Guardado localmente; listo para compartir por WhatsApp.\n";
@@ -513,7 +541,6 @@ export async function lanzarPedidoComun(onPedidoCreado) {
 }
 
 function mostrarConfirmacionEnvio(pedido) {
-    console.log("🎉 [POOL_TX]: Mostrando panel de confirmación para contrato ->", pedido.id);
     const panel = document.getElementById("panel-contrato-activo");
     const btnWaMensajero = document.getElementById("btn-whatsapp-directo");
     const btnWaDestinatario = document.getElementById("btn-whatsapp-destinatario");
@@ -538,7 +565,6 @@ function mostrarConfirmacionEnvio(pedido) {
 }
 
 export function reiniciarFormularioCliente(onPostReinicio) {
-    console.log("🧹 [CLIENTE_FORM]: Reiniciando formulario de envío...");
     ["comun-origen", "destinatario-nombre", "destinatario-tel", "comun-destino", "comun-carga"].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.value = "";
@@ -546,6 +572,7 @@ export function reiniciarFormularioCliente(onPostReinicio) {
 
     sincronizarValorEnConstructor("comun-origen", "");
     sincronizarValorEnConstructor("comun-destino", "");
+    reiniciarAcordeonesSolicitar();
 
     secuenciaGeocoding.ORIGEN++;
     secuenciaGeocoding.DESTINO++;

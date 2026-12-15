@@ -57,6 +57,13 @@ async function asegurarLeafletCargado() {
 }
 
 function asegurarContenedorMapaDOM() {
+    // 1. Si solicitar.html ya incluye #mapa-verificacion-cliente (Paso 03), reutilizarlo sin duplicar IDs
+    const mapaPreRenderizado = document.getElementById("mapa-verificacion-cliente");
+    if (mapaPreRenderizado) {
+        return mapaPreRenderizado.parentElement || mapaPreRenderizado;
+    }
+
+    // 2. Fallback dinámico si el parcial HTML aún no define el contenedor
     let wrapper = document.getElementById("bloque-mapa-verificacion-cliente");
     if (wrapper) return wrapper;
 
@@ -151,6 +158,7 @@ export async function actualizarMapaVerificacionCliente() {
 
     if (!mapaVerificacion) {
         mapaVerificacion = window.L.map(canvas, { zoomControl: true }).setView(CALI_CENTRO, 13);
+        window.mapaVerificacionCliente = mapaVerificacion;
 
         window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
             attribution: "&copy; OpenStreetMap contributors",

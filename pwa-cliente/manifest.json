@@ -15,13 +15,13 @@
       "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23061511'/%3E%3Ccircle cx='256' cy='256' r='190' fill='%230c241d' stroke='%23f6b93b' stroke-width='16'/%3E%3Cpath d='M256 116c-64 52-96 112-96 168 0 53 43 96 96 96s96-43 96-96c0-56-32-116-96-168z' fill='%232ee59d'/%3E%3Cpath d='M256 156v204M256 236l-44-36M256 284l48-38' stroke='%23061511' stroke-width='16' stroke-linecap='round'/%3E%3C/svg%3E",
       "sizes": "192x192",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%23061511'/%3E%3Ccircle cx='256' cy='256' r='190' fill='%230c241d' stroke='%23f6b93b' stroke-width='16'/%3E%3Cpath d='M256 116c-64 52-96 112-96 168 0 53 43 96 96 96s96-43 96-96c0-56-32-116-96-168z' fill='%232ee59d'/%3E%3Cpath d='M256 156v204M256 236l-44-36M256 284l48-38' stroke='%23061511' stroke-width='16' stroke-linecap='round'/%3E%3C/svg%3E",
       "sizes": "512x512",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "maskable"
     }
   ],
   "shortcuts": [
@@ -29,13 +29,13 @@
       "name": "Solicitar Mensajero",
       "short_name": "Enviar",
       "description": "Cotizar y solicitar un envío ciudadano punto a punto",
-      "url": "./index.html"
+      "url": "./index.html?vista=solicitar"
     },
     {
       "name": "Recibir / Rastrear Paquete",
       "short_name": "Recibir",
       "description": "Consultar envío entrante y mostrar Llave Token",
-      "url": "./index.html?track=CONSULTA"
+      "url": "./index.html?vista=recibir"
     }
   ]
 }

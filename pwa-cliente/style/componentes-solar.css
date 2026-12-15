@@ -1,0 +1,535 @@
+/* Ruta: pwa-gremio-mensajeria/pwa-cliente/style/componentes-solar.css */
+.banner-solarpunk {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: linear-gradient(135deg, rgba(246, 185, 59, 0.14), rgba(46, 229, 157, 0.1));
+  border: 1px solid rgba(246, 185, 59, 0.35);
+  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+
+.banner-icono {
+  font-size: 1.6rem;
+  flex-shrink: 0;
+}
+
+.banner-contenido strong {
+  display: block;
+  color: var(--solar-amber);
+  font-size: 0.92rem;
+  margin-bottom: 2px;
+}
+
+.banner-contenido p {
+  font-size: 0.8rem;
+  color: var(--cream-text);
+  opacity: 0.9;
+  line-height: 1.4;
+}
+
+.card-solar {
+  background: var(--bg-leaf);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-lg);
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-card);
+}
+
+.card-exito,
+.card-recepcion-activa {
+  border-color: var(--chlorophyll);
+  background: linear-gradient(180deg, #0f2e24 0%, #091d17 100%);
+}
+
+.card-header-solar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(29, 77, 62, 0.7);
+}
+
+.card-header-solar h2 {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--cream-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-header-solar h2 span {
+  background: rgba(46, 229, 157, 0.16);
+  color: var(--chlorophyll);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 3px 8px;
+  border-radius: 8px;
+}
+
+.card-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ACORDEONES DE PASOS DINÁMICOS (solicitar.html) */
+.acordeon-paso {
+  padding: 0;
+  overflow: hidden;
+  transition: border-color 0.2s ease;
+}
+
+.acordeon-paso[open] {
+  border-color: rgba(46, 229, 157, 0.5);
+}
+
+.acordeon-paso-summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  cursor: pointer;
+  user-select: none;
+  min-height: 58px;
+  touch-action: manipulation;
+  background: rgba(18, 51, 41, 0.38);
+}
+
+.acordeon-paso-summary::-webkit-details-marker {
+  display: none;
+}
+
+.acordeon-paso-titulo {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.paso-num {
+  background: rgba(46, 229, 157, 0.16);
+  color: var(--chlorophyll);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 5px 9px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.acordeon-paso-titulo h2 {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--cream-text);
+}
+
+.acordeon-resumen-dato {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--sage-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52vw;
+}
+
+.acordeon-estado-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(148, 184, 171, 0.14);
+  color: var(--sage-muted);
+  border: 1px solid rgba(148, 184, 171, 0.3);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.acordeon-estado-badge.pendiente {
+  background: rgba(246, 185, 59, 0.16);
+  color: var(--solar-amber);
+  border-color: rgba(246, 185, 59, 0.45);
+}
+
+.acordeon-estado-badge.completado {
+  background: rgba(46, 229, 157, 0.18);
+  color: var(--chlorophyll);
+  border-color: rgba(46, 229, 157, 0.5);
+}
+
+.acordeon-paso-body {
+  padding: 16px 18px 18px;
+  border-top: 1px solid rgba(29, 77, 62, 0.7);
+}
+
+.acordeon-toolbar-superior {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.acciones-paso-acordeon {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px dashed rgba(29, 77, 62, 0.75);
+}
+
+/* ACORDEONES DE BITÁCORA (envios.html) */
+.acordeon-solar {
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: border-color 0.2s ease;
+}
+
+.acordeon-solar[open] {
+  border-color: rgba(46, 229, 157, 0.45);
+}
+
+.acordeon-summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 15px;
+  min-height: 48px;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  background: rgba(18, 51, 41, 0.45);
+}
+
+.acordeon-summary::-webkit-details-marker {
+  display: none;
+}
+
+.acordeon-titulo {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--cream-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.acordeon-titulo::before {
+  content: "▸";
+  color: var(--chlorophyll);
+  font-size: 0.9rem;
+  transition: transform 0.2s ease;
+}
+
+.acordeon-solar[open] .acordeon-titulo::before {
+  transform: rotate(90deg);
+}
+
+.acordeon-meta {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--solar-amber);
+  background: rgba(246, 185, 59, 0.14);
+  border: 1px solid rgba(246, 185, 59, 0.35);
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.acordeon-body {
+  padding: 14px;
+  border-top: 1px solid rgba(29, 77, 62, 0.65);
+}
+
+/* FORMULARIOS E INPUTS (16px anti-zoom en Android/iOS) */
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .form-grid-2 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.campo-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.campo-grupo label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--mint-soft);
+}
+
+.input-solar {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 46px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  color: var(--cream-text);
+  font-family: inherit;
+  font-size: 16px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.input-solar:focus {
+  outline: none;
+  border-color: var(--chlorophyll);
+  box-shadow: 0 0 0 3px rgba(46, 229, 157, 0.16);
+}
+
+.input-con-geo {
+  display: flex;
+  gap: 8px;
+}
+
+.btn-geo-solar {
+  background: rgba(246, 185, 59, 0.14);
+  border: 1px solid var(--solar-gold);
+  color: var(--solar-amber);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 0.82rem;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.2s ease;
+}
+
+.btn-geo-solar:hover {
+  background: rgba(246, 185, 59, 0.25);
+}
+
+.telemetria-texto {
+  font-size: 0.75rem;
+  color: var(--sage-muted);
+}
+
+/* BOTONES Y CONTROLES TÁCTILES (>= 44px) */
+.acciones-formulario {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.btn-solar {
+  width: 100%;
+  min-height: 46px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+  border: 1px solid transparent;
+  text-align: center;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  touch-action: manipulation;
+  transition: transform 0.12s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+}
+
+.btn-solar:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.btn-solar-primario {
+  background: linear-gradient(135deg, var(--chlorophyll) 0%, #10b981 100%);
+  color: #04150f;
+  box-shadow: var(--shadow-btn);
+}
+
+.btn-solar-secundario {
+  background: rgba(246, 185, 59, 0.14);
+  border-color: var(--solar-gold);
+  color: var(--solar-amber);
+}
+
+.btn-solar-ghost {
+  background: transparent;
+  border-color: var(--border-organic);
+  color: var(--sage-muted);
+}
+
+.btn-solar:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn-pill-accion {
+  background: rgba(46, 229, 157, 0.14);
+  border: 1px solid rgba(46, 229, 157, 0.4);
+  color: var(--chlorophyll);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  min-height: 38px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.btn-pill-peligro {
+  background: rgba(255, 107, 107, 0.14);
+  border: 1px solid rgba(255, 107, 107, 0.45);
+  color: var(--danger-coral);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  min-height: 38px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.badge-contrato {
+  background: var(--solar-gold);
+  color: #061511;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 0.78rem;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.texto-exito,
+.texto-suave {
+  font-size: 0.82rem;
+  color: var(--sage-muted);
+  line-height: 1.45;
+}
+
+/* SWITCH SOLARPUNK */
+.switch-solar {
+  position: relative;
+  display: inline-block;
+  width: 48px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.switch-solar input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider-solar {
+  position: absolute;
+  cursor: pointer;
+  inset: 0;
+  background-color: #16362c;
+  border-radius: 999px;
+  transition: 0.25s;
+}
+
+.slider-solar::before {
+  position: absolute;
+  content: "";
+  height: 20px;
+  width: 20px;
+  left: 3px;
+  bottom: 3px;
+  background-color: var(--cream-text);
+  border-radius: 50%;
+  transition: 0.25s;
+}
+
+.switch-solar input:checked + .slider-solar {
+  background-color: var(--chlorophyll);
+}
+
+.switch-solar input:checked + .slider-solar::before {
+  transform: translateX(22px);
+  background-color: #061511;
+}
+
+/* OVERLAY MODAL SOLARPUNK */
+.overlay-solar {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 16, 12, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 500;
+}
+
+.modal-solar-caja {
+  width: 100%;
+  max-width: 420px;
+  max-height: 88dvh;
+  overflow-y: auto;
+  background: var(--bg-leaf);
+  border: 1px solid var(--solar-gold);
+  border-radius: var(--radius-lg);
+  padding: 22px;
+  text-align: center;
+  box-shadow: 0 0 32px rgba(246, 185, 59, 0.22);
+}
+
+.modal-solar-orb {
+  font-size: 2.2rem;
+  margin-bottom: 8px;
+  animation: pulsoSolar 1.3s infinite alternate ease-in-out;
+}
+
+@keyframes pulsoSolar {
+  from { transform: scale(0.95); filter: drop-shadow(0 0 4px rgba(246, 185, 59, 0.4)); }
+  to { transform: scale(1.1); filter: drop-shadow(0 0 14px rgba(246, 185, 59, 0.85)); }
+}
+
+.modal-solar-caja h3 {
+  font-size: 0.98rem;
+  color: var(--solar-amber);
+  margin-bottom: 12px;
+}
+
+.logs-solar {
+  background: var(--bg-input);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-sm);
+  padding: 10px;
+  height: 145px;
+  overflow-y: auto;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--mint-soft);
+  white-space: pre-wrap;
+  line-height: 1.45;
+}

@@ -9,13 +9,19 @@ export async function firmarPayloadPedidoCliente(payloadPedido) {
     let resultado = { ...payloadPedido };
 
     if (window.MacondoIdentidad?.generarSelloPedidoCliente) {
-        const selloPgp = await window.MacondoIdentidad.generarSelloPedidoCliente(resultado);
-        resultado = {
-            ...resultado,
-            handshakePgp: selloPgp,
-            firmaEmisorCodigo: selloPgp.emisor_codigo,
-            hashContratoPgp: selloPgp.hash_contrato
-        };
+        try {
+            const selloPgp = await window.MacondoIdentidad.generarSelloPedidoCliente(resultado);
+            if (selloPgp && typeof selloPgp === "object") {
+                resultado = {
+                    ...resultado,
+                    handshakePgp: selloPgp,
+                    firmaEmisorCodigo: selloPgp.emisor_codigo || resultado.emisorCodigoMcn || null,
+                    hashContratoPgp: selloPgp.hash_contrato || null
+                };
+            }
+        } catch (err) {
+            console.warn("⚠️ [HANDSHAKE_CLIENTE]: No se pudo generar el sello PGP del pedido:", err);
+        }
     }
 
     return resultado;

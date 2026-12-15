@@ -18,241 +18,321 @@
 </div>
 
 <form id="form-solicitar-envio" novalidate>
-  <!-- TARJETA PUNTO A: RECOLECCIÓN -->
-  <article class="card-solar">
-    <div class="card-header-solar">
-      <h2><span>01</span> Punto de Recogida (Remitente)</h2>
-      <button type="button" class="btn-pill-accion" data-action="autocompletar-perfil">🌻 Usar mi perfil</button>
-    </div>
-
-    <div class="form-grid-2">
-      <div class="campo-grupo">
-        <label for="remitente-nombre">Nombre de quien entrega</label>
-        <input
-          type="text"
-          class="input-solar"
-          id="remitente-nombre"
-          placeholder="Ej: Camila Restrepo"
-          autocomplete="name"
-          enterkeyhint="next"
-          required />
-      </div>
-      <div class="campo-grupo">
-        <label for="remitente-tel">Celular de contacto</label>
-        <input
-          type="tel"
-          class="input-solar"
-          id="remitente-tel"
-          inputmode="numeric"
-          pattern="[0-9]{10}"
-          maxlength="10"
-          placeholder="Ej: 3151234567"
-          autocomplete="tel"
-          enterkeyhint="next"
-          required />
-      </div>
-    </div>
-
-    <div class="campo-grupo mt-3">
-      <label for="comun-origen">Dirección o coordenadas de recogida</label>
-      <div id="builder-comun-origen" class="mb-2"></div>
-      <div class="input-con-geo">
-        <input
-          type="text"
-          class="input-solar"
-          id="comun-origen"
-          placeholder="Ej: Cra 15 # 28-40, Barrio Obrero"
-          autocomplete="off"
-          required />
-        <button type="button" class="btn-geo-solar" data-action="gps-campo" data-campo="origen">📍 GPS</button>
-      </div>
-      <span class="telemetria-texto" id="geo-log-origen" aria-live="polite">Sensor GPS en espera</span>
-    </div>
-  </article>
-
-  <!-- TARJETA PUNTO B: ENTREGA -->
-  <article class="card-solar">
-    <div class="card-header-solar">
-      <h2><span>02</span> Punto de Entrega (Destinatario)</h2>
-    </div>
-
-    <div class="form-grid-2">
-      <div class="campo-grupo">
-        <label for="destinatario-nombre">Nombre de quien recibe</label>
-        <input
-          type="text"
-          class="input-solar"
-          id="destinatario-nombre"
-          placeholder="Ej: Mateo Valencia"
-          autocomplete="off"
-          enterkeyhint="next"
-          required />
-      </div>
-      <div class="campo-grupo">
-        <label for="destinatario-tel">Celular destinatario</label>
-        <input
-          type="tel"
-          class="input-solar"
-          id="destinatario-tel"
-          inputmode="numeric"
-          pattern="[0-9]{10}"
-          maxlength="10"
-          placeholder="Ej: 3209876543"
-          autocomplete="off"
-          enterkeyhint="next"
-          required />
-      </div>
-    </div>
-
-    <div class="campo-grupo mt-3">
-      <label for="comun-destino">Dirección o coordenadas de entrega</label>
-      <div id="builder-comun-destino" class="mb-2"></div>
-      <div class="input-con-geo">
-        <input
-          type="text"
-          class="input-solar"
-          id="comun-destino"
-          placeholder="Ej: Calle 5 # 38-25, San Fernando"
-          autocomplete="off"
-          required />
-        <button type="button" class="btn-geo-solar" data-action="gps-campo" data-campo="destino">📍 GPS</button>
-      </div>
-      <span class="telemetria-texto" id="geo-log-destino" aria-live="polite">Sensor GPS en espera</span>
-    </div>
-  </article>
-
-  <!-- MAPA INTERACTIVO DE VERIFICACIÓN DE PINES A / B -->
-  <article class="card-solar">
-    <div class="card-header-solar">
-      <h2><span>🗺️</span> Verificación Territorial de Ruta (A → B)</h2>
-      <span class="pill-telemetria">OpenStreetMap · Cali</span>
-    </div>
-    <p class="texto-suave mb-2">
-      Verifica los puntos en el mapa. Si necesitas mayor precisión, arrastra el pin <strong>A</strong> (recogida) o
-      <strong>B</strong> (entrega) directamente sobre la esquina exacta.
-    </p>
-    <div
-      id="mapa-verificacion-cliente"
-      class="mapa-verificacion-box"
-      style="width: 100%; height: 240px; border-radius: 12px; overflow: hidden"
-      role="region"
-      aria-label="Mapa de verificación de origen y destino"></div>
-  </article>
-
-  <!-- TARJETA DETALLES Y COTIZACIÓN TRANSPARENTE -->
-  <article class="card-solar">
-    <div class="card-header-solar">
-      <h2><span>03</span> Detalles del Paquete y Aporte Justo</h2>
-    </div>
-
-    <div class="form-grid-2">
-      <div class="campo-grupo">
-        <label for="comun-tipo-envio">Categoría de envío</label>
-        <select class="input-solar" id="comun-tipo-envio" data-change="recalcular-tarifa">
-          <option value="documentos">📄 Documentos / Llaves</option>
-          <option value="paquete_pequeno" selected>📦 Paquete Pequeño (Hasta 3 kg)</option>
-          <option value="encomienda_mediana">🎒 Encomienda Mediana (3 - 10 kg)</option>
-          <option value="diligencia">🤝 Diligencia / Encargo Personal</option>
-        </select>
-      </div>
-
-      <div class="campo-grupo">
-        <label for="comun-distancia-est">Distancia estimada del recorrido</label>
-        <select class="input-solar" id="comun-distancia-est" data-change="recalcular-tarifa">
-          <option value="2.5">Trayecto Cercano (~2.5 km · Mismo sector)</option>
-          <option value="5.0" selected>Trayecto Urbano (~5.0 km · Interbarrios)</option>
-          <option value="8.5">Trayecto Largo (~8.5 km · Cruce de ciudad)</option>
-          <option value="12.0">Trayecto Extendido (~12.0 km · Extremo a extremo)</option>
-        </select>
-      </div>
-
-      <div class="campo-grupo">
-        <label for="comun-carga">¿Qué envías?</label>
-        <input
-          type="text"
-          class="input-solar"
-          id="comun-carga"
-          placeholder="Ej: Sobre sellado / Caja de libros"
-          enterkeyhint="done"
-          required />
-      </div>
-
-      <div class="campo-grupo">
-        <label for="comun-pago">Forma de pago directo al mensajero</label>
-        <select class="input-solar" id="comun-pago">
-          <option value="EFECTIVO_ORIGEN">💵 Efectivo al entregar paquete (Punto A)</option>
-          <option value="EFECTIVO_DESTINO">💵 Efectivo contra entrega (Punto B)</option>
-          <option value="TRANSFERENCIA_NEQUI">📲 Nequi / Daviplata al mensajero</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- DESGLOSE DE COTIZACIÓN SOLARPUNK -->
-    <div class="panel-cotizacion-solar" id="modulo-contra-monopolio" style="display: none" aria-live="polite">
-      <div class="cotizacion-top">
-        <span class="cotizacion-titulo">☀️ Semilla de Cotización Transparente</span>
-        <span class="pill-telemetria" id="badge-telemetria-ruta">Estimación urbana</span>
-      </div>
-
-      <div class="comparativa-grid">
-        <div class="comp-box comp-mercado">
-          <span class="comp-lbl">Apps Tradicionales (~42% extra)</span>
-          <strong class="comp-val tachado" id="precio-corpo">$0 COP</strong>
+  <!-- PASO 01: PUNTO DE RECOGIDA (REMITENTE) -->
+  <details class="card-solar acordeon-paso" id="paso-solicitar-1" data-paso="1" open>
+    <summary class="acordeon-paso-summary">
+      <div class="acordeon-paso-titulo">
+        <span class="paso-num">01</span>
+        <div>
+          <h2>Punto de Recogida (Remitente)</h2>
+          <span class="acordeon-resumen-dato" id="resumen-paso-1">Completa los datos de origen</span>
         </div>
-        <div class="comp-box comp-justo">
-          <span class="comp-lbl">Total Justo Macondo</span>
-          <strong class="comp-val" id="precio-macondo">$0 COP</strong>
+      </div>
+      <span class="acordeon-estado-badge pendiente" id="badge-paso-1">En curso</span>
+    </summary>
+
+    <div class="acordeon-paso-body">
+      <div class="acordeon-toolbar-superior">
+        <span class="telemetria-texto">Quien entrega el paquete en el punto A</span>
+        <button type="button" class="btn-pill-accion" data-action="autocompletar-perfil">🌻 Usar mi perfil</button>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="campo-grupo">
+          <label for="remitente-nombre">Nombre de quien entrega</label>
+          <input
+            type="text"
+            class="input-solar"
+            id="remitente-nombre"
+            placeholder="Ej: Camila Restrepo"
+            autocomplete="name"
+            enterkeyhint="next"
+            required />
         </div>
-        <div class="comp-box comp-ahorro">
-          <span class="comp-lbl">Ahorro en tu bolsillo</span>
-          <strong class="comp-val" id="precio-ahorro">$0 COP (0%)</strong>
+        <div class="campo-grupo">
+          <label for="remitente-tel">Celular de contacto</label>
+          <input
+            type="tel"
+            class="input-solar"
+            id="remitente-tel"
+            inputmode="numeric"
+            pattern="[0-9]{10}"
+            maxlength="10"
+            placeholder="Ej: 3151234567"
+            autocomplete="tel"
+            enterkeyhint="next"
+            required />
         </div>
       </div>
 
-      <div class="desglose-caja">
-        <h3>Distribución abierta de tu aporte:</h3>
-        <div class="desglose-linea">
-          <span>• Energía y rodamiento (combustible / mantenimiento):</span>
-          <span id="calc-rodamiento">$0 COP</span>
+      <div class="campo-grupo mt-3">
+        <label for="comun-origen">Dirección o coordenadas de recogida</label>
+        <div id="builder-comun-origen" class="mb-2"></div>
+        <div class="input-con-geo">
+          <input
+            type="text"
+            class="input-solar"
+            id="comun-origen"
+            placeholder="Ej: Cra 15 # 28-40, Barrio Obrero"
+            aria-describedby="geo-log-origen"
+            autocomplete="off"
+            enterkeyhint="done"
+            required />
+          <button type="button" class="btn-geo-solar" data-action="gps-campo" data-campo="origen">📍 GPS</button>
         </div>
-        <div class="desglose-linea">
-          <span>• Tiempo vital y labor del mensajero:</span>
-          <span id="calc-tiempo">$0 COP</span>
+        <span class="telemetria-texto" id="geo-log-origen" aria-live="polite">Sensor GPS en espera</span>
+      </div>
+
+      <div class="acciones-paso-acordeon">
+        <button
+          type="button"
+          class="btn-solar btn-solar-primario"
+          data-action="completar-paso-solicitar"
+          data-paso-actual="1"
+          data-paso-siguiente="2">
+          ✓ Guardar Recogida y Continuar ➔
+        </button>
+      </div>
+    </div>
+  </details>
+
+  <!-- PASO 02: PUNTO DE ENTREGA (DESTINATARIO) -->
+  <details class="card-solar acordeon-paso" id="paso-solicitar-2" data-paso="2">
+    <summary class="acordeon-paso-summary">
+      <div class="acordeon-paso-titulo">
+        <span class="paso-num">02</span>
+        <div>
+          <h2>Punto de Entrega (Destinatario)</h2>
+          <span class="acordeon-resumen-dato" id="resumen-paso-2">Pendiente de registro</span>
         </div>
-        <div class="desglose-linea desglose-destacado verde">
-          <span>= Honorario íntegro para el mensajero (100%):</span>
-          <span id="calc-honorario">$0 COP</span>
+      </div>
+      <span class="acordeon-estado-badge" id="badge-paso-2">Paso 2</span>
+    </summary>
+
+    <div class="acordeon-paso-body">
+      <div class="form-grid-2">
+        <div class="campo-grupo">
+          <label for="destinatario-nombre">Nombre de quien recibe</label>
+          <input
+            type="text"
+            class="input-solar"
+            id="destinatario-nombre"
+            placeholder="Ej: Mateo Valencia"
+            autocomplete="off"
+            enterkeyhint="next"
+            required />
         </div>
-        <div class="desglose-divider"></div>
-        <div class="desglose-linea">
-          <span>• Aporte al desarrollador y código libre:</span>
-          <span id="calc-dev">$250 COP</span>
-        </div>
-        <div class="desglose-linea">
-          <span>• Aporte al fondo común cooperativo (Arca):</span>
-          <span id="calc-arca">$250 COP</span>
-        </div>
-        <div class="desglose-linea desglose-destacado dorado">
-          <span>= Sostenibilidad de red (reportada por mensajero):</span>
-          <span id="calc-servicio">$500 COP</span>
+        <div class="campo-grupo">
+          <label for="destinatario-tel">Celular destinatario</label>
+          <input
+            type="tel"
+            class="input-solar"
+            id="destinatario-tel"
+            inputmode="numeric"
+            pattern="[0-9]{10}"
+            maxlength="10"
+            placeholder="Ej: 3209876543"
+            autocomplete="off"
+            enterkeyhint="next"
+            required />
         </div>
       </div>
 
-      <p class="nota-etica">
-        🌿 El mensajero recibe el 100% de sus honorarios sin comisiones abusivas. Los $500 COP de red financian el
-        desarrollo abierto ($250) y el respaldo solidario ($250).
+      <div class="campo-grupo mt-3">
+        <label for="comun-destino">Dirección o coordenadas de entrega</label>
+        <div id="builder-comun-destino" class="mb-2"></div>
+        <div class="input-con-geo">
+          <input
+            type="text"
+            class="input-solar"
+            id="comun-destino"
+            placeholder="Ej: Calle 5 # 38-25, San Fernando"
+            aria-describedby="geo-log-destino"
+            autocomplete="off"
+            enterkeyhint="done"
+            required />
+          <button type="button" class="btn-geo-solar" data-action="gps-campo" data-campo="destino">📍 GPS</button>
+        </div>
+        <span class="telemetria-texto" id="geo-log-destino" aria-live="polite">Sensor GPS en espera</span>
+      </div>
+
+      <div class="acciones-paso-acordeon">
+        <button
+          type="button"
+          class="btn-solar btn-solar-primario"
+          data-action="completar-paso-solicitar"
+          data-paso-actual="2"
+          data-paso-siguiente="3">
+          ✓ Guardar Entrega y Verificar Mapa ➔
+        </button>
+      </div>
+    </div>
+  </details>
+
+  <!-- PASO 03: MAPA INTERACTIVO DE VERIFICACIÓN DE PINES A / B -->
+  <details class="card-solar acordeon-paso" id="paso-solicitar-3" data-paso="3">
+    <summary class="acordeon-paso-summary">
+      <div class="acordeon-paso-titulo">
+        <span class="paso-num">03</span>
+        <div>
+          <h2>Verificación Territorial de Ruta (A → B)</h2>
+          <span class="acordeon-resumen-dato" id="resumen-paso-3">OpenStreetMap · Cali</span>
+        </div>
+      </div>
+      <span class="acordeon-estado-badge" id="badge-paso-3">Mapa</span>
+    </summary>
+
+    <div class="acordeon-paso-body">
+      <p class="texto-suave mb-2">
+        Verifica los puntos en el mapa. Si necesitas mayor precisión, arrastra el pin <strong>A</strong> (recogida) o
+        <strong>B</strong> (entrega) directamente sobre la esquina exacta.
       </p>
-    </div>
+      <div
+        id="mapa-verificacion-cliente"
+        class="mapa-verificacion-box"
+        role="region"
+        aria-label="Mapa de verificación de origen y destino"></div>
 
-    <div class="acciones-formulario">
-      <button type="button" class="btn-solar btn-solar-secundario" data-action="calcular-tarifa">
-        🧮 Calcular Aporte Justo
-      </button>
-      <button type="submit" class="btn-solar btn-solar-primario" id="btn-comun-lanzar" disabled>
-        🌱 Publicar y Llamar Mensajero
-      </button>
+      <div class="acciones-paso-acordeon">
+        <button
+          type="button"
+          class="btn-solar btn-solar-primario"
+          data-action="completar-paso-solicitar"
+          data-paso-actual="3"
+          data-paso-siguiente="4">
+          ✓ Confirmar Pines y Cotizar Aporte ➔
+        </button>
+      </div>
     </div>
-  </article>
+  </details>
+
+  <!-- PASO 04: DETALLES DEL PAQUETE Y COTIZACIÓN TRANSPARENTE -->
+  <details class="card-solar acordeon-paso" id="paso-solicitar-4" data-paso="4">
+    <summary class="acordeon-paso-summary">
+      <div class="acordeon-paso-titulo">
+        <span class="paso-num">04</span>
+        <div>
+          <h2>Detalles del Paquete y Aporte Justo</h2>
+          <span class="acordeon-resumen-dato" id="resumen-paso-4">Carga, pago y publicación</span>
+        </div>
+      </div>
+      <span class="acordeon-estado-badge" id="badge-paso-4">Final</span>
+    </summary>
+
+    <div class="acordeon-paso-body">
+      <div class="form-grid-2">
+        <div class="campo-grupo">
+          <label for="comun-tipo-envio">Categoría de envío</label>
+          <select class="input-solar" id="comun-tipo-envio" data-change="recalcular-tarifa">
+            <option value="documentos">📄 Documentos / Llaves</option>
+            <option value="paquete_pequeno" selected>📦 Paquete Pequeño (Hasta 3 kg)</option>
+            <option value="encomienda_mediana">🎒 Encomienda Mediana (3 - 10 kg)</option>
+            <option value="diligencia">🤝 Diligencia / Encargo Personal</option>
+          </select>
+        </div>
+
+        <div class="campo-grupo">
+          <label for="comun-distancia-est">Distancia estimada del recorrido</label>
+          <select class="input-solar" id="comun-distancia-est" data-change="recalcular-tarifa">
+            <option value="2.5">Trayecto Cercano (~2.5 km · Mismo sector)</option>
+            <option value="5.0" selected>Trayecto Urbano (~5.0 km · Interbarrios)</option>
+            <option value="8.5">Trayecto Largo (~8.5 km · Cruce de ciudad)</option>
+            <option value="12.0">Trayecto Extendido (~12.0 km · Extremo a extremo)</option>
+          </select>
+        </div>
+
+        <div class="campo-grupo">
+          <label for="comun-carga">¿Qué envías?</label>
+          <input
+            type="text"
+            class="input-solar"
+            id="comun-carga"
+            placeholder="Ej: Sobre sellado / Caja de libros"
+            enterkeyhint="done"
+            required />
+        </div>
+
+        <div class="campo-grupo">
+          <label for="comun-pago">Forma de pago directo al mensajero</label>
+          <select class="input-solar" id="comun-pago">
+            <option value="EFECTIVO_ORIGEN">💵 Efectivo al entregar paquete (Punto A)</option>
+            <option value="EFECTIVO_DESTINO">💵 Efectivo contra entrega (Punto B)</option>
+            <option value="TRANSFERENCIA_NEQUI">📲 Nequi / Daviplata al mensajero</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- DESGLOSE DE COTIZACIÓN SOLARPUNK -->
+      <div class="panel-cotizacion-solar" id="modulo-contra-monopolio" style="display: none" aria-live="polite">
+        <div class="cotizacion-top">
+          <span class="cotizacion-titulo">☀️ Semilla de Cotización Transparente</span>
+          <span class="pill-telemetria" id="badge-telemetria-ruta">Estimación urbana</span>
+        </div>
+
+        <div class="comparativa-grid">
+          <div class="comp-box comp-mercado">
+            <span class="comp-lbl">Apps Tradicionales (~42% extra)</span>
+            <strong class="comp-val tachado" id="precio-corpo">$0 COP</strong>
+          </div>
+          <div class="comp-box comp-justo">
+            <span class="comp-lbl">Total Justo Macondo</span>
+            <strong class="comp-val" id="precio-macondo">$0 COP</strong>
+          </div>
+          <div class="comp-box comp-ahorro">
+            <span class="comp-lbl">Ahorro en tu bolsillo</span>
+            <strong class="comp-val" id="precio-ahorro">$0 COP (0%)</strong>
+          </div>
+        </div>
+
+        <div class="desglose-caja">
+          <h3>Distribución abierta de tu aporte:</h3>
+          <div class="desglose-linea">
+            <span>• Energía y rodamiento (combustible / mantenimiento):</span>
+            <span id="calc-rodamiento">$0 COP</span>
+          </div>
+          <div class="desglose-linea">
+            <span>• Tiempo vital y labor del mensajero:</span>
+            <span id="calc-tiempo">$0 COP</span>
+          </div>
+          <div class="desglose-linea desglose-destacado verde">
+            <span>= Honorario íntegro para el mensajero (100%):</span>
+            <span id="calc-honorario">$0 COP</span>
+          </div>
+          <div class="desglose-divider"></div>
+          <div class="desglose-linea">
+            <span>• Aporte al desarrollador y código libre:</span>
+            <span id="calc-dev">$250 COP</span>
+          </div>
+          <div class="desglose-linea">
+            <span>• Aporte al fondo común cooperativo (Arca):</span>
+            <span id="calc-arca">$250 COP</span>
+          </div>
+          <div class="desglose-linea desglose-destacado dorado">
+            <span>= Sostenibilidad de red (reportada por mensajero):</span>
+            <span id="calc-servicio">$500 COP</span>
+          </div>
+        </div>
+
+        <p class="nota-etica">
+          🌿 El mensajero recibe el 100% de sus honorarios sin comisiones abusivas. Los $500 COP de red financian el
+          desarrollo abierto ($250) y el respaldo solidario ($250).
+        </p>
+      </div>
+
+      <p id="solicitar-feedback-validacion" class="telemetria-texto mt-3" role="status" aria-live="polite">
+        Calcula el aporte justo para habilitar la publicación en la red.
+      </p>
+
+      <div class="acciones-formulario">
+        <button type="button" class="btn-solar btn-solar-secundario" data-action="calcular-tarifa">
+          🧮 Calcular Aporte Justo
+        </button>
+        <button type="submit" class="btn-solar btn-solar-primario" id="btn-comun-lanzar" disabled>
+          🌱 Publicar y Llamar Mensajero
+        </button>
+      </div>
+    </div>
+  </details>
 </form>
 
 <!-- TARJETA DE CONFIRMACIÓN POST-ENVÍO -->

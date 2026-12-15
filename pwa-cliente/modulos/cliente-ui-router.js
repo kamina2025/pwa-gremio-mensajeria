@@ -44,6 +44,7 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
     document.addEventListener("click", (e) => {
         const btnVista = e.target.closest("[data-vista]");
         if (btnVista) {
+            if (btnVista.tagName === "A") e.preventDefault();
             const vista = btnVista.getAttribute("data-vista");
             ejecutarHandler("navegarVista", vista);
             return;
@@ -64,12 +65,14 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             "abrir-sidebar": () => ejecutarHandler("toggleSidebar", true),
             "cerrar-sidebar": () => ejecutarHandler("toggleSidebar", false),
             "autocompletar-perfil": () => ejecutarHandler("autocompletarDesdePerfil"),
+            "completar-paso-solicitar": () => ejecutarHandler("completarPasoSolicitar", btnAccion),
             "gps-campo": () => ejecutarHandler("capturarGeolocalizacion", btnAccion.getAttribute("data-campo")),
             "calcular-tarifa": () => ejecutarHandler("calcularTarifaSoberanaReal"),
             "reiniciar-formulario": () => ejecutarHandler("reiniciarFormularioCliente"),
             "cerrar-pedido-negocio": () => ejecutarHandler("cerrarPedidoNegocio"),
             "gps-negocio": () => ejecutarHandler("capturarGpsNegocio"),
             "confirmar-recepcion": () => ejecutarHandler("confirmarRecepcionDestinatario"),
+            "copiar-token": () => ejecutarHandler("copiarTokenDestinatario", btnAccion),
             "exportar-datos": () => ejecutarHandler("exportarDatosLocales"),
             "limpiar-historial": () => ejecutarHandler("limpiarHistorialEnvios")
         };

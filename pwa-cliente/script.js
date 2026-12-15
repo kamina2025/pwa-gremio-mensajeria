@@ -11,8 +11,8 @@ import { obtenerEnviosLocales } from "./modulos/cliente-persistencia.js";
 import {
     obtenerCarnePGPLocal,
     detectarRolInicial,
-    aplicarModoRolCliente,
-    verificarRequisitosRemitentePGP
+    verificarRequisitosRemitentePGP,
+    actualizarEstadoReceptorPGP
 } from "./modulos/cliente-rol-guard.js";
 import {
     inicializarNegociosAliados,
@@ -36,6 +36,7 @@ import {
     setTextoSeguro
 } from "./modulos/cliente-dom-utils.js";
 import {
+    completarPasoSolicitar,
     guardarAprendizajePinMapa,
     inicializarConstructoresDireccionCliente,
     capturarGeolocalizacion,
@@ -70,7 +71,8 @@ const BASE_RTDB_URL = String(
     .trim()
     .replace(/\/+$/, "");
 
-const VISTAS_EXCLUSIVAS_PGP = new Set(["vista-solicitar", "vista-negocios"]);
+// Solo Solicitar Mensajero exige Carné PGP; Negocios Aliados muestra la invitación "Próximamente"
+const VISTAS_EXCLUSIVAS_PGP = new Set(["vista-solicitar"]);
 const notificacionesMostradasCliente = new Set();
 let usarCanalRespaldoTransito = false;
 let appInicializada = false;
@@ -84,26 +86,22 @@ function usuarioTieneCarnePGP() {
 }
 
 /**
- * Sincroniza el estado de identidad PGP en Topbar, Sidebar, Formularios y Guardia de Roles.
+ * Sincroniza el estado de identidad PGP en Topbar, Sidebar y Formularios sin ocultar pestañas del menú.
  */
 function sincronizarUiSegunIdentidadPGP(establecerVistaInicial = false) {
     const carne = obtenerCarnePGPLocal();
     const tienePGP = Boolean(carne);
     const btnActivarTopbar = document.getElementById("btn-activar-carne-topbar");
-    const badgesPgp = [
-        document.getElementById("badge-req-pgp-solicitar"),
-        document.getElementById("badge-contador-aliados")
-    ];
+    const badgeSolicitar = document.getElementById("badge-req-pgp-solicitar");
 
     if (btnActivarTopbar) {
         btnActivarTopbar.hidden = tienePGP;
         btnActivarTopbar.style.display = tienePGP ? "none" : "inline-flex";
     }
 
-    for (const badge of badgesPgp) {
-        if (!badge) continue;
-        badge.textContent = tienePGP ? "LISTO" : "PGP";
-        badge.classList.toggle("verde", tienePGP);
+    if (badgeSolicitar) {
+        badgeSolicitar.textContent = tienePGP ? "LISTO" : "PGP";
+        badgeSolicitar.classList.toggle("verde", tienePGP);
     }
 
     document.querySelectorAll("[data-requiere-pgp='true']").forEach((btn) => {
@@ -118,10 +116,20 @@ function sincronizarUiSegunIdentidadPGP(establecerVistaInicial = false) {
     );
 
     verificarRequisitosRemitentePGP(carne);
+    actualizarEstadoReceptorPGP(carne);
 
     if (establecerVistaInicial) {
-        const rolInicial = detectarRolInicial();
-        aplicarModoRolCliente(rolInicial, navegarVistaApp);
+        const params = new URLSearchParams(window.location.search);
+        const vistaSolicitada = params.get("vista");
+
+        if (vistaSolicitada === "solicitar") {
+            navegarVistaApp("vista-solicitar");
+        } else if (vistaSolicitada && document.getElementById(`vista-${vistaSolicitada}`)) {
+            navegarVistaApp(`vista-${vistaSolicitada}`);
+        } else {
+            const rolInicial = detectarRolInicial();
+            navegarVistaApp(rolInicial === "REMITENTE" && tienePGP ? "vista-solicitar" : "vista-recibir");
+        }
     }
 
     return tienePGP;
@@ -129,7 +137,9 @@ function sincronizarUiSegunIdentidadPGP(establecerVistaInicial = false) {
 
 const navegarVistaApp = (idVista) => {
     if (VISTAS_EXCLUSIVAS_PGP.has(idVista) && !usuarioTieneCarnePGP()) {
-        alert("🪪 Estás en modo Destinatario.\n\nCrea o importa tu Carné Digital PGP en 'Mi Perfil y Carné' para habilitar los envíos y pedidos a negocios.");
+        alert(
+            "🪪 Estás en modo Destinatario.\n\nCrea o importa tu Carné Digital PGP en 'Mi Perfil y Carné' para habilitar los envíos punto a punto."
+        );
         return navegarVista("vista-perfil", {
             "vista-perfil": () => cargarPerfilCiudadanoUI()
         });
@@ -140,9 +150,16 @@ const navegarVistaApp = (idVista) => {
             verificarRequisitosRemitentePGP();
             actualizarMapaVerificacionCliente();
         },
-        "vista-negocios": () => renderizarNegociosAliadosUI(),
+        "vista-negocios": () => {
+            if (document.getElementById("grid-negocios-aliados")) {
+                renderizarNegociosAliadosUI();
+            }
+        },
         "vista-envios": () => renderizarMisEnviosUI(navegarVistaApp),
-        "vista-recibir": () => renderizarChipsRapidosReceptor(),
+        "vista-recibir": () => {
+            actualizarEstadoReceptorPGP();
+            renderizarChipsRapidosReceptor();
+        },
         "vista-perfil": () => cargarPerfilCiudadanoUI()
     });
 };
@@ -319,8 +336,12 @@ export function iniciarMonitorNotificacionesPedidoCliente() {
 
 const handlersUI = {
     navegarVista: navegarVistaApp,
-    cambiarRol: (nuevoRol) => aplicarModoRolCliente(nuevoRol, navegarVistaApp),
+    cambiarRol: (nuevoRol) => {
+        const rolUpper = String(nuevoRol || "").toUpperCase();
+        navegarVistaApp(rolUpper === "REMITENTE" ? "vista-solicitar" : "vista-recibir");
+    },
     toggleSidebar,
+    completarPasoSolicitar,
     seleccionarCategoriaNegocio,
     filtrarNegociosAliados: renderizarNegociosAliadosUI,
     abrirPedidoNegocio,
@@ -338,7 +359,7 @@ const handlersUI = {
             navegarVistaApp("vista-perfil");
             return;
         }
-        return lanzarPedidoComun(refrescarBitacoraYReceptor);
+        return lanzarPedidoComun(refrescarBitacoraYReceptor, navegarVistaApp);
     },
     reiniciarFormularioCliente: () => reiniciarFormularioCliente(aplicarPreferenciasIniciales),
     buscarContratoEntrante,
@@ -392,17 +413,21 @@ async function inicializarAppCliente() {
 
         inicializarConstructoresDireccionCliente();
         inicializarDelegacionEventosUI(handlersUI);
-        inicializarNegociosAliados();
+
+        if (document.getElementById("grid-negocios-aliados")) {
+            inicializarNegociosAliados();
+        }
+
         cargarConfiguracionesUI();
         cargarPerfilCiudadanoUI();
         aplicarPreferenciasIniciales();
         inicializarMapaVerificacionCliente(() => recalcularSiActivo());
         renderizarMisEnviosUI(navegarVistaApp);
 
-        // Escuchar creación/importación de Carné PGP para habilitar el modo Remitente al instante
+        // Escuchar creación/importación de Carné PGP para habilitar el despacho al instante
         window.addEventListener("macondo:carne-actualizado", () => {
             sincronizarUiSegunIdentidadPGP(false);
-            aplicarModoRolCliente("REMITENTE", navegarVistaApp);
+            navegarVistaApp("vista-solicitar");
         });
 
         sincronizarUiSegunIdentidadPGP(true);

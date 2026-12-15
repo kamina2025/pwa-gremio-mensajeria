@@ -29,7 +29,7 @@
   <form id="form-buscar-contrato" class="input-con-geo" novalidate>
     <label for="id-contrato-buscar" class="sr-only">Código de contrato</label>
     <input
-      type="text"
+      type="search"
       class="input-solar"
       id="id-contrato-buscar"
       placeholder="Ej: #SOL-4821"
@@ -40,7 +40,7 @@
     <button type="submit" class="btn-geo-solar">🔍 Rastrear</button>
   </form>
 
-  <div id="chips-envios-recientes-receptor" class="chips-rapidos-row"></div>
+  <div id="chips-envios-recientes-receptor" class="chips-rapidos-row" aria-label="Envíos recientes"></div>
 </article>
 
 <article class="card-solar card-recepcion-activa" id="panel-estado-entrega" style="display: none" aria-live="polite">
@@ -49,28 +49,28 @@
     <span class="badge-contrato" id="txt-id-activo">#SOL-0000</span>
   </div>
 
-  <div class="telemetria-recepcion-box">
+  <dl class="telemetria-recepcion-box">
     <div class="rec-fila">
-      <span class="rec-lbl">Estado de Custodia:</span>
-      <strong class="rec-val verde" id="rec-estado-texto">CUSTODIO_EN_RUTA</strong>
+      <dt class="rec-lbl">Estado de Custodia:</dt>
+      <dd class="rec-val verde"><strong id="rec-estado-texto">CUSTODIO_EN_RUTA</strong></dd>
     </div>
     <div class="rec-fila">
-      <span class="rec-lbl">Origen / Comercio:</span>
-      <span class="rec-val" id="rec-origen-texto">Nodo Remitente</span>
+      <dt class="rec-lbl">Origen / Comercio:</dt>
+      <dd class="rec-val" id="rec-origen-texto">Nodo Remitente</dd>
     </div>
     <div class="rec-fila">
-      <span class="rec-lbl">Destino de Entrega:</span>
-      <span class="rec-val" id="rec-destino-texto">Dirección de entrega</span>
+      <dt class="rec-lbl">Destino de Entrega:</dt>
+      <dd class="rec-val" id="rec-destino-texto">Dirección de entrega</dd>
     </div>
     <div class="rec-fila">
-      <span class="rec-lbl">Contenido / Comanda:</span>
-      <span class="rec-val" id="rec-carga-texto">Paquete ciudadano</span>
+      <dt class="rec-lbl">Contenido / Comanda:</dt>
+      <dd class="rec-val" id="rec-carga-texto">Paquete ciudadano</dd>
     </div>
     <div class="rec-fila">
-      <span class="rec-lbl">Valor de Recaudo:</span>
-      <strong class="rec-val dorado" id="rec-recaudo-texto">$0 COP</strong>
+      <dt class="rec-lbl">Valor de Recaudo:</dt>
+      <dd class="rec-val dorado"><strong id="rec-recaudo-texto">$0 COP</strong></dd>
     </div>
-  </div>
+  </dl>
 
   <!-- LLAVE TOKEN (Funciona igual tenga o no Carné PGP el destinatario) -->
   <div class="bloque-token-solarpunk">
@@ -78,11 +78,12 @@
     <p class="texto-suave mt-1 mb-2">
       Muestra este código al mensajero cuando tengas el pedido físicamente en tus manos para confirmar la recepción.
     </p>
-    <div class="token-visor-solar" id="token-display">MCD-00000-SIG</div>
+    <div class="token-visor-solar" id="token-display" aria-label="Código de cierre de contrato">MCD-00000-SIG</div>
     <button
       type="button"
       class="btn-pill-accion mt-2"
-      onclick="navigator.clipboard?.writeText(document.getElementById('token-display')?.textContent?.trim() || ''); this.textContent='✅ Token copiado'; setTimeout(()=>this.textContent='📋 Copiar Llave Token', 1800);">
+      id="btn-copiar-token-receptor"
+      data-action="copiar-token">
       📋 Copiar Llave Token
     </button>
   </div>

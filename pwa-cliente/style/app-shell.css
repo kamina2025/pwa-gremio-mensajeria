@@ -1,0 +1,394 @@
+/* Ruta: pwa-gremio-mensajeria/pwa-cliente/style/app-shell.css */
+.app-shell {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* SIDEBAR */
+.app-sidebar {
+  width: 270px;
+  background: linear-gradient(180deg, #091d17 0%, #05120e 100%);
+  border-right: 1px solid var(--border-organic);
+  display: flex;
+  flex-direction: column;
+  padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  z-index: 200;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border-organic);
+}
+
+.brand-emblema {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(46, 229, 157, 0.2), rgba(246, 185, 59, 0.25));
+  border: 1px solid var(--solar-gold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  box-shadow: 0 0 16px rgba(246, 185, 59, 0.2);
+}
+
+.brand-titulo {
+  display: block;
+  font-weight: 800;
+  font-size: 0.95rem;
+  letter-spacing: 0.6px;
+  color: var(--solar-amber);
+}
+
+.brand-sub {
+  display: block;
+  font-size: 0.74rem;
+  color: var(--sage-muted);
+}
+
+.btn-cerrar-sidebar {
+  display: none;
+  margin-left: auto;
+  background: transparent;
+  border: 1px solid var(--border-organic);
+  color: var(--cream-text);
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 8px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.sidebar-tarjeta-energia {
+  margin-top: 16px;
+  background: rgba(46, 229, 157, 0.06);
+  border: 1px solid rgba(46, 229, 157, 0.25);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+
+.energia-fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--mint-soft);
+  margin-bottom: 6px;
+}
+
+.pill-activa {
+  background: var(--chlorophyll);
+  color: #04150f;
+  font-size: 0.65rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+.energia-desc {
+  font-size: 0.74rem;
+  color: var(--sage-muted);
+  line-height: 1.4;
+}
+
+.sidebar-nav {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sage-muted);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  touch-action: manipulation;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.nav-item:hover {
+  background: rgba(46, 229, 157, 0.08);
+  color: var(--cream-text);
+}
+
+.nav-item.active {
+  background: linear-gradient(90deg, rgba(46, 229, 157, 0.18), rgba(246, 185, 59, 0.08));
+  border-color: rgba(46, 229, 157, 0.45);
+  color: var(--cream-text);
+}
+
+.nav-badge {
+  margin-left: auto;
+  background: var(--solar-gold);
+  color: #071914;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.nav-badge.verde {
+  background: rgba(46, 229, 157, 0.2);
+  color: var(--chlorophyll);
+  border: 1px solid rgba(46, 229, 157, 0.45);
+}
+
+.badge-pronto,
+.pill-pronto {
+  background: rgba(246, 185, 59, 0.18);
+  border: 1px solid rgba(246, 185, 59, 0.5);
+  color: var(--solar-amber);
+}
+
+.nav-item-pronto,
+.bottom-tab-pronto {
+  opacity: 0.85;
+}
+
+.sidebar-footer {
+  border-top: 1px solid var(--border-organic);
+  padding-top: 12px;
+  margin-top: 12px;
+  font-size: 0.72rem;
+  color: var(--sage-muted);
+  font-family: var(--font-mono);
+}
+
+.sidebar-nodo-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* WORKSPACE Y TOPBAR */
+.app-workspace {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.app-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(6, 21, 17, 0.92);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-organic);
+  padding: 12px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.topbar-izq {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.btn-menu-hamburguesa {
+  display: none;
+  background: var(--bg-leaf);
+  border: 1px solid var(--border-organic);
+  color: var(--solar-amber);
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 1.15rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.btn-topbar-icon {
+  background: var(--bg-leaf);
+  border: 1px solid var(--border-organic);
+  color: var(--cream-text);
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  touch-action: manipulation;
+}
+
+.topbar-kicker {
+  display: block;
+  font-size: 0.66rem;
+  letter-spacing: 1px;
+  color: var(--solar-gold);
+  font-weight: 700;
+}
+
+.topbar-titulos h1 {
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--cream-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-der {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.chip-solar {
+  background: rgba(46, 229, 157, 0.12);
+  border: 1px solid rgba(46, 229, 157, 0.35);
+  color: var(--chlorophyll);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+
+.chip-reloj {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--sage-muted);
+  background: var(--bg-leaf);
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-organic);
+}
+
+/* CONTENIDO PRINCIPAL Y VISTAS */
+.app-main {
+  flex: 1;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 20px 18px calc(96px + env(safe-area-inset-bottom, 0px)) 18px;
+}
+
+.app-view {
+  display: none;
+  animation: brotarVista 0.25s ease;
+}
+
+.app-view.active {
+  display: block;
+}
+
+@keyframes brotarVista {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* BARRA INFERIOR MÓVIL */
+.app-bottombar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(7, 25, 20, 0.96);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--border-organic);
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+  z-index: 150;
+}
+
+.bottom-tab {
+  background: transparent;
+  border: none;
+  color: var(--sage-muted);
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 46px;
+  padding: 5px 2px;
+  border-radius: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+
+.bottom-tab.active {
+  color: var(--chlorophyll);
+  background: rgba(46, 229, 157, 0.1);
+}
+
+.tab-ico { font-size: 1.1rem; }
+.tab-lbl { font-size: 0.65rem; font-weight: 700; }
+
+/* RESPONSIVE DRAWER */
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 10, 8, 0.76);
+  z-index: 190;
+}
+
+.sidebar-backdrop.visible {
+  display: block;
+}
+
+@media (max-width: 860px) {
+  .app-sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    transform: translateX(-100%);
+  }
+
+  .app-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .btn-menu-hamburguesa,
+  .btn-cerrar-sidebar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+@media (min-width: 861px) {
+  .app-bottombar {
+    display: none;
+  }
+  .app-main {
+    padding-bottom: 36px;
+  }
+}

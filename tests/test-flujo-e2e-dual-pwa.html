@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Test E2E Tripartito PGP — Protocolo Macondo (Calle)</title>
+    <title>Test E2E Tripartito PGP + Radar — Protocolo Macondo (Calle)</title>
     <style>
         :root {
             --bg: #070b10;
@@ -141,10 +141,10 @@
 </head>
 <body>
     <header>
-        <div class="titulo">🧪 SIMULACIÓN E2E EN CALLE // REMITENTE ↔ MENSAJERO ↔ DESTINATARIO (PGP + WoT + RTDB)</div>
+        <div class="titulo">🧪 SIMULACIÓN E2E EN CALLE // REMITENTE ↔ MENSAJERO (RADAR + GEOCERCA + NOTIF) ↔ DESTINATARIO</div>
         <div class="controles">
             <span id="estado-global-e2e" style="font-size:0.75rem; color:var(--cyan);">[LISTO_PARA_OPERACION_CALLE]</span>
-            <button id="btn-iniciar-test-e2e" type="button">▶ SIMULAR OPERACIÓN COMPLETA (10 PASOS)</button>
+            <button id="btn-iniciar-test-e2e" type="button">▶ SIMULAR OPERACIÓN COMPLETA (11 PASOS)</button>
         </div>
     </header>
 
@@ -167,7 +167,7 @@
         <section class="columna">
             <div class="col-header">
                 <span>📋 BITÁCORA AUDITADA E2E</span>
-                <span id="contador-pasos-e2e">0 / 10</span>
+                <span id="contador-pasos-e2e">0 / 11</span>
             </div>
             <div id="log-e2e"></div>
         </section>
@@ -183,7 +183,7 @@
         <section class="columna">
             <div class="col-header mensajero">
                 <span>🏍️ 2. PWA MENSAJERO (CUSTODIO)</span>
-                <span>HUD + GPS + SHA-256</span>
+                <span>Radar + Geocerca + HUD + SHA-256</span>
             </div>
             <iframe id="frame-pwa-mensajero" src="../pwa-mensajero/index2.html?e2e_actor=mensajero" title="PWA Mensajero"></iframe>
         </section>

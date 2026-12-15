@@ -101,7 +101,7 @@ export function capturarTestigoOpticoCampo(titulo = "Capturar Evidencia Fotográ
                     if (!resuelto && (!input.files || input.files.length === 0)) {
                         finalizar(null);
                     }
-                }, 600);
+                }, 1800);
             },
             { once: true }
         );
@@ -143,9 +143,9 @@ if (typeof window !== "undefined") {
         sincronizarYRenderizarFinalizados();
 
         if (intervaloPoolActivo) clearInterval(intervaloPoolActivo);
+        // Sondeo continuo en primer plano (incluso en mapa/ruta activa) para disparar el radar y notificador forzoso
         intervaloPoolActivo = setInterval(() => {
-            const cont = document.getElementById("pool-pedidos-dinamico");
-            if (cont && cont.offsetParent !== null && navigator.onLine) {
+            if (navigator.onLine && document.visibilityState === "visible") {
                 sincronizarYRenderizarPool();
             }
         }, 10000);

@@ -281,6 +281,8 @@ export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMen
         ultimaListaGruposCache = listaGruposParadas;
         ultimoHashPendientes = generarHashDesdeGrupos(listaGruposParadas);
     } else {
+        ultimaListaGruposCache = null;
+        ultimoHashPendientes = "";
         limpiarRutaTrazada();
         return;
     }
@@ -378,6 +380,8 @@ export async function trazarPolilineaRuta(listaPedidos, zonaFoco = null, mapaIns
 
     if (!listaPedidos || !Array.isArray(listaPedidos) || listaPedidos.length < 1) {
         ultimaZonaFocoCache = null;
+        ultimaListaGruposCache = null;
+        ultimoHashPendientes = "";
         limpiarRutaTrazada();
         return;
     }
@@ -391,12 +395,14 @@ export async function trazarPolilineaRuta(listaPedidos, zonaFoco = null, mapaIns
         : listaPedidos;
 
     if (paradasFiltradas.length < 1) {
+        ultimaListaGruposCache = null;
+        ultimoHashPendientes = "";
         limpiarRutaTrazada();
         return;
     }
 
     const listaGruposOrdenados = agruparParadasPorCluster(paradasFiltradas);
-    const posMensajero = window.posicionActualMensajero || null;
+    const posMensajero = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero || null;
 
     await dibujarTrazadosSecuenciales(mapaTarget, posMensajero, listaGruposOrdenados);
 }
@@ -413,25 +419,29 @@ export async function trazarRutaNavegacionInternaGPS(paradaDestino = null, centr
 
     window.paradaObjetivoNavegacion = objetivo;
 
-    const origenCoords = obtenerCoordenadasValidasParada(window.posicionActualMensajero);
+    const origenCoords = obtenerCoordenadasValidasParada(
+        window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero
+    );
+
     if (!origenCoords) {
+        const fijarYReintentar = (lat, lng, esEstimado, precision) => {
+            if (!window.paradaObjetivoNavegacion) return;
+            if (typeof window.renderizarUbicacionGpsEnMapa === "function") {
+                window.renderizarUbicacionGpsEnMapa(lat, lng, 0, esEstimado, precision);
+            } else {
+                window.posicionActualMensajero = { lat, lng, esEstimado, timestamp: Date.now() };
+            }
+            trazarRutaNavegacionInternaGPS(objetivo, centrarVista);
+        };
+
         if (typeof navigator !== "undefined" && "geolocation" in navigator) {
             navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                    if (!window.paradaObjetivoNavegacion) return;
-                    window.posicionActualMensajero = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-                    trazarRutaNavegacionInternaGPS(objetivo, centrarVista);
-                },
-                () => {
-                    if (!window.paradaObjetivoNavegacion) return;
-                    window.posicionActualMensajero = { lat: 3.4516467, lng: -76.5319854 };
-                    trazarRutaNavegacionInternaGPS(objetivo, centrarVista);
-                },
+                (pos) => fijarYReintentar(pos.coords.latitude, pos.coords.longitude, false, pos.coords.accuracy),
+                () => fijarYReintentar(3.442708, -76.493357, true, 999),
                 { enableHighAccuracy: true, timeout: 6000 }
             );
         } else {
-            window.posicionActualMensajero = { lat: 3.4516467, lng: -76.5319854 };
-            return trazarRutaNavegacionInternaGPS(objetivo, centrarVista);
+            fijarYReintentar(3.442708, -76.493357, true, 999);
         }
         return;
     }
@@ -472,6 +482,17 @@ if (typeof window !== "undefined") {
         if (document.hidden || watchdogEjecutando || !mapaActivo) return;
 
         const cacheGlobal = window.__CACHE_PARADAS_MACONDO__ || window.paradasRutaActiva;
+
+        // Si la caché global existe pero quedó en 0 paradas, purgar trazos residuales
+        if (Array.isArray(cacheGlobal) && cacheGlobal.length === 0) {
+            if (ultimaListaGruposCache || ultimoHashPendientes) {
+                ultimaListaGruposCache = null;
+                ultimoHashPendientes = "";
+                limpiarRutaTrazada();
+            }
+            return;
+        }
+
         let gruposEvaluar = ultimaListaGruposCache;
 
         if (Array.isArray(cacheGlobal) && cacheGlobal.length > 0) {
@@ -490,7 +511,8 @@ if (typeof window !== "undefined") {
 
             if ((navegadorActivoPrevio && !estaNavegando) || (!estaNavegando && hashActual !== ultimoHashPendientes)) {
                 ultimoHashPendientes = hashActual;
-                await dibujarTrazadosSecuenciales(mapaActivo, window.posicionActualMensajero || null, gruposEvaluar);
+                const posActual = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero || null;
+                await dibujarTrazadosSecuenciales(mapaActivo, posActual, gruposEvaluar);
             }
 
             navegadorActivoPrevio = estaNavegando;

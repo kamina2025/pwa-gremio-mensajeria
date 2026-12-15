@@ -95,8 +95,8 @@ export function hablarAlertaGps(texto) {
  * @returns {{ cumple: boolean, distanciaMetros: number|null, esEstimado: boolean, coordsMensajero: object|null, motivo: string }}
  */
 export function verificarProximidadParadaGPS(paradaObjetivo, radioMaximoMetros = 100) {
-    const pos = window.posicionActualMensajero;
-    const esEstimado = Boolean(window.gpsEsEstimado);
+    const pos = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero;
+    const esEstimado = Boolean(window.gpsEsEstimado || pos?.esEstimado || pos?.esFallback);
 
     if (!pos || !esCoordenadaValida(pos.lat, pos.lng)) {
         return {
@@ -202,21 +202,46 @@ function animarMovimientoMarcadorGps(destinoLat, destinoLng) {
 
 export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEstimado = false, precision = null) {
     const mapa = obtenerMapaGps();
-    const posicion = { lat: Number(lat), lng: Number(lng) };
-    if (!esCoordenadaValida(posicion.lat, posicion.lng)) return;
+    const latNum = Number(lat);
+    const lngNum = Number(lng);
+    if (!esCoordenadaValida(latNum, lngNum)) return;
 
     const velNum = Number(velocidad) || 0;
-    window.posicionActualMensajero = posicion;
+    const estimadoBool = Boolean(esEstimado);
+    const precisionNum = Number.isFinite(Number(precision))
+        ? Math.round(Number(precision))
+        : window.precisionActualMensajero || 12;
+
+    const telemetriaActual = {
+        lat: latNum,
+        lng: lngNum,
+        accuracy: precisionNum,
+        esEstimado: estimadoBool,
+        esFallback: estimadoBool,
+        timestamp: Date.now(),
+        fuente: window.__TIMER_SIMULADOR_GPS__ ? "SIMULADOR_GPS" : estimadoBool ? "MAPA_FALLBACK" : "MAPA_LIVE"
+    };
+
+    window.posicionActualMensajero = telemetriaActual;
+    window.ultimaUbicacionGpsMensajero = telemetriaActual;
     window.velocidadActualMensajero = velNum;
-    window.gpsEsEstimado = Boolean(esEstimado);
-    if (Number.isFinite(Number(precision))) {
-        window.precisionActualMensajero = Math.round(Number(precision));
-    }
+    window.gpsEsEstimado = estimadoBool;
+    window.precisionActualMensajero = precisionNum;
 
     if (typeof window !== "undefined") {
+        // Mantener los anillos concéntricos del radar sincronizados con el marcador GPS en tiempo real
+        if (typeof window.dibujarAnillosRadarEnMapa === "function") {
+            window.dibujarAnillosRadarEnMapa({ lat: latNum, lng: lngNum });
+        }
+
         window.dispatchEvent(
             new CustomEvent("macondo:gps-telemetria", {
-                detail: { posicion, velocidad: velNum, esEstimado: Boolean(esEstimado), precision: window.precisionActualMensajero }
+                detail: {
+                    posicion: { lat: latNum, lng: lngNum },
+                    velocidad: velNum,
+                    esEstimado: estimadoBool,
+                    precision: precisionNum
+                }
             })
         );
     }
@@ -239,7 +264,7 @@ export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEs
     }
 
     if (marcadorGpsMensajero) {
-        animarMovimientoMarcadorGps(posicion.lat, posicion.lng);
+        animarMovimientoMarcadorGps(latNum, lngNum);
     } else {
         const iconoGps = L.divIcon({
             className: "macondo-div-icon",
@@ -248,7 +273,7 @@ export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEs
             iconAnchor: [16, 16]
         });
 
-        marcadorGpsMensajero = L.marker([posicion.lat, posicion.lng], {
+        marcadorGpsMensajero = L.marker([latNum, lngNum], {
             icon: iconoGps,
             title: "Unidad en Movimiento (GPS)",
             zIndexOffset: 1000000
@@ -258,7 +283,7 @@ export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEs
     }
 
     if (Date.now() > pausaAutoCentradoHasta && (window.__TIMER_SIMULADOR_GPS__ || velNum > 1)) {
-        mapa.panTo([posicion.lat, posicion.lng], { animate: true });
+        mapa.panTo([latNum, lngNum], { animate: true });
     }
 
     const objetivo = window.paradaObjetivoNavegacion || window.paradaDestinoSeleccionada;
@@ -272,7 +297,7 @@ export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEs
         const coordsObj = obtenerCoordenadasValidasParada(objetivo);
         if (coordsObj) {
             const distMetros =
-                calcularDistanciaHaversine(posicion.lat, posicion.lng, coordsObj.lat, coordsObj.lng) * 1000;
+                calcularDistanciaHaversine(latNum, lngNum, coordsObj.lat, coordsObj.lng) * 1000;
 
             if (distMetros <= 25 && ultimaDistanciaNotificada > 25) {
                 hablarAlertaGps("Has llegado a la parada destino");
@@ -305,17 +330,18 @@ export async function renderizarUbicacionGpsEnMapa(lat, lng, velocidad = 0, esEs
         ultimoRecalculoRutaTime = ahora;
         const grupos = window.gruposParadasRutaActiva || [];
         if (typeof dibujarTrazadosSecuenciales === "function" && Array.isArray(grupos) && grupos.length > 0) {
-            dibujarTrazadosSecuenciales(mapa, posicion, grupos, objetivo);
+            dibujarTrazadosSecuenciales(mapa, { lat: latNum, lng: lngNum }, grupos, objetivo);
         }
     }
 }
 
 function activarFallbackUbicacionGPS() {
-    if (
-        window.posicionActualMensajero &&
-        esCoordenadaValida(window.posicionActualMensajero.lat, window.posicionActualMensajero.lng) &&
-        !window.gpsEsEstimado
-    ) {
+    // Proteger la última posición válida conocida (real, simulada o cierre de entrega) para no saltar a Base Aérea
+    const posExistente = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero;
+    if (posExistente && esCoordenadaValida(posExistente.lat, posExistente.lng)) {
+        if (typeof window.dibujarAnillosRadarEnMapa === "function") {
+            window.dibujarAnillosRadarEnMapa({ lat: Number(posExistente.lat), lng: Number(posExistente.lng) });
+        }
         return;
     }
 
@@ -402,6 +428,8 @@ export function simularMovimientoGPS(intervaloMs = 800) {
                 renderizarUbicacionGpsEnMapa(destinoFinal.lat, destinoFinal.lng, 0, false, 8);
             }
             window.paradaObjetivoNavegacion = null;
+            window.paradaDestinoSeleccionada = null;
+            ultimoObjetivoId = null;
             hablarAlertaGps("Has llegado a la parada destino");
             limpiarRutaNavegacionGPS();
             window.notificarMensajeroUI?.("🏁 [DEV_MODE]: Has llegado a la parada objetivo.", "éxito");
@@ -458,6 +486,18 @@ export function inicializarSeguimientoGPS() {
         return;
     }
 
+    // Re-sincronizar inmediatamente si ya existe una posición conocida al montar el mapa
+    const posPrevia = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero;
+    if (posPrevia && esCoordenadaValida(posPrevia.lat, posPrevia.lng)) {
+        renderizarUbicacionGpsEnMapa(
+            posPrevia.lat,
+            posPrevia.lng,
+            0,
+            Boolean(posPrevia.esEstimado),
+            posPrevia.accuracy || 12
+        );
+    }
+
     if (!("geolocation" in navigator)) {
         activarFallbackUbicacionGPS();
         return;
@@ -474,6 +514,7 @@ export function inicializarSeguimientoGPS() {
             renderizarUbicacionGpsEnMapa(latitude, longitude, speed || 0, false, accuracy);
         },
         () => {
+            if (window.__TIMER_SIMULADOR_GPS__) return;
             activarFallbackUbicacionGPS();
         },
         { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }

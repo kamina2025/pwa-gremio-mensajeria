@@ -1,12 +1,15 @@
 /**
- * PROTOCOLO MACONDO - SIMULACIÓN E2E COMPLETA EN CALLE (3 PARTICIPANTES + PGP + WoT)
+ * PROTOCOLO MACONDO - SIMULACIÓN E2E COMPLETA EN CALLE (3 PARTICIPANTES + RADAR 3 NIVELES + NOTIF FORZOSO + PGP)
  * Ubicación: pwa-gremio-mensajeria/tests/test-flujo-e2e-dual-pwa.js
  */
 
 const FIREBASE_RTDB_URL = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
 
-const COORDS_ORIGEN = { lat: 3.445879, lng: -76.517624 };   // Comuna 8, Cali
-const COORDS_DESTINO = { lat: 3.464934, lng: -76.532181 };  // Santa Mónica, Cali
+const COORDS_ORIGEN = { lat: 3.445879, lng: -76.517624 };      // Comuna 8, Cali (Nivel 1 Verde: 0.0 km)
+const COORDS_RADAR_N2 = { lat: 3.461500, lng: -76.503000 };    // ~2.35 km lineal / ~3.10 km vial (Nivel 2 Ámbar: 2-4 km)
+const COORDS_RADAR_N3 = { lat: 3.476500, lng: -76.494500 };    // ~4.25 km lineal / ~5.61 km vial (Nivel 3 Rojo: 4-6 km)
+const COORDS_DESTINO = { lat: 3.464934, lng: -76.532181 };     // Santa Mónica, Cali
+const COORDS_FUERA_RADAR = { lat: 3.355000, lng: -76.541000 }; // Pance, Sur de Cali (~10.4 km > 6 km)
 
 const logContainer = document.getElementById("log-e2e");
 const btnEjecutar = document.getElementById("btn-iniciar-test-e2e");
@@ -53,6 +56,39 @@ async function fbDelete(ruta) {
     await fetch(`${FIREBASE_RTDB_URL}/${ruta}.json`, { method: "DELETE" }).catch(() => null);
 }
 
+/**
+ * Evita que window.alert(), window.confirm() o window.prompt() dentro de los iframes
+ * congelen la ejecución asíncrona de la suite E2E.
+ */
+function instalarInterceptoresDialogos(ventanas) {
+    const respaldos = [];
+    for (const [etiqueta, win] of Object.entries(ventanas)) {
+        if (!win) continue;
+        const origAlert = win.alert;
+        const origConfirm = win.confirm;
+        const origPrompt = win.prompt;
+
+        win.alert = (msg) => {
+            logE2E(`💬 [${etiqueta} ALERT]: ${String(msg).replace(/\s+/g, " ").trim()}`, "warn");
+        };
+        win.confirm = (msg) => {
+            logE2E(`❓ [${etiqueta} CONFIRM -> TRUE]: ${String(msg).replace(/\s+/g, " ").trim()}`, "warn");
+            return true;
+        };
+        win.prompt = (msg) => {
+            logE2E(`⌨️ [${etiqueta} PROMPT BLOQUEADO -> NULL]: ${String(msg).replace(/\s+/g, " ").trim()}`, "err");
+            return null;
+        };
+
+        respaldos.push(() => {
+            win.alert = origAlert;
+            win.confirm = origConfirm;
+            win.prompt = origPrompt;
+        });
+    }
+    return () => respaldos.forEach((fn) => fn());
+}
+
 function crearArchivoFotoSintetica() {
     const canvas = document.createElement("canvas");
     canvas.width = 320;
@@ -72,13 +108,21 @@ function crearArchivoFotoSintetica() {
     return new File([arr], "evidencia_entrega_e2e.jpg", { type: "image/jpeg" });
 }
 
+/**
+ * Inyecta lectura GPS satelital viva compatible con geocerca-presencia-sync.js
+ * anulando cualquier estado de fallback de escritorio (gpsEsEstimado).
+ */
 function fijarGpsSimuladoMensajero(winMensajero, coords) {
     const pos = {
-        lat: coords.lat,
-        lng: coords.lng,
+        lat: Number(coords.lat),
+        lng: Number(coords.lng),
         accuracy: 7,
+        esFallback: false,
+        esEstimado: false,
+        fuente: "TEST_E2E_SATELITAL",
         timestamp: Date.now()
     };
+    winMensajero.gpsEsEstimado = false;
     winMensajero.ultimaUbicacionGpsMensajero = pos;
     winMensajero.posicionActualMensajero = pos;
 }
@@ -180,9 +224,11 @@ async function limpiarEntornoE2E(
     winMensajero,
     winDestinatario,
     claveFirebaseActual = "",
-    cedulaOriginal = null,
-    codigosMcnPrueba = []
+    cedulaOriginal = null
 ) {
+    const modalForzoso = winMensajero?.document?.getElementById("modal-notificador-forzoso-pedido");
+    if (modalForzoso) modalForzoso.style.display = "none";
+
     if (claveFirebaseActual) {
         await Promise.all([
             fbDelete(`pool_pedidos/${claveFirebaseActual}`),
@@ -203,14 +249,6 @@ async function limpiarEntornoE2E(
                 ])
             );
         }
-    }
-
-    if (Array.isArray(codigosMcnPrueba) && codigosMcnPrueba.length > 0) {
-        await Promise.all(
-            codigosMcnPrueba
-                .filter(Boolean)
-                .map((cod) => fbDelete(`cedulas_registro/${cod.replace(/[.#$\[\]\/]/g, "_")}`))
-        );
     }
 
     const cfgCli = await import(
@@ -240,20 +278,28 @@ async function limpiarEntornoE2E(
     }
 
     for (const claveLs of ["MACONDO_POOL", "MACONDO_TRANSITO_LOCAL", "MACONDO_FINALIZADOS_LOCAL"]) {
-        const dic = JSON.parse(localStorage.getItem(claveLs) || "{}");
-        let modificado = false;
-        for (const k of Object.keys(dic)) {
-            if (k.includes("SOL-E2E") || String(dic[k]?.id || "").includes("SOL-E2E")) {
-                delete dic[k];
-                modificado = true;
+        try {
+            const dic = JSON.parse(localStorage.getItem(claveLs) || "{}");
+            let modificado = false;
+            for (const k of Object.keys(dic)) {
+                if (k.includes("SOL-E2E") || String(dic[k]?.id || "").includes("SOL-E2E")) {
+                    delete dic[k];
+                    modificado = true;
+                }
             }
+            if (modificado) localStorage.setItem(claveLs, JSON.stringify(dic));
+        } catch {
+            localStorage.removeItem(claveLs);
         }
-        if (modificado) localStorage.setItem(claveLs, JSON.stringify(dic));
     }
 
-    const ledger = JSON.parse(localStorage.getItem("MACONDO_LEDGER") || "[]")
-        .filter((mov) => !String(mov?.id || "").includes("SOL-E2E"));
-    localStorage.setItem("MACONDO_LEDGER", JSON.stringify(ledger));
+    try {
+        const ledger = JSON.parse(localStorage.getItem("MACONDO_LEDGER") || "[]")
+            .filter((mov) => !String(mov?.id || "").includes("SOL-E2E"));
+        localStorage.setItem("MACONDO_LEDGER", JSON.stringify(ledger));
+    } catch {
+        // Ignorar
+    }
 
     if (cedulaOriginal !== null) {
         localStorage.setItem("MACONDO_MI_CEDULA", cedulaOriginal);
@@ -270,9 +316,14 @@ async function limpiarEntornoE2E(
         );
         if (limpias.length !== actuales.length) {
             await storeMod.guardarRutaZonificada(limpias);
-            await winMensajero?.refrescarConsolaOperacionesUI?.();
-            await winMensajero?.renderizarParadasZonificadasUI?.();
         }
+        if (winMensajero && Array.isArray(winMensajero.__CACHE_PARADAS_MACONDO__)) {
+            winMensajero.__CACHE_PARADAS_MACONDO__ = winMensajero.__CACHE_PARADAS_MACONDO__.filter(
+                (p) => !String(p?.contratoId || p?.id || "").includes("SOL-E2E")
+            );
+        }
+        await winMensajero?.refrescarConsolaOperacionesUI?.();
+        await winMensajero?.renderizarParadasZonificadasUI?.();
     } catch (errStore) {
         console.warn("⚠️ [TEARDOWN_IDB_WARN]:", errStore);
     }
@@ -288,16 +339,21 @@ async function ejecutarSuiteE2E() {
     const sufijo = Math.random().toString(36).substring(2, 6).toUpperCase();
     const contratoId = `#SOL-E2E${sufijo}`;
     const claveFirebase = `_SOL-E2E${sufijo}`;
+    const contratoFueraId = `#SOL-E2E-OUT-${sufijo}`;
 
     const winRemitente = document.getElementById("frame-pwa-remitente").contentWindow;
     const winMensajero = document.getElementById("frame-pwa-mensajero").contentWindow;
     const winDestinatario = document.getElementById("frame-pwa-destinatario").contentWindow;
 
-    let codigosMcnGenerados = [];
+    const restaurarDialogos = instalarInterceptoresDialogos({
+        REMITENTE: winRemitente,
+        MENSAJERO: winMensajero,
+        DESTINATARIO: winDestinatario
+    });
 
     try {
         // -----------------------------------------------------------------
-        // PASO 1: Hidratación de 3 PWAs + Generación de 3 Llaves PGP (MCN)
+        // PASO 1: Hidratación de 3 PWAs + Submódulos Persistencia + Radar + PGP
         // -----------------------------------------------------------------
         logE2E(`Iniciando simulación tripartita en calle para ${contratoId}...`, "info");
 
@@ -306,6 +362,11 @@ async function ejecutarSuiteE2E() {
                 typeof winRemitente?.__MACONDO_CLIENTE__ === "object" &&
                 typeof winDestinatario?.__MACONDO_CLIENTE__ === "object" &&
                 typeof winMensajero?.procesarCustodiaEnServidor === "function" &&
+                typeof winMensajero?.validarGeocercaYNotificarPresencia === "function" &&
+                typeof winMensajero?.liquidarEntregaEnAsfalto === "function" &&
+                typeof winMensajero?.completarRedencionContrato === "function" &&
+                typeof winMensajero?.filtrarPedidosVisiblesEnRadar === "function" &&
+                typeof winMensajero?.evaluarPedidoEnRadar === "function" &&
                 typeof winMensajero?.avanzarEstadoPedidoHUD === "function" &&
                 typeof winMensajero?.confirmarFinalizacionConPGPYFoto === "function" &&
                 typeof winRemitente?.MacondoIdentidad === "object" &&
@@ -314,8 +375,22 @@ async function ejecutarSuiteE2E() {
         );
         assertE2E(
             Boolean(listasTresPWAs),
-            "Las 3 terminales (Remitente, Mensajero y Destinatario) y sus motores PGP están hidratados.",
-            "Timeout esperando inicialización de alguna de las 3 PWAs."
+            "Las 3 terminales, submódulos refactorizados de persistencia/geocerca, PGP y Radar están hidratados.",
+            "Timeout esperando inicialización de alguna de las 3 PWAs o de los submódulos refactorizados."
+        );
+
+        // Verificar integridad de importación de los 3 nuevos submódulos desacoplados
+        const [modGeocerca, modRender, modLiquidacion] = await Promise.all([
+            import(new URL("../pwa-mensajero/modulos/persistencia/geocerca-presencia-sync.js", window.location.href).href),
+            import(new URL("../pwa-mensajero/modulos/persistencia/pool-transito-render.js", window.location.href).href),
+            import(new URL("../pwa-mensajero/modulos/persistencia/contrato-liquidacion-service.js", window.location.href).href)
+        ]);
+        assertE2E(
+            typeof modGeocerca.validarGeocercaYNotificarPresencia === "function" &&
+                typeof modRender.renderizarListaPoolDOM === "function" &&
+                typeof modLiquidacion.ejecutarCierreContratoUnificado === "function",
+            "Submódulos persistencia/ (geocerca-presencia-sync, pool-transito-render, contrato-liquidacion-service) verificados.",
+            "Fallo al importar alguno de los nuevos submódulos de pwa-mensajero/modulos/persistencia/."
         );
 
         await limpiarEntornoE2E(winRemitente, winMensajero, winDestinatario);
@@ -323,7 +398,6 @@ async function ejecutarSuiteE2E() {
         const carneRemitente = await provisionarIdentidadActorPGP(winRemitente, "Angela E2E", "VECINO");
         const carneMensajero = await provisionarIdentidadActorPGP(winMensajero, "Kevin Custodio", "MENSAJERO");
         const carneDestinatario = await provisionarIdentidadActorPGP(winDestinatario, "Carlos Receptor", "DESTINATARIO");
-        codigosMcnGenerados = [carneRemitente?.codigo, carneMensajero?.codigo, carneDestinatario?.codigo];
 
         assertE2E(
             Boolean(carneRemitente?.codigo && carneMensajero?.codigo && carneDestinatario?.codigo) &&
@@ -336,7 +410,7 @@ async function ejecutarSuiteE2E() {
         document.getElementById("badge-pgp-remitente").textContent = `PGP: ${carneRemitente.codigo}`;
         document.getElementById("badge-pgp-mensajero").textContent = `PGP: ${carneMensajero.codigo}`;
         document.getElementById("badge-pgp-destinatario").textContent = `PGP: ${carneDestinatario.codigo}`;
-        badgePasos.textContent = "1 / 10";
+        badgePasos.textContent = "1 / 11";
 
         // -----------------------------------------------------------------
         // PASO 2: Remitente firma contrato con su PGP y publica en /pool_pedidos
@@ -359,11 +433,15 @@ async function ejecutarSuiteE2E() {
             remitente: "Angela E2E",
             telefonoRemitente: "3027414345",
             puntoRecogida: "Calle 26 # 14 - 10 (Comuna 8)",
+            latOrigen: COORDS_ORIGEN.lat,
+            lngOrigen: COORDS_ORIGEN.lng,
             coordsOrigen: COORDS_ORIGEN,
             destinatario: "Carlos Receptor",
             telefono: "3001112233",
             telefonoDestinatario: "3001112233",
             direccion: "Avenida 6 bis # 23 - 10 (Santa Mónica)",
+            lat: COORDS_DESTINO.lat,
+            lng: COORDS_DESTINO.lng,
             coordsDestino: COORDS_DESTINO,
             carga: "Sobre documental certificado E2E",
             metodoPago: "EFECTIVO_ORIGEN",
@@ -392,6 +470,11 @@ async function ejecutarSuiteE2E() {
         }
 
         await modPersistenciaCli.guardarPedidoEnPool(contratoPayload, true);
+
+        const enviosRem = JSON.parse(localStorage.getItem("macondo_envios_cliente") || "[]");
+        enviosRem.unshift(contratoPayload);
+        localStorage.setItem("macondo_envios_cliente", JSON.stringify(enviosRem));
+
         const urlWhatsAppDestinatario = modTarifasCli.construirUrlWhatsAppDestinatario(contratoPayload);
 
         const enPool = await fbGet(`pool_pedidos/${claveFirebase}`);
@@ -402,10 +485,119 @@ async function ejecutarSuiteE2E() {
             `Remitente (${carneRemitente.codigo}) emitió y firmó ${contratoId} en /pool_pedidos (Token: ${tokenCierre}).`,
             "El contrato firmado del remitente no se publicó correctamente en /pool_pedidos."
         );
-        badgePasos.textContent = "2 / 10";
+        badgePasos.textContent = "2 / 11";
 
         // -----------------------------------------------------------------
-        // PASO 3: Destinatario abre enlace y verifica BLOQUEO prematuro
+        // PASO 3: Radar de 3 Niveles (0-6 km), Exclusión >6 km y Notificador Forzoso
+        // -----------------------------------------------------------------
+        logE2E("Probando Radar de 3 Niveles (Verde/Ámbar/Rojo), filtro >6km y Notificador Forzoso...", "info");
+
+        const contratoFueraPayload = {
+            id: contratoFueraId,
+            estado: "POOL_DISPONIBLE",
+            origenTipo: "CLIENTE_PARTICULAR",
+            remitente: "Bodega Sur Pance",
+            puntoRecogida: "Calle 18 # 122 - 40 (Pance)",
+            latOrigen: COORDS_FUERA_RADAR.lat,
+            lngOrigen: COORDS_FUERA_RADAR.lng,
+            coordsOrigen: COORDS_FUERA_RADAR,
+            destinatario: "Cliente Sur",
+            direccion: "Carrera 100 # 16 - 20",
+            lat: 3.372,
+            lng: -76.539,
+            coordsDestino: { lat: 3.372, lng: -76.539 },
+            carga: "Paquete fuera de radio 6km",
+            fechaCreacion: new Date().toISOString(),
+            liquidacion: {
+                cobro_total_cliente_cop: 15000,
+                tarifa_servicio_cop: 500,
+                honorario_mensajero_cop: 14500
+            }
+        };
+        await modPersistenciaCli.guardarPedidoEnPool(contratoFueraPayload, true);
+
+        activarIdentidadEnSesion(carneMensajero);
+        fijarGpsSimuladoMensajero(winMensajero, COORDS_ORIGEN);
+
+        const evalN1 = winMensajero.evaluarPedidoEnRadar(contratoPayload, COORDS_ORIGEN);
+        const evalN2 = winMensajero.evaluarPedidoEnRadar(
+            {
+                ...contratoPayload,
+                id: "#SOL-RADAR-N2",
+                latOrigen: COORDS_RADAR_N2.lat,
+                lngOrigen: COORDS_RADAR_N2.lng,
+                coordsOrigen: COORDS_RADAR_N2
+            },
+            COORDS_ORIGEN
+        );
+        const evalN3 = winMensajero.evaluarPedidoEnRadar(
+            {
+                ...contratoPayload,
+                id: "#SOL-RADAR-N3",
+                latOrigen: COORDS_RADAR_N3.lat,
+                lngOrigen: COORDS_RADAR_N3.lng,
+                coordsOrigen: COORDS_RADAR_N3
+            },
+            COORDS_ORIGEN
+        );
+        const evalOut = winMensajero.evaluarPedidoEnRadar(contratoFueraPayload, COORDS_ORIGEN);
+
+        const extraerNivel = (ev) => ev?.nivelRadar?.nivel ?? ev?.nivel ?? null;
+        const extraerDist = (ev) => ev?.distanciaMensajeroKm ?? ev?.distanciaKm ?? "?";
+        const estaOculto = (ev) => ev?.visible === false || ev?.enRango === false || ev?.dentroDeRadar === false;
+
+        assertE2E(
+            extraerNivel(evalN1) === 1 &&
+                extraerNivel(evalN2) === 2 &&
+                extraerNivel(evalN3) === 3 &&
+                estaOculto(evalOut),
+            `Radar 3 niveles calibrado -> N1 Verde (${extraerDist(evalN1)}km), N2 Ámbar (${extraerDist(evalN2)}km), N3 Rojo (${extraerDist(evalN3)}km) y Pance (${extraerDist(evalOut)}km) oculto.`,
+            `Falló clasificación de niveles en evaluarPedidoEnRadar -> ${JSON.stringify({
+                n1: evalN1,
+                n2: evalN2,
+                n3: evalN3,
+                out: evalOut
+            })}`
+        );
+
+        await winMensajero.sincronizarYRenderizarPool();
+
+        const elPool = winMensajero.document.getElementById("pool-pedidos-dinamico");
+        const domPoolMensajero = elPool?.innerText || "";
+        const resumenRadarPills = winMensajero.document.querySelectorAll("#radar-pedidos-resumen .radar-pill");
+
+        const tieneContrato = domPoolMensajero.includes(contratoId);
+        const ocultoFuera = !domPoolMensajero.includes(contratoFueraId);
+        const pillsOk = resumenRadarPills.length === 3;
+
+        assertE2E(
+            tieneContrato && ocultoFuera && pillsOk,
+            `Pool filtrado en vivo: ${contratoId} visible en Nivel 1 Verde y ${contratoFueraId} (>6km) oculto.`,
+            `Fallo en UI Pool/Radar -> contenedorExiste=${Boolean(elPool)} | tieneContrato(${contratoId})=${tieneContrato} | ocultoFuera(${contratoFueraId})=${ocultoFuera} | pills=${resumenRadarPills.length}/3`
+        );
+
+        const modalForzoso = await esperarCondicion(() => {
+            const el = winMensajero.document.getElementById("modal-notificador-forzoso-pedido");
+            return el && el.style.display === "flex" ? el : null;
+        }, 6000);
+
+        const textoModalForzoso = modalForzoso?.innerText || "";
+        assertE2E(
+            Boolean(modalForzoso) &&
+                textoModalForzoso.includes(contratoId) &&
+                textoModalForzoso.includes("NIVEL 1") &&
+                textoModalForzoso.includes("6.500") &&
+                textoModalForzoso.includes("Calle 26 # 14 - 10") &&
+                textoModalForzoso.includes("Avenida 6 bis # 23 - 10") &&
+                textoModalForzoso.includes("km") &&
+                textoModalForzoso.includes("min"),
+            "Notificador Forzoso desplegado automáticamente con tarifa ($6.500), direcciones, distancia al mensajero, km recorrido y tiempo ruta.",
+            "El Notificador Forzoso no se abrió o le faltan datos operativos obligatorios."
+        );
+        badgePasos.textContent = "3 / 11";
+
+        // -----------------------------------------------------------------
+        // PASO 4: Destinatario abre enlace y verifica BLOQUEO prematuro
         // -----------------------------------------------------------------
         activarIdentidadEnSesion(carneDestinatario);
 
@@ -430,41 +622,50 @@ async function ejecutarSuiteE2E() {
             "Restricción verificada: Destinatario tiene el botón de recepción BLOQUEADO mientras el pedido sigue en Pool.",
             "Fallo de seguridad: el destinatario pudo confirmar recepción cuando el pedido aún estaba en Pool."
         );
-        badgePasos.textContent = "3 / 10";
+        badgePasos.textContent = "4 / 11";
 
         // -----------------------------------------------------------------
-        // PASO 4: Mensajero toma custodia (Pool -> Tránsito + 2 Paradas IDB)
+        // PASO 5: Mensajero acepta pedido desde el Notificador Forzoso (Pool -> Tránsito)
         // -----------------------------------------------------------------
         activarIdentidadEnSesion(carneMensajero);
         fijarGpsSimuladoMensajero(winMensajero, COORDS_ORIGEN);
 
-        const custodiaOk = await winMensajero.procesarCustodiaEnServidor(contratoId, contratoPayload);
+        const btnAceptarForzoso = winMensajero.document.getElementById("btn-nf-aceptar");
         assertE2E(
-            custodiaOk === true,
-            `Mensajero (${carneMensajero.codigo}) ejecutó toma de custodia.`,
-            "Fallo en procesarCustodiaEnServidor."
+            Boolean(btnAceptarForzoso),
+            "Botón ⚡ ACEPTAR PEDIDO localizado en el Notificador Forzoso.",
+            "No se encontró #btn-nf-aceptar en el Notificador Forzoso."
         );
 
-        const [poolPostCustodia, transitoPostCustodia, ctxPedido] = await Promise.all([
-            fbGet(`pool_pedidos/${claveFirebase}`),
-            fbGet(`transito_pedidos/${claveFirebase}`),
-            winMensajero.obtenerContextoPedidoActivo()
+        btnAceptarForzoso.click();
+
+        const [poolPostCustodia, transitoPostCustodia] = await Promise.all([
+            esperarCondicion(async () => (await fbGet(`pool_pedidos/${claveFirebase}`)) === null, 8000),
+            esperarCondicion(async () => {
+                const t = await fbGet(`transito_pedidos/${claveFirebase}`);
+                return t?.estado === "TRANSITO" ? t : null;
+            }, 8000)
         ]);
 
+        const ctxPedido = await esperarCondicion(async () => {
+            const c = await winMensajero.obtenerContextoPedidoActivo();
+            return c?.contratoId === contratoId ? c : null;
+        }, 8000);
+
         assertE2E(
-            poolPostCustodia === null && transitoPostCustodia?.estado === "TRANSITO",
-            "Migración atómica verificada: eliminado de /pool_pedidos y activo en /transito_pedidos.",
-            "La migración Pool -> Tránsito en Firebase no fue consistente."
+            Boolean(poolPostCustodia) && transitoPostCustodia?.estado === "TRANSITO",
+            `Mensajero (${carneMensajero.codigo}) aceptó desde el Notificador Forzoso: migrado de /pool_pedidos a /transito_pedidos.`,
+            "La migración Pool -> Tránsito tras pulsar ACEPTAR en el Notificador Forzoso no se completó."
         );
         assertE2E(
             ctxPedido?.contratoId === contratoId && ctxPedido?.estadoMacro === "EN_RUTA",
             "HUD del Mensajero activado en estado [EN_RUTA] con 2 paradas vinculadas.",
             `Estado inicial inesperado en HUD: ${ctxPedido?.estadoMacro}`
         );
-        badgePasos.textContent = "4 / 10";
+        badgePasos.textContent = "5 / 11";
 
         // -----------------------------------------------------------------
-        // PASO 5: Mensajero llega a origen -> RECOGIENDO + Notif Remitente
+        // PASO 6: Mensajero llega a origen -> RECOGIENDO + Notif Remitente
         // -----------------------------------------------------------------
         activarIdentidadEnSesion(carneMensajero);
         fijarGpsSimuladoMensajero(winMensajero, COORDS_ORIGEN);
@@ -472,11 +673,13 @@ async function ejecutarSuiteE2E() {
 
         const transitoRecogiendo = await fbGet(`transito_pedidos/${claveFirebase}`);
         assertE2E(
-            transitoRecogiendo?.presenciaMensajero?.etapa === "RECOGIENDO",
-            "Presencia RECOGIENDO emitida dentro de geocerca <= 80m en origen.",
-            "No se registró presenciaMensajero RECOGIENDO en Firebase."
+            transitoRecogiendo?.presenciaMensajero?.etapa === "RECOGIENDO" &&
+                transitoRecogiendo?.presenciaMensajero?.overrideGpsManual === false,
+            `Presencia RECOGIENDO emitida por GPS satelital (${transitoRecogiendo?.presenciaMensajero?.distanciaMetros ?? 0} m <= 80 m) en origen.`,
+            "No se registró presenciaMensajero RECOGIENDO válida por geocerca GPS en Firebase."
         );
 
+        activarIdentidadEnSesion(carneRemitente);
         await winRemitente.__MACONDO_CLIENTE__?.revisarNotificacionesPedidoCliente?.();
         const bannerRemitente = await esperarCondicion(() => {
             const el = winRemitente.document.getElementById("banner-presencia-mensajero-pwa");
@@ -487,10 +690,10 @@ async function ejecutarSuiteE2E() {
             "PWA Remitente recibió notificación en vivo: mensajero en punto de recogida.",
             "PWA Remitente no mostró la notificación de recogida."
         );
-        badgePasos.textContent = "5 / 10";
+        badgePasos.textContent = "6 / 11";
 
         // -----------------------------------------------------------------
-        // PASO 6: Mensajero recoge paquete -> TRASLADANDOSE (Destinatario sigue bloqueado)
+        // PASO 7: Mensajero recoge paquete -> TRASLADANDOSE (Destinatario sigue bloqueado)
         // -----------------------------------------------------------------
         activarIdentidadEnSesion(carneMensajero);
         await winMensajero.avanzarEstadoPedidoHUD("TRASLADANDOSE");
@@ -510,10 +713,10 @@ async function ejecutarSuiteE2E() {
             "Restricción verificada: Destinatario sigue BLOQUEADO mientras el mensajero está en tránsito.",
             "El botón del destinatario se desbloqueó prematuramente durante el traslado."
         );
-        badgePasos.textContent = "6 / 10";
+        badgePasos.textContent = "7 / 11";
 
         // -----------------------------------------------------------------
-        // PASO 7: Mensajero llega a destino -> LLEGANDO + Notif + Desbloqueo Destinatario
+        // PASO 8: Mensajero llega a destino -> LLEGANDO + Notif + Desbloqueo Destinatario
         // -----------------------------------------------------------------
         const bannerPrevDest = winDestinatario.document.getElementById("banner-presencia-mensajero-pwa");
         if (bannerPrevDest) bannerPrevDest.remove();
@@ -523,10 +726,12 @@ async function ejecutarSuiteE2E() {
         await winMensajero.avanzarEstadoPedidoHUD("LLEGANDO");
 
         const ctxLlegando = await winMensajero.obtenerContextoPedidoActivo();
+        const transitoLlegando = await fbGet(`transito_pedidos/${claveFirebase}`);
         assertE2E(
-            ctxLlegando?.estadoMacro === "LLEGANDO",
-            "Mensajero arribó al destino (geocerca <= 80m) -> Estado [LLEGANDO].",
-            "No se pudo avanzar a LLEGANDO."
+            ctxLlegando?.estadoMacro === "LLEGANDO" &&
+                transitoLlegando?.presenciaMensajero?.overrideGpsManual === false,
+            `Mensajero arribó al destino por GPS (${transitoLlegando?.presenciaMensajero?.distanciaMetros ?? 0} m <= 80 m) -> Estado [LLEGANDO].`,
+            "No se pudo avanzar a LLEGANDO o se activó override manual inesperado."
         );
 
         activarIdentidadEnSesion(carneDestinatario);
@@ -550,16 +755,13 @@ async function ejecutarSuiteE2E() {
             "Desbloqueo reactivo exitoso: botón de recepción física habilitado en PWA Destinatario.",
             "El botón de recepción del destinatario permaneció bloqueado tras la llegada del mensajero."
         );
-        badgePasos.textContent = "7 / 10";
+        badgePasos.textContent = "8 / 11";
 
         // -----------------------------------------------------------------
-        // PASO 8: Destinatario confirma recepción física y co-firma con su PGP
+        // PASO 9: Destinatario confirma recepción física y co-firma con su PGP
         // -----------------------------------------------------------------
         activarIdentidadEnSesion(carneDestinatario);
-        const alertOriginalDest = winDestinatario.alert;
-        winDestinatario.alert = () => {};
         await winDestinatario.__MACONDO_CLIENTE__.confirmarRecepcionDestinatario();
-        winDestinatario.alert = alertOriginalDest;
 
         const transitoPostReceptor = await fbGet(`transito_pedidos/${claveFirebase}`);
         assertE2E(
@@ -568,12 +770,13 @@ async function ejecutarSuiteE2E() {
             `Destinatario (${carneDestinatario.codigo}) co-firmó la recepción física en Firebase y avaló encuentro WoT.`,
             "No se registró la co-firma PGP del destinatario en /transito_pedidos."
         );
-        badgePasos.textContent = "8 / 10";
+        badgePasos.textContent = "9 / 11";
 
         // -----------------------------------------------------------------
-        // PASO 9: Mensajero cierra entrega con Testigo Óptico SHA-256 + Token PGP
+        // PASO 10: Mensajero cierra entrega con Testigo Óptico SHA-256 + Token PGP
         // -----------------------------------------------------------------
         activarIdentidadEnSesion(carneMensajero);
+        fijarGpsSimuladoMensajero(winMensajero, COORDS_DESTINO);
         await winMensajero.avanzarEstadoPedidoHUD("FINALIZAR_PEDIDO");
         await esperar(300);
 
@@ -595,18 +798,25 @@ async function ejecutarSuiteE2E() {
         inputTokenActualizado.value = tokenCierre;
         await winMensajero.confirmarFinalizacionConPGPYFoto();
 
-        await esperar(900);
-
         const [transitoFinal, archivadoFinal, ctxPostCierre] = await Promise.all([
-            fbGet(`transito_pedidos/${claveFirebase}`),
-            fbGet(`finalizados_pedidos/${claveFirebase}`),
-            winMensajero.obtenerContextoPedidoActivo()
+            esperarCondicion(async () => (await fbGet(`transito_pedidos/${claveFirebase}`)) === null, 8000),
+            esperarCondicion(async () => {
+                const fin = await fbGet(`finalizados_pedidos/${claveFirebase}`);
+                return fin?.estado === "FINALIZADA" ? fin : null;
+            }, 8000),
+            esperarCondicion(async () => ((await winMensajero.obtenerContextoPedidoActivo()) === null ? true : null), 8000)
         ]);
 
+        const transitoLocalPost = JSON.parse(localStorage.getItem("MACONDO_TRANSITO_LOCAL") || "{}");
+        const purgadoLocal =
+            !transitoLocalPost[claveFirebase] &&
+            !transitoLocalPost[contratoId] &&
+            !transitoLocalPost[contratoId.replace(/^#/, "")];
+
         assertE2E(
-            transitoFinal === null,
-            "Contrato purgado definitivamente de /transito_pedidos.",
-            "El contrato permaneció en /transito_pedidos tras finalizar."
+            Boolean(transitoFinal) && purgadoLocal,
+            "Contrato purgado definitivamente de /transito_pedidos y MACONDO_TRANSITO_LOCAL.",
+            "El contrato permaneció en /transito_pedidos o en MACONDO_TRANSITO_LOCAL tras finalizar."
         );
         assertE2E(
             archivadoFinal?.estado === "FINALIZADA" &&
@@ -616,14 +826,14 @@ async function ejecutarSuiteE2E() {
             "El registro archivado en /finalizados_pedidos está incompleto."
         );
         assertE2E(
-            ctxPostCierre === null,
-            "Consola e IndexedDB del mensajero limpios (0 paradas fantasma).",
-            "Persisten paradas activas en la consola del mensajero tras finalizar."
+            Boolean(ctxPostCierre) && winMensajero.gpsEsEstimado === false,
+            "Consola, IndexedDB, RAM y anclaje GPS de cierre limpios (0 paradas fantasma).",
+            "Persisten paradas activas o estado GPS inconsistente tras finalizar."
         );
-        badgePasos.textContent = "9 / 10";
+        badgePasos.textContent = "10 / 11";
 
         // -----------------------------------------------------------------
-        // PASO 10: Auditoría final del ciclo completo en los 3 participantes
+        // PASO 11: Auditoría final del ciclo completo en los 3 participantes
         // -----------------------------------------------------------------
         activarIdentidadEnSesion(carneDestinatario);
         await winDestinatario.__MACONDO_CLIENTE__.buscarContratoEntrante(contratoId);
@@ -633,27 +843,27 @@ async function ejecutarSuiteE2E() {
             `Ciclo cerrado en las 3 puntas: Remitente (${carneRemitente.codigo}) ↔ Mensajero (${carneMensajero.codigo}) ↔ Destinatario (${carneDestinatario.codigo}).`,
             `La vista del destinatario no refleja el estado final ENTREGADO (actual: "${textoFinalDest}").`
         );
-        badgePasos.textContent = "10 / 10";
+        badgePasos.textContent = "11 / 11";
 
         badgeEstado.textContent = "[OPERACION_CALLE_VERIFICADA ✅]";
         badgeEstado.style.color = "var(--green)";
-        logE2E("🎉 SIMULACIÓN TRIPARTITA DE CALLE APROBADA AL 100% — LISTA PARA PRODUCCIÓN.", "pgp");
+        logE2E("🎉 SIMULACIÓN TRIPARTITA DE CALLE + RADAR 3 NIVELES + PERSISTENCIA MODULAR APROBADA AL 100%.", "pgp");
     } catch (err) {
         badgeEstado.textContent = "[SIMULACION_FALLIDA ❌]";
         badgeEstado.style.color = "var(--red)";
         logE2E(`❌ FALLO DE ASERCIÓN: ${err.message}`, "err");
         console.error(err);
     } finally {
+        restaurarDialogos();
         logE2E(`Ejecutando limpieza integral de entorno (${claveFirebase})...`, "warn");
         await limpiarEntornoE2E(
             winRemitente,
             winMensajero,
             winDestinatario,
             claveFirebase,
-            cedulaOriginalNavegador,
-            codigosMcnGenerados
+            cedulaOriginalNavegador
         );
-        logE2E("🧹 Limpieza post-simulación completada (Firebase + IndexedDB + LocalStorage + Carné original restaurado).", "info");
+        logE2E("🧹 Limpieza post-simulación completada (Firebase + IndexedDB + LocalStorage + Modal Forzoso + Carné restaurado).", "info");
         btnEjecutar.disabled = false;
     }
 }

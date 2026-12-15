@@ -8,7 +8,7 @@ import { obtenerParadasGuardadas, guardarRutaZonificada } from "../../mensajero-
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "../zonificacion/estandar-zonas.js";
 import { obtenerZonaPorCoordenadas } from "../zonificacion/geo-utils.js";
 import { refrescarLienzoMapa } from "./mapa-lienzo.js";
-import { obtenerCoordenadasValidasParada } from "../utils/mapa-coordenadas.js";
+import { obtenerCoordenadasValidasParada, esCoordenadaValida } from "../utils/mapa-coordenadas.js";
 import { geocodificarDireccionGratis } from "../geocoding-service.js";
 import { desplegarZonaMensajeroEnMapa } from "../mapa-mensajero-zonas.js";
 import { trazarPolilineaRuta } from "../mapa-rutas.js";
@@ -119,15 +119,14 @@ async function hidratarCoordenadasFaltantesGratis(paradas) {
 async function ejecutarRecargaInterna() {
     console.group("🔄 [MAPA_SYNC]: Ejecutando sincronización y refresco Local-First del mapa...");
     try {
-        let paradasFrescas = (await obtenerParadasGuardadas()) || [];
-        if (!Array.isArray(paradasFrescas) || paradasFrescas.length === 0) {
-            paradasFrescas =
-                window.__CACHE_PARADAS_MACONDO__ ||
-                window.paradasMemoriaLocal ||
-                window.paradasRutaActiva ||
-                window.pedidosGlobales ||
-                [];
-        }
+        const paradasDb = await obtenerParadasGuardadas();
+        let paradasFrescas = Array.isArray(paradasDb)
+            ? paradasDb
+            : window.__CACHE_PARADAS_MACONDO__ ||
+              window.paradasMemoriaLocal ||
+              window.paradasRutaActiva ||
+              window.pedidosGlobales ||
+              [];
 
         const { paradas: paradasHidratadas } = await hidratarCoordenadasFaltantesGratis([...paradasFrescas]);
         paradasFrescas = paradasHidratadas;
@@ -190,6 +189,12 @@ async function ejecutarRecargaInterna() {
                     const bounds = L.latLngBounds(puntosValidos);
                     mapa.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
                 }
+            } else {
+                // Sin paradas activas ([SIN_RUTA]): centrar suavemente en la última posición GPS válida
+                const posActual = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero;
+                if (posActual && esCoordenadaValida(posActual.lat, posActual.lng)) {
+                    mapa.panTo([Number(posActual.lat), Number(posActual.lng)], { animate: true });
+                }
             }
         } else {
             window.pendientesParaRenderizar = { listaPedidos: paradasFrescas, indiceActivo: indiceActivoCalculado };
@@ -249,6 +254,14 @@ export async function actualizarPuntosEnMapa(listaPedidos, indiceActivo = 0, opc
 
     if (typeof renderizarMarcadoresInteractivos === "function") {
         await renderizarMarcadoresInteractivos(pedidosListos, indiceActivo);
+    }
+
+    // Re-sincronizar marcador GPS y anillos del radar tras actualizar capas
+    const posGps = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero;
+    if (posGps && esCoordenadaValida(posGps.lat, posGps.lng)) {
+        if (typeof window.dibujarAnillosRadarEnMapa === "function") {
+            window.dibujarAnillosRadarEnMapa({ lat: Number(posGps.lat), lng: Number(posGps.lng) });
+        }
     }
 }
 

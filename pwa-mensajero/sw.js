@@ -5,17 +5,16 @@
  */
 
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.0.0`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.1.4`;
 const PRECACHE_TIMEOUT_MS = 8000;
 
 const CORE_ASSETS = [
-    "./",
     "./index2.html",
     "./manifest.json",
     "./icon-512.png",
     "./app.js",
     "./script2.js",
-
+    
     // Subsistemas Core ES6
     "./modulos/ai-agent.js",
     "./modulos/firebase-pool-config.js",
@@ -45,8 +44,12 @@ const CORE_ASSETS = [
     "./modulos/importer/parser-payload.js",
     "./modulos/importer/ui-bridge.js",
 
-    // Rutas y Flujo Operativo
+    // Rutas, HUD Modular y Flujo Operativo
     "./modulos/rutas/modo-pedido-hud.js",
+    "./modulos/rutas/pedido-hud/pedido-contexto.js",
+    "./modulos/rutas/pedido-hud/pedido-cierre-crypto.js",
+    "./modulos/rutas/pedido-hud/pedido-modal-ui.js",
+    "./modulos/rutas/pedido-hud/pedido-barra-hud.js",
     "./modulos/rutas/puente-contrato-mapa.js",
     "./modulos/rutas/rutas-aislamiento.js",
     "./modulos/rutas/rutas-handlers.js",
@@ -54,6 +57,7 @@ const CORE_ASSETS = [
     "./modulos/rutas/rutas-optimizacion.js",
     "./modulos/rutas/rutas-orquestador-flujo.js",
     "./modulos/rutas/rutas-ui-acordeon.js",
+    "./modulos/rutas/radar-pedidos.js",
 
     // Planillas y Procesamiento de Datos
     "./modulos/planilla/planillas-export.js",
@@ -113,6 +117,7 @@ const CORE_ASSETS = [
     "./style/planillas.css",
     "./style/monedero-overlays.css",
     "./style/cyber-pin.css",
+    "./style/mapa/mapa-radar-niveles.css",
 
     // Componentes Persistentes
     "./componentes/sidebar.html",
@@ -214,7 +219,7 @@ self.addEventListener("activate", (event) => {
                     keys
                         .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
                         .map((key) => {
-                            console.log(`🗑️ [SW]: Eliminando caché obsoleta -> ${key}`);
+                            console.log(`🧹 [SW_MENSAJERO]: Purgando caché antigua -> ${key}`);
                             return caches.delete(key);
                         })
                 )
@@ -260,7 +265,7 @@ self.addEventListener("fetch", (event) => {
         event.respondWith(
             fetch(event.request)
                 .then((networkRes) => {
-                    if (networkRes && networkRes.status === 200) {
+                    if (networkRes && networkRes.status === 200 && networkRes.type === "basic") {
                         const clone = networkRes.clone();
                         caches.open(CACHE_NAME).then((cache) => cache.put("./index2.html", clone));
                     }
@@ -289,7 +294,12 @@ self.addEventListener("fetch", (event) => {
             const fetchPromise = fetch(event.request)
                 .then((networkResponse) => {
                     const esTipoValido = networkResponse.type === "basic" || networkResponse.type === "cors";
-                    if (networkResponse && networkResponse.status === 200 && (esOrigenLocal || esCdnPermitido) && esTipoValido) {
+                    if (
+                        networkResponse &&
+                        networkResponse.status === 200 &&
+                        (esOrigenLocal || esCdnPermitido) &&
+                        esTipoValido
+                    ) {
                         const responseToCache = networkResponse.clone();
                         caches.open(CACHE_NAME).then((cache) => {
                             cache.put(event.request, responseToCache);

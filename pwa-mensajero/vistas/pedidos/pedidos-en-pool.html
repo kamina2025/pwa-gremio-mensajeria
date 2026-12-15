@@ -3,7 +3,7 @@
     <header class="vista-header">
         <h2>// PEDIDOS EN POOL</h2>
         <p style="margin: 4px 0 0; font-size: 0.8rem; color: var(--text-muted, #aaa);">
-            Contratos ciudadanos y de comercios aliados disponibles para custodia
+            Contratos ciudadanos y de comercios aliados dentro de tu radio operativo (máx. 6 km)
         </p>
     </header>
 
@@ -28,9 +28,26 @@
                 type="button"
                 class="btn-terminal btn-crypto"
                 onclick="window.sincronizarYRenderizarPool?.()"
-                style="min-height: 44px; padding: 6px 12px; font-size: 0.78rem; touch-action: manipulation;">
+                style="min-height: 44px; padding: 6px 12px; font-size: 0.78rem; touch-action: manipulation;"
+            >
                 ↻ ACTUALIZAR_POOL
             </button>
+        </div>
+
+        <!-- RESUMEN RADAR DE 3 NIVELES (0-2 km / 2-4 km / 4-6 km) -->
+        <div
+            id="radar-pedidos-resumen"
+            style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; font-family: monospace; font-size: 0.72rem;"
+        >
+            <div class="radar-pill radar-nivel-1" style="padding: 6px 8px; border-radius: 6px; border: 1px solid #00ff66; background: rgba(0,255,102,0.1); color: #00ff66; text-align: center;">
+                🟢 N1 (0-2km): <strong>0</strong>
+            </div>
+            <div class="radar-pill radar-nivel-2" style="padding: 6px 8px; border-radius: 6px; border: 1px solid #ffaa00; background: rgba(255,170,0,0.1); color: #ffaa00; text-align: center;">
+                🟡 N2 (2-4km): <strong>0</strong>
+            </div>
+            <div class="radar-pill radar-nivel-3" style="padding: 6px 8px; border-radius: 6px; border: 1px solid #ff4466; background: rgba(255,68,102,0.1); color: #ff4466; text-align: center;">
+                🔴 N3 (4-6km): <strong>0</strong>
+            </div>
         </div>
     </section>
 

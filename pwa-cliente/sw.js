@@ -3,7 +3,8 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/sw.js
  * Estrategia: App Shell Precache + Stale-While-Revalidate + Bypass Firebase RTDB & Geocoding
  */
-const CACHE_NAME = "macondo-cliente-solar-v2.5.0";
+const CACHE_PREFIX = "macondo-cliente-solar-";
+const CACHE_NAME = `${CACHE_PREFIX}v2.5.1`;
 const PRECACHE_TIMEOUT_MS = 8000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -111,19 +112,17 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.map((key) => {
-            if (key !== CACHE_NAME) {
+          keys
+            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+            .map((key) => {
               console.log(`🧹 [SW_CLIENTE]: Purgando caché antigua -> ${key}`);
               return caches.delete(key);
-            }
-            return Promise.resolve(false);
-          })
+            })
         )
       )
       .then(() => self.clients.claim())
   );
 });
-
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
@@ -147,10 +146,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request, { cache: "no-store" }).catch(
         () =>
-          new Response(
-            JSON.stringify({ status: "offline", message: "Nodo operando en modo local sin conexión." }),
-            { status: 503, headers: { "Content-Type": "application/json" } }
-          )
+          new Response(JSON.stringify({ status: "offline", message: "Nodo operando en modo local sin conexión." }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" }
+          })
       )
     );
     return;

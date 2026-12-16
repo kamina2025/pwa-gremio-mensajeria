@@ -5,7 +5,7 @@
  */
 
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.1.4`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.2.4`;
 const PRECACHE_TIMEOUT_MS = 8000;
 
 const CORE_ASSETS = [
@@ -19,6 +19,7 @@ const CORE_ASSETS = [
     "./modulos/ai-agent.js",
     "./modulos/firebase-pool-config.js",
     "./modulos/image-processor.js",
+    "./modulos/importador-heuristico-respaldo-ia.js",
     "./modulos/justicia-nodal.js",
     "./modulos/libro-contable.js",
     "./modulos/mensajero-flujo.js",
@@ -28,6 +29,7 @@ const CORE_ASSETS = [
     "./modulos/mensajero-rutas.js",
     "./modulos/mensajero-sidebar.js",
     "./modulos/mensajero-ui.js",
+    "./modulos/modalidad-controller.js",
     "./modulos/motor-crypto.js",
     "./modulos/perfil-ui.js",
 
@@ -36,6 +38,9 @@ const CORE_ASSETS = [
     "./modulos/persistencia/contrato-normalizador.js",
     "./modulos/persistencia/ruta-local-store.js",
     "./modulos/persistencia/pool-transito-sync.js",
+    "./modulos/persistencia/pool-transito-render.js",
+    "./modulos/persistencia/geocerca-presencia-sync.js",
+    "./modulos/persistencia/contrato-liquidacion-service.js",
 
     // Importador y Parsers
     "./modulos/importer/carga-manual-handler.js",
@@ -57,6 +62,7 @@ const CORE_ASSETS = [
     "./modulos/rutas/rutas-optimizacion.js",
     "./modulos/rutas/rutas-orquestador-flujo.js",
     "./modulos/rutas/rutas-ui-acordeon.js",
+    "./modulos/rutas/shopper-checklist-origen.js",
     "./modulos/rutas/radar-pedidos.js",
 
     // Planillas y Procesamiento de Datos
@@ -165,7 +171,8 @@ const HOSTS_NETWORK_ONLY = [
     "openstreetmap.org",
     "overpass-api.de",
     "nominatim",
-    "photon.komoot.io"
+    "photon.komoot.io",
+    "basemaps.cartocdn.com"
 ];
 
 const CDNS_CACHEABLES = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"];
@@ -235,6 +242,7 @@ self.addEventListener("message", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+    if (event.request.cache === "only-if-cached" && event.request.mode !== "same-origin") return;
     if (event.request.method !== "GET") return;
     if (event.request.headers.has("range")) return;
 

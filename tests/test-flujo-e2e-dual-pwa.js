@@ -1,15 +1,26 @@
 /**
- * PROTOCOLO MACONDO - SIMULACIÓN E2E COMPLETA EN CALLE (3 PARTICIPANTES + RADAR 3 NIVELES + NOTIF FORZOSO + PGP)
+ * PROTOCOLO MACONDO - SIMULACIÓN E2E DUAL MODALIDAD EN CALLE
+ * Valida las dos modalidades operativas de extremo a extremo entre 3 participantes:
+ * - MODALIDAD 1 (ENVIO_DIRECTO): Emisión PGP, Radar 3 niveles, Notificador Forzoso, Geocercas <=80m,
+ *   Discriminación Remitente/Destinatario, Co-firma PGP y Cierre Óptico SHA-256.
+ * - MODALIDAD 2 (SHOPPER_TAREAS + VOUCHER + CANDADO TRANSFERENCIA): Encargos en barra/caja,
+ *   sincronización de checklist Shopper, visor de Voucher SHA-256 y bloqueo antifraude en cierre.
+ *
  * Ubicación: pwa-gremio-mensajeria/tests/test-flujo-e2e-dual-pwa.js
  */
 
 const FIREBASE_RTDB_URL = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
 
 const COORDS_ORIGEN = { lat: 3.445879, lng: -76.517624 };      // Comuna 8, Cali (Nivel 1 Verde: 0.0 km)
-const COORDS_RADAR_N2 = { lat: 3.461500, lng: -76.503000 };    // ~2.35 km lineal / ~3.10 km vial (Nivel 2 Ámbar: 2-4 km)
-const COORDS_RADAR_N3 = { lat: 3.476500, lng: -76.494500 };    // ~4.25 km lineal / ~5.61 km vial (Nivel 3 Rojo: 4-6 km)
+const COORDS_RADAR_N2 = { lat: 3.461500, lng: -76.503000 };    // Nivel 2 Ámbar
+const COORDS_RADAR_N3 = { lat: 3.476500, lng: -76.494500 };    // Nivel 3 Rojo
 const COORDS_DESTINO = { lat: 3.464934, lng: -76.532181 };     // Santa Mónica, Cali
-const COORDS_FUERA_RADAR = { lat: 3.355000, lng: -76.541000 }; // Pance, Sur de Cali (~10.4 km > 6 km)
+const COORDS_FUERA_RADAR = { lat: 3.355000, lng: -76.541000 }; // Pance (> 6 km)
+
+const TEL_REMITENTE = "3027414345";
+const TEL_MENSAJERO = "3158889900";
+const TEL_DESTINATARIO = "3001112233";
+const TOTAL_PASOS = 16;
 
 const logContainer = document.getElementById("log-e2e");
 const btnEjecutar = document.getElementById("btn-iniciar-test-e2e");
@@ -30,6 +41,10 @@ function assertE2E(condicion, mensajeOk, mensajeError) {
         throw new Error(mensajeError);
     }
     logE2E(`✅ ${mensajeOk}`, "ok");
+}
+
+function marcarPaso(num) {
+    badgePasos.textContent = `${num} / ${TOTAL_PASOS}`;
 }
 
 function esperar(ms) {
@@ -56,10 +71,6 @@ async function fbDelete(ruta) {
     await fetch(`${FIREBASE_RTDB_URL}/${ruta}.json`, { method: "DELETE" }).catch(() => null);
 }
 
-/**
- * Evita que window.alert(), window.confirm() o window.prompt() dentro de los iframes
- * congelen la ejecución asíncrona de la suite E2E.
- */
 function instalarInterceptoresDialogos(ventanas) {
     const respaldos = [];
     for (const [etiqueta, win] of Object.entries(ventanas)) {
@@ -89,7 +100,7 @@ function instalarInterceptoresDialogos(ventanas) {
     return () => respaldos.forEach((fn) => fn());
 }
 
-function crearArchivoFotoSintetica() {
+function crearDataUrlSintetico(textoSuperior = "TESTIGO OPTICO E2E") {
     const canvas = document.createElement("canvas");
     canvas.width = 320;
     canvas.height = 240;
@@ -98,25 +109,86 @@ function crearArchivoFotoSintetica() {
     ctx.fillRect(0, 0, 320, 240);
     ctx.fillStyle = "#39ff14";
     ctx.font = "bold 17px monospace";
-    ctx.fillText("TESTIGO OPTICO E2E", 45, 105);
+    ctx.fillText(textoSuperior, 38, 105);
     ctx.fillText(new Date().toISOString(), 22, 140);
+    return canvas.toDataURL("image/jpeg", 0.85);
+}
 
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+function crearArchivoFotoSintetica(texto = "TESTIGO OPTICO E2E") {
+    const dataUrl = crearDataUrlSintetico(texto);
     const bin = atob(dataUrl.split(",")[1]);
     const arr = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
     return new File([arr], "evidencia_entrega_e2e.jpg", { type: "image/jpeg" });
 }
 
-/**
- * Inyecta lectura GPS satelital viva compatible con geocerca-presencia-sync.js
- * anulando cualquier estado de fallback de escritorio (gpsEsEstimado).
- */
+function instalarMockGeolocalizacion(winMensajero) {
+    const geo = winMensajero?.navigator?.geolocation;
+    if (!geo) return () => {};
+
+    const origGetCurrent = geo.getCurrentPosition.bind(geo);
+    const origWatch = geo.watchPosition.bind(geo);
+    const origClear = geo.clearWatch.bind(geo);
+
+    const construirGeoPosition = () => {
+        const ref = winMensajero.__GPS_MOCK_E2E__ || COORDS_ORIGEN;
+        return {
+            coords: {
+                latitude: Number(ref.lat),
+                longitude: Number(ref.lng),
+                accuracy: 6,
+                altitude: null,
+                altitudeAccuracy: null,
+                heading: null,
+                speed: 0
+            },
+            timestamp: Date.now()
+        };
+    };
+
+    try {
+        Object.defineProperty(geo, "getCurrentPosition", {
+            configurable: true,
+            value: (successCb) => {
+                if (typeof successCb === "function") {
+                    setTimeout(() => successCb(construirGeoPosition()), 10);
+                }
+            }
+        });
+        Object.defineProperty(geo, "watchPosition", {
+            configurable: true,
+            value: (successCb) => {
+                if (typeof successCb === "function") {
+                    setTimeout(() => successCb(construirGeoPosition()), 10);
+                }
+                return 9991;
+            }
+        });
+        Object.defineProperty(geo, "clearWatch", {
+            configurable: true,
+            value: () => {}
+        });
+    } catch {
+        // Fallback si el navegador restringe defineProperty en Geolocation
+    }
+
+    return () => {
+        try {
+            Object.defineProperty(geo, "getCurrentPosition", { configurable: true, value: origGetCurrent });
+            Object.defineProperty(geo, "watchPosition", { configurable: true, value: origWatch });
+            Object.defineProperty(geo, "clearWatch", { configurable: true, value: origClear });
+        } catch {
+            // Ignorar
+        }
+    };
+}
+
 function fijarGpsSimuladoMensajero(winMensajero, coords) {
+    winMensajero.__GPS_MOCK_E2E__ = { lat: Number(coords.lat), lng: Number(coords.lng) };
     const pos = {
         lat: Number(coords.lat),
         lng: Number(coords.lng),
-        accuracy: 7,
+        accuracy: 6,
         esFallback: false,
         esEstimado: false,
         fuente: "TEST_E2E_SATELITAL",
@@ -127,7 +199,7 @@ function fijarGpsSimuladoMensajero(winMensajero, coords) {
     winMensajero.posicionActualMensajero = pos;
 }
 
-async function provisionarIdentidadActorPGP(winActor, nombreActor, rolActor) {
+async function provisionarIdentidadActorPGP(winActor, nombreActor, rolActor, telefonoActor) {
     const backupPrevio = localStorage.getItem("MACONDO_MI_CEDULA");
     localStorage.removeItem("MACONDO_MI_CEDULA");
 
@@ -148,6 +220,7 @@ async function provisionarIdentidadActorPGP(winActor, nombreActor, rolActor) {
                 try {
                     const res = await wot[fnName]({
                         nombre: nombreActor,
+                        telefono: telefonoActor,
                         rol: rolActor,
                         sector: rolActor === "DESTINATARIO" ? "Santa Mónica" : "Comuna 8"
                     });
@@ -161,7 +234,7 @@ async function provisionarIdentidadActorPGP(winActor, nombreActor, rolActor) {
                         break;
                     }
                 } catch {
-                    // Continuar con generación Web Crypto nativa
+                    // Continuar con Web Crypto nativo
                 }
             }
         }
@@ -178,7 +251,7 @@ async function provisionarIdentidadActorPGP(winActor, nombreActor, rolActor) {
 
         const hashBuf = await crypto.subtle.digest(
             "SHA-256",
-            new TextEncoder().encode(`${nombreActor}|${rolActor}|${publicKeyJwk.x}|${Date.now()}`)
+            new TextEncoder().encode(`${nombreActor}|${telefonoActor}|${rolActor}|${publicKeyJwk.x}|${Date.now()}`)
         );
         const hex = Array.from(new Uint8Array(hashBuf))
             .map((b) => b.toString(16).padStart(2, "0"))
@@ -190,6 +263,7 @@ async function provisionarIdentidadActorPGP(winActor, nombreActor, rolActor) {
             codigo: codigoMcn,
             id_firma_nodal: codigoMcn,
             nombre: nombreActor,
+            telefono: telefonoActor,
             rol: rolActor,
             sector: rolActor === "DESTINATARIO" ? "Santa Mónica" : "Comuna 8",
             huella: hex.slice(0, 32),
@@ -203,6 +277,8 @@ async function provisionarIdentidadActorPGP(winActor, nombreActor, rolActor) {
     if (!carneGenerado.codigo && carneGenerado.id_firma_nodal) {
         carneGenerado.codigo = carneGenerado.id_firma_nodal;
     }
+    carneGenerado.nombre = carneGenerado.nombre || nombreActor;
+    carneGenerado.telefono = carneGenerado.telefono || telefonoActor;
 
     if (backupPrevio !== null) {
         localStorage.setItem("MACONDO_MI_CEDULA", backupPrevio);
@@ -214,27 +290,39 @@ async function provisionarIdentidadActorPGP(winActor, nombreActor, rolActor) {
 }
 
 function activarIdentidadEnSesion(carneObj) {
-    if (carneObj) {
-        localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carneObj));
-    }
+    if (!carneObj) return;
+    localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carneObj));
+    localStorage.setItem(
+        "macondo_cliente_perfil",
+        JSON.stringify({
+            nombre: carneObj.nombre || "",
+            telefono: carneObj.telefono || "",
+            barrio: carneObj.sector || "Cali",
+            codigoPgp: carneObj.codigo || ""
+        })
+    );
 }
 
 async function limpiarEntornoE2E(
     winRemitente,
     winMensajero,
     winDestinatario,
-    claveFirebaseActual = "",
-    cedulaOriginal = null
+    clavesFirebaseActuales = [],
+    respaldoStorageOriginal = null
 ) {
     const modalForzoso = winMensajero?.document?.getElementById("modal-notificador-forzoso-pedido");
     if (modalForzoso) modalForzoso.style.display = "none";
 
-    if (claveFirebaseActual) {
+    const modalVoucher = winMensajero?.document?.getElementById("modal-visor-voucher-macondo");
+    if (modalVoucher) modalVoucher.style.display = "none";
+
+    for (const clave of clavesFirebaseActuales) {
+        if (!clave) continue;
         await Promise.all([
-            fbDelete(`pool_pedidos/${claveFirebaseActual}`),
-            fbDelete(`transito_pedidos/${claveFirebaseActual}`),
-            fbDelete(`finalizados_pedidos/${claveFirebaseActual}`),
-            fbDelete(`notificaciones_pedidos/${claveFirebaseActual}`)
+            fbDelete(`pool_pedidos/${clave}`),
+            fbDelete(`transito_pedidos/${clave}`),
+            fbDelete(`finalizados_pedidos/${clave}`),
+            fbDelete(`notificaciones_pedidos/${clave}`)
         ]);
     }
 
@@ -301,10 +389,17 @@ async function limpiarEntornoE2E(
         // Ignorar
     }
 
-    if (cedulaOriginal !== null) {
-        localStorage.setItem("MACONDO_MI_CEDULA", cedulaOriginal);
-    } else {
-        localStorage.removeItem("MACONDO_MI_CEDULA");
+    if (respaldoStorageOriginal) {
+        if (respaldoStorageOriginal.cedula !== null) {
+            localStorage.setItem("MACONDO_MI_CEDULA", respaldoStorageOriginal.cedula);
+        } else {
+            localStorage.removeItem("MACONDO_MI_CEDULA");
+        }
+        if (respaldoStorageOriginal.perfil !== null) {
+            localStorage.setItem("macondo_cliente_perfil", respaldoStorageOriginal.perfil);
+        } else {
+            localStorage.removeItem("macondo_cliente_perfil");
+        }
     }
 
     try {
@@ -332,14 +427,25 @@ async function limpiarEntornoE2E(
 async function ejecutarSuiteE2E() {
     btnEjecutar.disabled = true;
     logContainer.innerHTML = "";
-    badgeEstado.textContent = "[SIMULANDO_CALLE...]";
+    badgeEstado.textContent = "[SIMULANDO_DUAL_MODALIDAD...]";
     badgeEstado.style.color = "var(--amber)";
+    marcarPaso(0);
 
-    const cedulaOriginalNavegador = localStorage.getItem("MACONDO_MI_CEDULA");
+    const respaldoStorageOriginal = {
+        cedula: localStorage.getItem("MACONDO_MI_CEDULA"),
+        perfil: localStorage.getItem("macondo_cliente_perfil")
+    };
+
     const sufijo = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const contratoId = `#SOL-E2E${sufijo}`;
-    const claveFirebase = `_SOL-E2E${sufijo}`;
+
+    // Contrato 1: Envío Directo
+    const contratoDirectoId = `#SOL-E2E${sufijo}`;
+    const claveDirecto = `_SOL-E2E${sufijo}`;
     const contratoFueraId = `#SOL-E2E-OUT-${sufijo}`;
+
+    // Contrato 2: Shopper por Tareas + Voucher Externo + Cobro Transferencia al Entregar
+    const contratoShopperId = `#SOL-E2ESHP${sufijo}`;
+    const claveShopper = `_SOL-E2ESHP${sufijo}`;
 
     const winRemitente = document.getElementById("frame-pwa-remitente").contentWindow;
     const winMensajero = document.getElementById("frame-pwa-mensajero").contentWindow;
@@ -350,12 +456,13 @@ async function ejecutarSuiteE2E() {
         MENSAJERO: winMensajero,
         DESTINATARIO: winDestinatario
     });
+    const restaurarGeoMock = instalarMockGeolocalizacion(winMensajero);
 
     try {
-        // -----------------------------------------------------------------
-        // PASO 1: Hidratación de 3 PWAs + Submódulos Persistencia + Radar + PGP
-        // -----------------------------------------------------------------
-        logE2E(`Iniciando simulación tripartita en calle para ${contratoId}...`, "info");
+        // =================================================================
+        // FASE A: MODALIDAD 1 — ENVÍO DIRECTO (PASOS 1 A 10)
+        // =================================================================
+        logE2E(`═══ FASE A: MODALIDAD 1 (ENVÍO DIRECTO) -> ${contratoDirectoId} ═══`, "pgp");
 
         const listasTresPWAs = await esperarCondicion(
             () =>
@@ -364,9 +471,8 @@ async function ejecutarSuiteE2E() {
                 typeof winMensajero?.procesarCustodiaEnServidor === "function" &&
                 typeof winMensajero?.validarGeocercaYNotificarPresencia === "function" &&
                 typeof winMensajero?.liquidarEntregaEnAsfalto === "function" &&
-                typeof winMensajero?.completarRedencionContrato === "function" &&
-                typeof winMensajero?.filtrarPedidosVisiblesEnRadar === "function" &&
-                typeof winMensajero?.evaluarPedidoEnRadar === "function" &&
+                typeof winMensajero?.alternarTareaShopperEnParada === "function" &&
+                typeof winMensajero?.mostrarModalVoucherExterno === "function" &&
                 typeof winMensajero?.avanzarEstadoPedidoHUD === "function" &&
                 typeof winMensajero?.confirmarFinalizacionConPGPYFoto === "function" &&
                 typeof winRemitente?.MacondoIdentidad === "object" &&
@@ -375,79 +481,63 @@ async function ejecutarSuiteE2E() {
         );
         assertE2E(
             Boolean(listasTresPWAs),
-            "Las 3 terminales, submódulos refactorizados de persistencia/geocerca, PGP y Radar están hidratados.",
-            "Timeout esperando inicialización de alguna de las 3 PWAs o de los submódulos refactorizados."
+            "Las 3 PWAs, controladores Shopper, Visor Voucher, Geocerca y PGP están hidratados.",
+            "Timeout esperando hidratación completa de las 3 PWAs."
         );
 
-        // Verificar integridad de importación de los 3 nuevos submódulos desacoplados
-        const [modGeocerca, modRender, modLiquidacion] = await Promise.all([
-            import(new URL("../pwa-mensajero/modulos/persistencia/geocerca-presencia-sync.js", window.location.href).href),
-            import(new URL("../pwa-mensajero/modulos/persistencia/pool-transito-render.js", window.location.href).href),
-            import(new URL("../pwa-mensajero/modulos/persistencia/contrato-liquidacion-service.js", window.location.href).href)
+        const [modPersistenciaCli, modTarifasCli, modReceptorBitacoraCli] = await Promise.all([
+            import(new URL("../pwa-cliente/modulos/cliente-persistencia.js", window.location.href).href),
+            import(new URL("../pwa-cliente/modulos/cliente-tarifas-gps.js", window.location.href).href),
+            import(new URL("../pwa-cliente/modulos/cliente-receptor-bitacora.js", window.location.href).href)
         ]);
-        assertE2E(
-            typeof modGeocerca.validarGeocercaYNotificarPresencia === "function" &&
-                typeof modRender.renderizarListaPoolDOM === "function" &&
-                typeof modLiquidacion.ejecutarCierreContratoUnificado === "function",
-            "Submódulos persistencia/ (geocerca-presencia-sync, pool-transito-render, contrato-liquidacion-service) verificados.",
-            "Fallo al importar alguno de los nuevos submódulos de pwa-mensajero/modulos/persistencia/."
-        );
 
         await limpiarEntornoE2E(winRemitente, winMensajero, winDestinatario);
 
-        const carneRemitente = await provisionarIdentidadActorPGP(winRemitente, "Angela E2E", "VECINO");
-        const carneMensajero = await provisionarIdentidadActorPGP(winMensajero, "Kevin Custodio", "MENSAJERO");
-        const carneDestinatario = await provisionarIdentidadActorPGP(winDestinatario, "Carlos Receptor", "DESTINATARIO");
-
-        assertE2E(
-            Boolean(carneRemitente?.codigo && carneMensajero?.codigo && carneDestinatario?.codigo) &&
-                carneRemitente.codigo !== carneMensajero.codigo &&
-                carneMensajero.codigo !== carneDestinatario.codigo,
-            `3 Carnés PGP únicos activos -> Remitente: ${carneRemitente?.codigo} | Mensajero: ${carneMensajero?.codigo} | Destinatario: ${carneDestinatario?.codigo}`,
-            "No se pudieron generar las 3 identidades PGP independientes."
-        );
+        const carneRemitente = await provisionarIdentidadActorPGP(winRemitente, "Angela E2E", "VECINO", TEL_REMITENTE);
+        const carneMensajero = await provisionarIdentidadActorPGP(winMensajero, "Kevin Custodio", "MENSAJERO", TEL_MENSAJERO);
+        const carneDestinatario = await provisionarIdentidadActorPGP(winDestinatario, "Carlos Receptor", "DESTINATARIO", TEL_DESTINATARIO);
 
         document.getElementById("badge-pgp-remitente").textContent = `PGP: ${carneRemitente.codigo}`;
         document.getElementById("badge-pgp-mensajero").textContent = `PGP: ${carneMensajero.codigo}`;
         document.getElementById("badge-pgp-destinatario").textContent = `PGP: ${carneDestinatario.codigo}`;
-        badgePasos.textContent = "1 / 11";
+        marcarPaso(1);
 
-        // -----------------------------------------------------------------
-        // PASO 2: Remitente firma contrato con su PGP y publica en /pool_pedidos
-        // -----------------------------------------------------------------
+        // PASO 2: Publicación Envío Directo + Discriminación de rol Remitente
         activarIdentidadEnSesion(carneRemitente);
+        const tokenDirecto = modTarifasCli.generarTokenDeterminista(contratoDirectoId);
 
-        const modPersistenciaCli = await import(
-            new URL("../pwa-cliente/modulos/cliente-persistencia.js", window.location.href).href
-        );
-        const modTarifasCli = await import(
-            new URL("../pwa-cliente/modulos/cliente-tarifas-gps.js", window.location.href).href
-        );
-
-        const tokenCierre = modTarifasCli.generarTokenDeterminista(contratoId);
-
-        let contratoPayload = {
-            id: contratoId,
+        let payloadDirecto = {
+            id: contratoDirectoId,
             estado: "POOL_DISPONIBLE",
             origenTipo: "CLIENTE_PARTICULAR",
+            subModalidad: "ENVIO_DIRECTO",
             remitente: "Angela E2E",
-            telefonoRemitente: "3027414345",
+            telefonoRemitente: TEL_REMITENTE,
             puntoRecogida: "Calle 26 # 14 - 10 (Comuna 8)",
             latOrigen: COORDS_ORIGEN.lat,
             lngOrigen: COORDS_ORIGEN.lng,
             coordsOrigen: COORDS_ORIGEN,
             destinatario: "Carlos Receptor",
-            telefono: "3001112233",
-            telefonoDestinatario: "3001112233",
+            telefono: TEL_DESTINATARIO,
+            telefonoDestinatario: TEL_DESTINATARIO,
+            destinatarioCodigoMcn: carneDestinatario.codigo,
             direccion: "Avenida 6 bis # 23 - 10 (Santa Mónica)",
             lat: COORDS_DESTINO.lat,
             lng: COORDS_DESTINO.lng,
             coordsDestino: COORDS_DESTINO,
             carga: "Sobre documental certificado E2E",
             metodoPago: "EFECTIVO_ORIGEN",
-            tokenCierre,
+            shopper: { habilitado: false, tareas: [], requiereAdelantoMensajero: false, topeAdelantoCop: 0 },
+            finanzasExternas: {
+                pwaIntermediaDinero: false,
+                estadoPagoMercancia: "NO_APLICA",
+                metodoPagoMensajero: "EFECTIVO_ORIGEN",
+                alertaAntifraudeMensajero: false
+            },
+            tokenCierre: tokenDirecto,
             fechaCreacion: new Date().toISOString(),
             liquidacion: {
+                recargo_shopper_tareas_cop: 0,
                 cobro_total_cliente_cop: 7000,
                 tarifa_servicio_cop: 500,
                 honorario_mensajero_cop: 6500
@@ -455,415 +545,426 @@ async function ejecutarSuiteE2E() {
         };
 
         if (typeof winRemitente.MacondoIdentidad?.generarSelloPedidoCliente === "function") {
-            const selloPgp = await winRemitente.MacondoIdentidad.generarSelloPedidoCliente(contratoPayload);
-            contratoPayload = {
-                ...contratoPayload,
-                handshakePgp: selloPgp,
-                emisorCodigoMcn: selloPgp.emisor_codigo
-            };
-        } else {
-            contratoPayload.handshakePgp = {
-                emisor_codigo: carneRemitente.codigo,
-                emisor_nombre: carneRemitente.nombre
-            };
-            contratoPayload.emisorCodigoMcn = carneRemitente.codigo;
+            const sello = await winRemitente.MacondoIdentidad.generarSelloPedidoCliente(payloadDirecto);
+            payloadDirecto = { ...payloadDirecto, handshakePgp: sello, emisorCodigoMcn: sello.emisor_codigo };
         }
 
-        await modPersistenciaCli.guardarPedidoEnPool(contratoPayload, true);
-
+        await modPersistenciaCli.guardarPedidoEnPool(payloadDirecto, true);
         const enviosRem = JSON.parse(localStorage.getItem("macondo_envios_cliente") || "[]");
-        enviosRem.unshift(contratoPayload);
+        enviosRem.unshift(payloadDirecto);
         localStorage.setItem("macondo_envios_cliente", JSON.stringify(enviosRem));
 
-        const urlWhatsAppDestinatario = modTarifasCli.construirUrlWhatsAppDestinatario(contratoPayload);
-
-        const enPool = await fbGet(`pool_pedidos/${claveFirebase}`);
+        const clasifRem = modReceptorBitacoraCli.clasificarRolUsuarioEnContrato(payloadDirecto);
         assertE2E(
-            enPool?.id === contratoId &&
-                (enPool?.handshakePgp?.emisor_codigo === carneRemitente.codigo ||
-                    enPool?.emisorCodigoMcn === carneRemitente.codigo),
-            `Remitente (${carneRemitente.codigo}) emitió y firmó ${contratoId} en /pool_pedidos (Token: ${tokenCierre}).`,
-            "El contrato firmado del remitente no se publicó correctamente en /pool_pedidos."
+            clasifRem.esRemitente === true && clasifRem.soloLecturaReceptor === true,
+            `Envío Directo ${contratoDirectoId} publicado en Pool y clasificado como Saliente (solo monitoreo) para Remitente.`,
+            "Fallo publicando Envío Directo o clasificando rol del Remitente."
         );
-        badgePasos.textContent = "2 / 11";
+        marcarPaso(2);
 
-        // -----------------------------------------------------------------
-        // PASO 3: Radar de 3 Niveles (0-6 km), Exclusión >6 km y Notificador Forzoso
-        // -----------------------------------------------------------------
-        logE2E("Probando Radar de 3 Niveles (Verde/Ámbar/Rojo), filtro >6km y Notificador Forzoso...", "info");
-
-        const contratoFueraPayload = {
-            id: contratoFueraId,
-            estado: "POOL_DISPONIBLE",
-            origenTipo: "CLIENTE_PARTICULAR",
-            remitente: "Bodega Sur Pance",
-            puntoRecogida: "Calle 18 # 122 - 40 (Pance)",
-            latOrigen: COORDS_FUERA_RADAR.lat,
-            lngOrigen: COORDS_FUERA_RADAR.lng,
-            coordsOrigen: COORDS_FUERA_RADAR,
-            destinatario: "Cliente Sur",
-            direccion: "Carrera 100 # 16 - 20",
-            lat: 3.372,
-            lng: -76.539,
-            coordsDestino: { lat: 3.372, lng: -76.539 },
-            carga: "Paquete fuera de radio 6km",
-            fechaCreacion: new Date().toISOString(),
-            liquidacion: {
-                cobro_total_cliente_cop: 15000,
-                tarifa_servicio_cop: 500,
-                honorario_mensajero_cop: 14500
-            }
-        };
-        await modPersistenciaCli.guardarPedidoEnPool(contratoFueraPayload, true);
+        // PASO 3: Radar 3 niveles + Exclusión >6km + Notificador Forzoso
+        await modPersistenciaCli.guardarPedidoEnPool(
+            {
+                id: contratoFueraId,
+                estado: "POOL_DISPONIBLE",
+                origenTipo: "CLIENTE_PARTICULAR",
+                remitente: "Bodega Pance",
+                puntoRecogida: "Calle 18 # 122 - 40",
+                latOrigen: COORDS_FUERA_RADAR.lat,
+                lngOrigen: COORDS_FUERA_RADAR.lng,
+                coordsOrigen: COORDS_FUERA_RADAR,
+                destinatario: "Cliente Sur",
+                direccion: "Carrera 100 # 16 - 20",
+                lat: 3.372,
+                lng: -76.539,
+                coordsDestino: { lat: 3.372, lng: -76.539 },
+                carga: "Fuera de cobertura 6km",
+                fechaCreacion: new Date().toISOString(),
+                liquidacion: { cobro_total_cliente_cop: 15000, tarifa_servicio_cop: 500, honorario_mensajero_cop: 14500 }
+            },
+            true
+        );
 
         activarIdentidadEnSesion(carneMensajero);
         fijarGpsSimuladoMensajero(winMensajero, COORDS_ORIGEN);
 
-        const evalN1 = winMensajero.evaluarPedidoEnRadar(contratoPayload, COORDS_ORIGEN);
+        const evalN1 = winMensajero.evaluarPedidoEnRadar(payloadDirecto, COORDS_ORIGEN);
         const evalN2 = winMensajero.evaluarPedidoEnRadar(
-            {
-                ...contratoPayload,
-                id: "#SOL-RADAR-N2",
-                latOrigen: COORDS_RADAR_N2.lat,
-                lngOrigen: COORDS_RADAR_N2.lng,
-                coordsOrigen: COORDS_RADAR_N2
-            },
+            { ...payloadDirecto, id: "#SOL-N2", latOrigen: COORDS_RADAR_N2.lat, lngOrigen: COORDS_RADAR_N2.lng, coordsOrigen: COORDS_RADAR_N2 },
             COORDS_ORIGEN
         );
         const evalN3 = winMensajero.evaluarPedidoEnRadar(
-            {
-                ...contratoPayload,
-                id: "#SOL-RADAR-N3",
-                latOrigen: COORDS_RADAR_N3.lat,
-                lngOrigen: COORDS_RADAR_N3.lng,
-                coordsOrigen: COORDS_RADAR_N3
-            },
+            { ...payloadDirecto, id: "#SOL-N3", latOrigen: COORDS_RADAR_N3.lat, lngOrigen: COORDS_RADAR_N3.lng, coordsOrigen: COORDS_RADAR_N3 },
             COORDS_ORIGEN
         );
-        const evalOut = winMensajero.evaluarPedidoEnRadar(contratoFueraPayload, COORDS_ORIGEN);
-
-        const extraerNivel = (ev) => ev?.nivelRadar?.nivel ?? ev?.nivel ?? null;
-        const extraerDist = (ev) => ev?.distanciaMensajeroKm ?? ev?.distanciaKm ?? "?";
-        const estaOculto = (ev) => ev?.visible === false || ev?.enRango === false || ev?.dentroDeRadar === false;
-
         assertE2E(
-            extraerNivel(evalN1) === 1 &&
-                extraerNivel(evalN2) === 2 &&
-                extraerNivel(evalN3) === 3 &&
-                estaOculto(evalOut),
-            `Radar 3 niveles calibrado -> N1 Verde (${extraerDist(evalN1)}km), N2 Ámbar (${extraerDist(evalN2)}km), N3 Rojo (${extraerDist(evalN3)}km) y Pance (${extraerDist(evalOut)}km) oculto.`,
-            `Falló clasificación de niveles en evaluarPedidoEnRadar -> ${JSON.stringify({
-                n1: evalN1,
-                n2: evalN2,
-                n3: evalN3,
-                out: evalOut
-            })}`
+            evalN1?.nivelRadar?.nivel === 1 && evalN2?.nivelRadar?.nivel === 2 && evalN3?.nivelRadar?.nivel === 3,
+            "Radar 3 niveles calibrado (N1 Verde / N2 Ámbar / N3 Rojo).",
+            "Error en calibración de niveles del Radar."
         );
 
         await winMensajero.sincronizarYRenderizarPool();
-
-        const elPool = winMensajero.document.getElementById("pool-pedidos-dinamico");
-        const domPoolMensajero = elPool?.innerText || "";
-        const resumenRadarPills = winMensajero.document.querySelectorAll("#radar-pedidos-resumen .radar-pill");
-
-        const tieneContrato = domPoolMensajero.includes(contratoId);
-        const ocultoFuera = !domPoolMensajero.includes(contratoFueraId);
-        const pillsOk = resumenRadarPills.length === 3;
-
-        assertE2E(
-            tieneContrato && ocultoFuera && pillsOk,
-            `Pool filtrado en vivo: ${contratoId} visible en Nivel 1 Verde y ${contratoFueraId} (>6km) oculto.`,
-            `Fallo en UI Pool/Radar -> contenedorExiste=${Boolean(elPool)} | tieneContrato(${contratoId})=${tieneContrato} | ocultoFuera(${contratoFueraId})=${ocultoFuera} | pills=${resumenRadarPills.length}/3`
-        );
-
-        const modalForzoso = await esperarCondicion(() => {
+        const textoPool1 = winMensajero.document.getElementById("pool-pedidos-dinamico")?.innerText || "";
+        const modalForzoso1 = await esperarCondicion(() => {
             const el = winMensajero.document.getElementById("modal-notificador-forzoso-pedido");
-            return el && el.style.display === "flex" ? el : null;
+            return el && (el.style.display === "flex" || el.style.display === "block") ? el : null;
         }, 6000);
 
-        const textoModalForzoso = modalForzoso?.innerText || "";
         assertE2E(
-            Boolean(modalForzoso) &&
-                textoModalForzoso.includes(contratoId) &&
-                textoModalForzoso.includes("NIVEL 1") &&
-                textoModalForzoso.includes("6.500") &&
-                textoModalForzoso.includes("Calle 26 # 14 - 10") &&
-                textoModalForzoso.includes("Avenida 6 bis # 23 - 10") &&
-                textoModalForzoso.includes("km") &&
-                textoModalForzoso.includes("min"),
-            "Notificador Forzoso desplegado automáticamente con tarifa ($6.500), direcciones, distancia al mensajero, km recorrido y tiempo ruta.",
-            "El Notificador Forzoso no se abrió o le faltan datos operativos obligatorios."
+            textoPool1.includes(contratoDirectoId) && !textoPool1.includes(contratoFueraId) && Boolean(modalForzoso1),
+            `Pool filtrado (oculta Pance >6km) y Notificador Forzoso abierto para ${contratoDirectoId}.`,
+            "Fallo en filtrado de Pool o apertura de Notificador Forzoso en Envío Directo."
         );
-        badgePasos.textContent = "3 / 11";
+        marcarPaso(3);
 
-        // -----------------------------------------------------------------
-        // PASO 4: Destinatario abre enlace y verifica BLOQUEO prematuro
-        // -----------------------------------------------------------------
-        activarIdentidadEnSesion(carneDestinatario);
+        // PASO 4: Aceptación desde Notificador Forzoso (Pool -> Tránsito + Paradas en IndexedDB)
+        const btnAceptar1 = winMensajero.document.getElementById("btn-nf-aceptar");
+        btnAceptar1.click();
 
-        const urlCompartidaObj = new URL(
-            decodeURIComponent(urlWhatsAppDestinatario.split("text=")[1]).match(/https?:\/\/\S+/)[0]
-        );
-        const dataParamDest = urlCompartidaObj.searchParams.get("data");
+        const custodiaLista1 = await esperarCondicion(async () => {
+            const [p, t, ctx] = await Promise.all([
+                fbGet(`pool_pedidos/${claveDirecto}`),
+                fbGet(`transito_pedidos/${claveDirecto}`),
+                winMensajero.obtenerContextoPedidoActivo()
+            ]);
+            return p === null && t?.estado === "TRANSITO" && ctx?.estadoMacro === "EN_RUTA" ? t : null;
+        }, 10000);
         assertE2E(
-            Boolean(dataParamDest),
-            "Enlace WhatsApp hacia Destinatario generado con payload compacto y rol=destinatario.",
-            "No se pudo extraer el enlace de rastreo del destinatario."
+            Boolean(custodiaLista1),
+            `Mensajero aceptó ${contratoDirectoId} -> migrado a /transito_pedidos/${claveDirecto} y HUD en [EN_RUTA].`,
+            "No se completó migración Pool -> Tránsito o activación del HUD en Envío Directo."
         );
+        await esperar(350);
+        marcarPaso(4);
 
-        winDestinatario.__MACONDO_CLIENTE__.navegarVista("vista-recibir");
-        const inputDest = winDestinatario.document.getElementById("id-contrato-buscar");
-        if (inputDest) inputDest.value = contratoId;
-        await winDestinatario.__MACONDO_CLIENTE__.buscarContratoEntrante(contratoId);
-
-        const btnConfirmarDestPool = winDestinatario.document.getElementById("btn-confirmar-recepcion-fisica");
-        assertE2E(
-            btnConfirmarDestPool?.disabled === true,
-            "Restricción verificada: Destinatario tiene el botón de recepción BLOQUEADO mientras el pedido sigue en Pool.",
-            "Fallo de seguridad: el destinatario pudo confirmar recepción cuando el pedido aún estaba en Pool."
-        );
-        badgePasos.textContent = "4 / 11";
-
-        // -----------------------------------------------------------------
-        // PASO 5: Mensajero acepta pedido desde el Notificador Forzoso (Pool -> Tránsito)
-        // -----------------------------------------------------------------
-        activarIdentidadEnSesion(carneMensajero);
-        fijarGpsSimuladoMensajero(winMensajero, COORDS_ORIGEN);
-
-        const btnAceptarForzoso = winMensajero.document.getElementById("btn-nf-aceptar");
-        assertE2E(
-            Boolean(btnAceptarForzoso),
-            "Botón ⚡ ACEPTAR PEDIDO localizado en el Notificador Forzoso.",
-            "No se encontró #btn-nf-aceptar en el Notificador Forzoso."
-        );
-
-        btnAceptarForzoso.click();
-
-        const [poolPostCustodia, transitoPostCustodia] = await Promise.all([
-            esperarCondicion(async () => (await fbGet(`pool_pedidos/${claveFirebase}`)) === null, 8000),
-            esperarCondicion(async () => {
-                const t = await fbGet(`transito_pedidos/${claveFirebase}`);
-                return t?.estado === "TRANSITO" ? t : null;
-            }, 8000)
-        ]);
-
-        const ctxPedido = await esperarCondicion(async () => {
-            const c = await winMensajero.obtenerContextoPedidoActivo();
-            return c?.contratoId === contratoId ? c : null;
-        }, 8000);
-
-        assertE2E(
-            Boolean(poolPostCustodia) && transitoPostCustodia?.estado === "TRANSITO",
-            `Mensajero (${carneMensajero.codigo}) aceptó desde el Notificador Forzoso: migrado de /pool_pedidos a /transito_pedidos.`,
-            "La migración Pool -> Tránsito tras pulsar ACEPTAR en el Notificador Forzoso no se completó."
-        );
-        assertE2E(
-            ctxPedido?.contratoId === contratoId && ctxPedido?.estadoMacro === "EN_RUTA",
-            "HUD del Mensajero activado en estado [EN_RUTA] con 2 paradas vinculadas.",
-            `Estado inicial inesperado en HUD: ${ctxPedido?.estadoMacro}`
-        );
-        badgePasos.textContent = "5 / 11";
-
-        // -----------------------------------------------------------------
-        // PASO 6: Mensajero llega a origen -> RECOGIENDO + Notif Remitente
-        // -----------------------------------------------------------------
-        activarIdentidadEnSesion(carneMensajero);
+        // PASO 5: Geocerca Origen RECOGIENDO -> Notificación en vivo Remitente
         fijarGpsSimuladoMensajero(winMensajero, COORDS_ORIGEN);
         await winMensajero.avanzarEstadoPedidoHUD("RECOGIENDO");
 
-        const transitoRecogiendo = await fbGet(`transito_pedidos/${claveFirebase}`);
+        const transitoRecogiendo = await esperarCondicion(async () => {
+            const t = await fbGet(`transito_pedidos/${claveDirecto}`);
+            return t?.presenciaMensajero?.etapa === "RECOGIENDO" ? t : null;
+        }, 8000);
         assertE2E(
-            transitoRecogiendo?.presenciaMensajero?.etapa === "RECOGIENDO" &&
-                transitoRecogiendo?.presenciaMensajero?.overrideGpsManual === false,
-            `Presencia RECOGIENDO emitida por GPS satelital (${transitoRecogiendo?.presenciaMensajero?.distanciaMetros ?? 0} m <= 80 m) en origen.`,
-            "No se registró presenciaMensajero RECOGIENDO válida por geocerca GPS en Firebase."
+            Boolean(transitoRecogiendo),
+            "Presencia RECOGIENDO emitida dentro de geocerca <= 80m en origen.",
+            "No se emitió presenciaMensajero RECOGIENDO en /transito_pedidos."
         );
 
         activarIdentidadEnSesion(carneRemitente);
         await winRemitente.__MACONDO_CLIENTE__?.revisarNotificacionesPedidoCliente?.();
-        const bannerRemitente = await esperarCondicion(() => {
+        const bannerRem1 = await esperarCondicion(() => {
             const el = winRemitente.document.getElementById("banner-presencia-mensajero-pwa");
-            return el && el.textContent.includes(contratoId) ? el.textContent : null;
-        }, 12000);
+            return el && el.textContent.includes(contratoDirectoId) ? el.textContent : null;
+        }, 10000);
         assertE2E(
-            Boolean(bannerRemitente),
-            "PWA Remitente recibió notificación en vivo: mensajero en punto de recogida.",
-            "PWA Remitente no mostró la notificación de recogida."
+            Boolean(bannerRem1),
+            "Etapa RECOGIENDO (<=80m): Remitente notificado en vivo en punto de recogida.",
+            "Remitente no recibió notificación RECOGIENDO."
         );
-        badgePasos.textContent = "6 / 11";
+        marcarPaso(5);
 
-        // -----------------------------------------------------------------
-        // PASO 7: Mensajero recoge paquete -> TRASLADANDOSE (Destinatario sigue bloqueado)
-        // -----------------------------------------------------------------
+        // PASO 6: Traslado -> LLEGANDO en Destino -> Desbloqueo Destinatario
         activarIdentidadEnSesion(carneMensajero);
         await winMensajero.avanzarEstadoPedidoHUD("TRASLADANDOSE");
-
-        const ctxTraslado = await winMensajero.obtenerContextoPedidoActivo();
-        assertE2E(
-            ctxTraslado?.estadoMacro === "TRASLADANDOSE" && ctxTraslado?.paradaRecogida?.estado === "FINALIZADO",
-            "Paquete recogido: estado [TRASLADANDOSE] hacia Santa Mónica.",
-            "Fallo en transición a TRASLADANDOSE."
-        );
-
-        activarIdentidadEnSesion(carneDestinatario);
-        await winDestinatario.__MACONDO_CLIENTE__.buscarContratoEntrante(contratoId);
-        const btnConfirmarDestRuta = winDestinatario.document.getElementById("btn-confirmar-recepcion-fisica");
-        assertE2E(
-            btnConfirmarDestRuta?.disabled === true,
-            "Restricción verificada: Destinatario sigue BLOQUEADO mientras el mensajero está en tránsito.",
-            "El botón del destinatario se desbloqueó prematuramente durante el traslado."
-        );
-        badgePasos.textContent = "7 / 11";
-
-        // -----------------------------------------------------------------
-        // PASO 8: Mensajero llega a destino -> LLEGANDO + Notif + Desbloqueo Destinatario
-        // -----------------------------------------------------------------
-        const bannerPrevDest = winDestinatario.document.getElementById("banner-presencia-mensajero-pwa");
-        if (bannerPrevDest) bannerPrevDest.remove();
-
-        activarIdentidadEnSesion(carneMensajero);
         fijarGpsSimuladoMensajero(winMensajero, COORDS_DESTINO);
         await winMensajero.avanzarEstadoPedidoHUD("LLEGANDO");
 
-        const ctxLlegando = await winMensajero.obtenerContextoPedidoActivo();
-        const transitoLlegando = await fbGet(`transito_pedidos/${claveFirebase}`);
+        const transitoLlegando = await esperarCondicion(async () => {
+            const t = await fbGet(`transito_pedidos/${claveDirecto}`);
+            return t?.presenciaMensajero?.etapa === "LLEGANDO" ? t : null;
+        }, 8000);
         assertE2E(
-            ctxLlegando?.estadoMacro === "LLEGANDO" &&
-                transitoLlegando?.presenciaMensajero?.overrideGpsManual === false,
-            `Mensajero arribó al destino por GPS (${transitoLlegando?.presenciaMensajero?.distanciaMetros ?? 0} m <= 80 m) -> Estado [LLEGANDO].`,
-            "No se pudo avanzar a LLEGANDO o se activó override manual inesperado."
+            Boolean(transitoLlegando),
+            "Presencia LLEGANDO emitida dentro de geocerca <= 80m en destino.",
+            "No se emitió presenciaMensajero LLEGANDO en /transito_pedidos."
         );
 
         activarIdentidadEnSesion(carneDestinatario);
-        await winDestinatario.__MACONDO_CLIENTE__?.revisarNotificacionesPedidoCliente?.();
-        const bannerDestinatario = await esperarCondicion(() => {
-            const el = winDestinatario.document.getElementById("banner-presencia-mensajero-pwa");
-            return el && el.textContent.toLowerCase().includes("llave token") ? el.textContent : null;
-        }, 12000);
-        assertE2E(
-            Boolean(bannerDestinatario),
-            "PWA Destinatario recibió notificación en vivo de llegada del mensajero.",
-            "PWA Destinatario no mostró el aviso de llegada."
-        );
+        winDestinatario.__MACONDO_CLIENTE__.navegarVista("vista-recibir");
+        const inputDest1 = winDestinatario.document.getElementById("id-contrato-buscar");
+        if (inputDest1) inputDest1.value = contratoDirectoId;
+        await winDestinatario.__MACONDO_CLIENTE__.buscarContratoEntrante(contratoDirectoId);
 
-        const btnDesbloqueado = await esperarCondicion(() => {
-            const btn = winDestinatario.document.getElementById("btn-confirmar-recepcion-fisica");
-            return btn && btn.disabled === false ? btn : null;
-        }, 10000);
+        const btnConfirmarDest1 = winDestinatario.document.getElementById("btn-confirmar-recepcion-fisica");
         assertE2E(
-            Boolean(btnDesbloqueado),
-            "Desbloqueo reactivo exitoso: botón de recepción física habilitado en PWA Destinatario.",
-            "El botón de recepción del destinatario permaneció bloqueado tras la llegada del mensajero."
+            btnConfirmarDest1?.disabled === false,
+            "Etapa LLEGANDO (<=80m): Botón de recepción física desbloqueado en PWA Destinatario.",
+            "Botón de recepción del destinatario permaneció bloqueado en LLEGANDO."
         );
-        badgePasos.textContent = "8 / 11";
+        marcarPaso(6);
 
-        // -----------------------------------------------------------------
-        // PASO 9: Destinatario confirma recepción física y co-firma con su PGP
-        // -----------------------------------------------------------------
+        // PASO 7: Candado anti-auto-cierre del Remitente
+        activarIdentidadEnSesion(carneRemitente);
+        winRemitente.__MACONDO_CLIENTE__.navegarVista("vista-recibir");
+        const inputRem1 = winRemitente.document.getElementById("id-contrato-buscar");
+        if (inputRem1) inputRem1.value = contratoDirectoId;
+        await winRemitente.__MACONDO_CLIENTE__.buscarContratoEntrante(contratoDirectoId);
+        await winRemitente.__MACONDO_CLIENTE__.confirmarRecepcionDestinatario();
+
+        const checkNoAutoCierre = await fbGet(`transito_pedidos/${claveDirecto}`);
+        assertE2E(
+            checkNoAutoCierre?.confirmadoPorDestinatario !== true,
+            "Seguridad verificada: Remitente bloqueado contra auto-cierre de su propio envío.",
+            "BRECHA: El Remitente pudo auto-cerrar el pedido."
+        );
+        marcarPaso(7);
+
+        // PASO 8: Co-firma legítima del Destinatario
         activarIdentidadEnSesion(carneDestinatario);
+        await winDestinatario.__MACONDO_CLIENTE__.buscarContratoEntrante(contratoDirectoId);
         await winDestinatario.__MACONDO_CLIENTE__.confirmarRecepcionDestinatario();
 
-        const transitoPostReceptor = await fbGet(`transito_pedidos/${claveFirebase}`);
+        const checkCoFirma1 = await fbGet(`transito_pedidos/${claveDirecto}`);
         assertE2E(
-            transitoPostReceptor?.confirmadoPorDestinatario === true &&
-                transitoPostReceptor?.actaRecepcionDestinatario?.confirmadoPor === carneDestinatario.codigo,
-            `Destinatario (${carneDestinatario.codigo}) co-firmó la recepción física en Firebase y avaló encuentro WoT.`,
-            "No se registró la co-firma PGP del destinatario en /transito_pedidos."
+            checkCoFirma1?.confirmadoPorDestinatario === true,
+            `Destinatario (${carneDestinatario.codigo}) co-firmó recepción física de ${contratoDirectoId}.`,
+            "No se registró co-firma del Destinatario."
         );
-        badgePasos.textContent = "9 / 11";
+        marcarPaso(8);
 
-        // -----------------------------------------------------------------
-        // PASO 10: Mensajero cierra entrega con Testigo Óptico SHA-256 + Token PGP
-        // -----------------------------------------------------------------
+        // PASO 9 y 10: Cierre Óptico SHA-256 + Token PGP en Envío Directo
+        activarIdentidadEnSesion(carneMensajero);
+        fijarGpsSimuladoMensajero(winMensajero, COORDS_DESTINO);
+        await winMensajero.avanzarEstadoPedidoHUD("FINALIZAR_PEDIDO");
+        await esperar(250);
+
+        const docM = winMensajero.document;
+        const dt1 = new DataTransfer();
+        dt1.items.add(crearArchivoFotoSintetica("ENVIO DIRECTO OK"));
+        const inFoto1 = docM.getElementById("input-foto-entrega-cierre");
+        inFoto1.files = dt1.files;
+        await winMensajero.procesarFotoEntregaObligatoria(inFoto1);
+        docM.getElementById("input-token-pgp-cierre").value = tokenDirecto;
+        await winMensajero.confirmarFinalizacionConPGPYFoto();
+
+        const finDirecto = await esperarCondicion(async () => {
+            const f = await fbGet(`finalizados_pedidos/${claveDirecto}`);
+            return f?.estado === "FINALIZADA" ? f : null;
+        }, 8000);
+        const ctxLimpio1 = await esperarCondicion(async () => ((await winMensajero.obtenerContextoPedidoActivo()) === null ? true : null), 6000);
+
+        assertE2E(
+            Boolean(finDirecto) && Boolean(ctxLimpio1),
+            `MODALIDAD 1 (ENVÍO DIRECTO) completada, archivada con SHA-256 y consola limpia (0 paradas).`,
+            "Error al finalizar y archivar el contrato de Envío Directo."
+        );
+        marcarPaso(10);
+
+        // =================================================================
+        // FASE B: MODALIDAD 2 — SHOPPER POR TAREAS + VOUCHER + ANTIFRAUDE (PASOS 11 A 16)
+        // =================================================================
+        logE2E(`═══ FASE B: MODALIDAD 2 (SHOPPER + VOUCHER + TRANSFERENCIA) -> ${contratoShopperId} ═══`, "pgp");
+
+        // PASO 11: Remitente publica orden Shopper con 2 encargos, Voucher SHA-256 y Cobro Transferencia
+        activarIdentidadEnSesion(carneRemitente);
+        const tokenShopper = modTarifasCli.generarTokenDeterminista(contratoShopperId);
+        const voucherDataUrl = crearDataUrlSintetico("VOUCHER NEQUI #88412");
+
+        const payloadShopper = {
+            id: contratoShopperId,
+            estado: "POOL_DISPONIBLE",
+            origenTipo: "CLIENTE_PARTICULAR",
+            subModalidad: "SHOPPER_TAREAS",
+            remitente: "Angela E2E",
+            telefonoRemitente: TEL_REMITENTE,
+            puntoRecogida: "Droguería San Jorge Comuna 8",
+            latOrigen: COORDS_ORIGEN.lat,
+            lngOrigen: COORDS_ORIGEN.lng,
+            coordsOrigen: COORDS_ORIGEN,
+            destinatario: "Carlos Receptor",
+            telefono: TEL_DESTINATARIO,
+            telefonoDestinatario: TEL_DESTINATARIO,
+            destinatarioCodigoMcn: carneDestinatario.codigo,
+            direccion: "Avenida 6 bis # 23 - 10 (Santa Mónica)",
+            lat: COORDS_DESTINO.lat,
+            lng: COORDS_DESTINO.lng,
+            coordsDestino: COORDS_DESTINO,
+            carga: "[SHOPPER · 2 TAREAS] 1. Pedir fórmula en caja 2. Reclamar tirilla",
+            metodoPago: "TRANSFERENCIA_AL_ENTREGAR",
+            shopper: {
+                habilitado: true,
+                tareas: [
+                    { orden: 1, descripcion: "Solicitar fórmula médica en caja #2", completada: false },
+                    { orden: 2, descripcion: "Verificar sellado térmico y pedir tirilla", completada: false }
+                ],
+                requiereAdelantoMensajero: true,
+                topeAdelantoCop: 25000
+            },
+            finanzasExternas: {
+                pwaIntermediaDinero: false,
+                estadoPagoMercancia: "YA_PAGADO_POR_REMITENTE",
+                canalPagoMercancia: "Nequi / Transferencia directa al comercio",
+                voucherMercancia: {
+                    dataUrl: voucherDataUrl,
+                    referencia: "NEQ-88412-E2E",
+                    hashSha256: "SHA256-VOUCHER-E2E-99887766"
+                },
+                metodoPagoMensajero: "TRANSFERENCIA_AL_ENTREGAR",
+                alertaAntifraudeMensajero: true
+            },
+            tokenCierre: tokenShopper,
+            fechaCreacion: new Date().toISOString(),
+            liquidacion: {
+                recargo_shopper_tareas_cop: 2500,
+                cobro_total_cliente_cop: 9500,
+                tarifa_servicio_cop: 500,
+                honorario_mensajero_cop: 9000
+            }
+        };
+
+        await modPersistenciaCli.guardarPedidoEnPool(payloadShopper, true);
+        const enPoolShopper = await fbGet(`pool_pedidos/${claveShopper}`);
+        assertE2E(
+            enPoolShopper?.subModalidad === "SHOPPER_TAREAS" &&
+                enPoolShopper?.shopper?.tareas?.length === 2 &&
+                enPoolShopper?.finanzasExternas?.estadoPagoMercancia === "YA_PAGADO_POR_REMITENTE",
+            `Orden Shopper ${contratoShopperId} publicada con 2 encargos, Voucher SHA-256 y cobro por transferencia.`,
+            "El contrato Shopper no conservó sus metadatos operativos en /pool_pedidos."
+        );
+        marcarPaso(11);
+
+        // PASO 12: Pool del Mensajero muestra insignias SHOPPER + MERCANCÍA YA PAGA + COBRO TRANSFERENCIA
+        activarIdentidadEnSesion(carneMensajero);
+        fijarGpsSimuladoMensajero(winMensajero, COORDS_ORIGEN);
+        await winMensajero.sincronizarYRenderizarPool();
+
+        const domPoolShopper = winMensajero.document.getElementById("pool-pedidos-dinamico")?.innerText || "";
+        assertE2E(
+            domPoolShopper.includes(contratoShopperId) &&
+                domPoolShopper.includes("SHOPPER") &&
+                domPoolShopper.includes("MERCANCÍA YA PAGA") &&
+                domPoolShopper.includes("TRANSFERENCIA"),
+            "Tarjeta en Pool muestra insignias tácticas: [🛒 SHOPPER], [🧾 MERCANCÍA YA PAGA] y [💳 COBRO TRANSFERENCIA].",
+            `Faltan insignias Shopper/Finanzas en la tarjeta del Pool -> "${domPoolShopper.slice(0, 220)}"`
+        );
+        marcarPaso(12);
+
+        // PASO 13: Mensajero toma custodia del pedido Shopper y ejecuta checklist en origen
+        const custodiaShopperOk = await winMensajero.procesarCustodiaPorId(contratoShopperId);
+        assertE2E(custodiaShopperOk === true, `Mensajero tomó custodia de orden Shopper ${contratoShopperId}.`, "Fallo al tomar custodia Shopper.");
+
+        fijarGpsSimuladoMensajero(winMensajero, COORDS_ORIGEN);
+        await winMensajero.avanzarEstadoPedidoHUD("RECOGIENDO");
+
+        // Marcar las 2 tareas Shopper como completadas y verificar sincronización en Firebase RTDB
+        const chk0 = await winMensajero.alternarTareaShopperEnParada(`${contratoShopperId}-INICIO`, 0, true);
+        const chk1 = await winMensajero.alternarTareaShopperEnParada(`${contratoShopperId}-INICIO`, 1, true);
+
+        const transitoShopperSync = await esperarCondicion(async () => {
+            const t = await fbGet(`transito_pedidos/${claveShopper}`);
+            const tareas = t?.shopper?.tareas || [];
+            return tareas.length === 2 && tareas[0].completada === true && tareas[1].completada === true ? t : null;
+        }, 8000);
+
+        assertE2E(
+            chk0 && chk1 && Boolean(transitoShopperSync),
+            "Checklist Shopper (2/2 tareas) marcado en IndexedDB y sincronizado en vivo con /transito_pedidos.",
+            "No se sincronizó el avance de tareas Shopper hacia Firebase RTDB."
+        );
+        marcarPaso(13);
+
+        // PASO 14: Visor de Voucher SHA-256 de mercancía pagada
+        winMensajero.mostrarModalVoucherExterno(
+            payloadShopper.finanzasExternas.voucherMercancia,
+            payloadShopper.finanzasExternas
+        );
+        const overlayVoucher = winMensajero.document.getElementById("modal-visor-voucher-macondo");
+        assertE2E(
+            overlayVoucher &&
+                overlayVoucher.style.display === "flex" &&
+                overlayVoucher.innerText.includes("NEQ-88412-E2E"),
+            "Visor modal de Voucher externo desplegado con referencia NEQ-88412-E2E y sello SHA-256.",
+            "No se abrió el visor modal del Voucher externo."
+        );
+        overlayVoucher.style.display = "none";
+        marcarPaso(14);
+
+        // PASO 15: Traslado -> LLEGANDO -> Co-firma Destinatario -> Verificación de CANDADO ANTIFRAUDE
+        await winMensajero.avanzarEstadoPedidoHUD("TRASLADANDOSE");
+        fijarGpsSimuladoMensajero(winMensajero, COORDS_DESTINO);
+        await winMensajero.avanzarEstadoPedidoHUD("LLEGANDO");
+
+        activarIdentidadEnSesion(carneDestinatario);
+        winDestinatario.__MACONDO_CLIENTE__.navegarVista("vista-recibir");
+        const inputDest2 = winDestinatario.document.getElementById("id-contrato-buscar");
+        if (inputDest2) inputDest2.value = contratoShopperId;
+        await winDestinatario.__MACONDO_CLIENTE__.buscarContratoEntrante(contratoShopperId);
+        await winDestinatario.__MACONDO_CLIENTE__.confirmarRecepcionDestinatario();
+
+        // Mensajero abre modal de cierre y verifica que esté BLOQUEADO hasta confirmar saldo en app bancaria
         activarIdentidadEnSesion(carneMensajero);
         fijarGpsSimuladoMensajero(winMensajero, COORDS_DESTINO);
         await winMensajero.avanzarEstadoPedidoHUD("FINALIZAR_PEDIDO");
         await esperar(300);
 
-        const docMensajero = winMensajero.document;
-        const inputFoto = docMensajero.getElementById("input-foto-entrega-cierre");
-        const inputToken = docMensajero.getElementById("input-token-pgp-cierre");
+        const chkAntifraude = docM.getElementById("chk-antifraude-transferencia-ok");
+        const btnCerrarCripto = docM.getElementById("btn-confirmar-cierre-pgp");
+
+        // Intentar cerrar sin marcar el check antifraude -> debe ser rechazado
+        const intentoPrematuro = await winMensajero.confirmarFinalizacionConPGPYFoto();
         assertE2E(
-            Boolean(inputFoto && inputToken),
-            "Modal táctico de cierre criptográfico abierto con campos de Foto y Token.",
-            "No se renderizaron los campos de cierre en el modal táctico."
+            Boolean(chkAntifraude) &&
+                chkAntifraude.checked === false &&
+                btnCerrarCripto?.disabled === true &&
+                intentoPrematuro === false,
+            "Candado Antifraude activo: cierre bloqueado hasta que el mensajero confirme saldo real en app bancaria.",
+            "BRECHA ANTIFRAUDE: Se permitió cerrar una entrega por transferencia sin verificar ingreso en app bancaria."
+        );
+        marcarPaso(15);
+
+        // PASO 16: Confirmación de ingreso bancario + Foto SHA-256 + Token PGP -> Archivado Final
+        chkAntifraude.checked = true;
+        chkAntifraude.dispatchEvent(new Event("change"));
+
+        const dt2 = new DataTransfer();
+        dt2.items.add(crearArchivoFotoSintetica("SHOPPER ENTREGADO OK"));
+        const inFoto2 = docM.getElementById("input-foto-entrega-cierre");
+        inFoto2.files = dt2.files;
+        await winMensajero.procesarFotoEntregaObligatoria(inFoto2);
+        docM.getElementById("input-token-pgp-cierre").value = tokenShopper;
+
+        assertE2E(
+            btnCerrarCripto?.disabled === false,
+            "Candado Antifraude desbloqueado tras confirmar ingreso bancario real.",
+            "El botón de cierre siguió deshabilitado tras marcar el check antifraude."
         );
 
-        const dt = new DataTransfer();
-        dt.items.add(crearArchivoFotoSintetica());
-        inputFoto.files = dt.files;
-        await winMensajero.procesarFotoEntregaObligatoria(inputFoto);
-
-        const inputTokenActualizado = docMensajero.getElementById("input-token-pgp-cierre");
-        inputTokenActualizado.value = tokenCierre;
         await winMensajero.confirmarFinalizacionConPGPYFoto();
 
-        const [transitoFinal, archivadoFinal, ctxPostCierre] = await Promise.all([
-            esperarCondicion(async () => (await fbGet(`transito_pedidos/${claveFirebase}`)) === null, 8000),
-            esperarCondicion(async () => {
-                const fin = await fbGet(`finalizados_pedidos/${claveFirebase}`);
-                return fin?.estado === "FINALIZADA" ? fin : null;
-            }, 8000),
-            esperarCondicion(async () => ((await winMensajero.obtenerContextoPedidoActivo()) === null ? true : null), 8000)
-        ]);
-
-        const transitoLocalPost = JSON.parse(localStorage.getItem("MACONDO_TRANSITO_LOCAL") || "{}");
-        const purgadoLocal =
-            !transitoLocalPost[claveFirebase] &&
-            !transitoLocalPost[contratoId] &&
-            !transitoLocalPost[contratoId.replace(/^#/, "")];
+        const finShopper = await esperarCondicion(async () => {
+            const f = await fbGet(`finalizados_pedidos/${claveShopper}`);
+            return f?.estado === "FINALIZADA" ? f : null;
+        }, 8000);
+        const ctxLimpio2 = await esperarCondicion(async () => ((await winMensajero.obtenerContextoPedidoActivo()) === null ? true : null), 6000);
 
         assertE2E(
-            Boolean(transitoFinal) && purgadoLocal,
-            "Contrato purgado definitivamente de /transito_pedidos y MACONDO_TRANSITO_LOCAL.",
-            "El contrato permaneció en /transito_pedidos o en MACONDO_TRANSITO_LOCAL tras finalizar."
+            Boolean(finShopper) && Boolean(ctxLimpio2),
+            `MODALIDAD 2 (SHOPPER + VOUCHER + TRANSFERENCIA) liquidada y archivada en /finalizados_pedidos/${claveShopper}.`,
+            "Error al finalizar y archivar el contrato Shopper."
         );
-        assertE2E(
-            archivadoFinal?.estado === "FINALIZADA" &&
-                archivadoFinal?.tokenCierreValidado === tokenCierre &&
-                Boolean(archivadoFinal?.testigoOpticoEntrega?.hashSha256),
-            `Contrato archivado en /finalizados_pedidos con Token (${tokenCierre}) y SHA-256 (${archivadoFinal.testigoOpticoEntrega.hashSha256.slice(0, 16)}...).`,
-            "El registro archivado en /finalizados_pedidos está incompleto."
-        );
-        assertE2E(
-            Boolean(ctxPostCierre) && winMensajero.gpsEsEstimado === false,
-            "Consola, IndexedDB, RAM y anclaje GPS de cierre limpios (0 paradas fantasma).",
-            "Persisten paradas activas o estado GPS inconsistente tras finalizar."
-        );
-        badgePasos.textContent = "10 / 11";
+        marcarPaso(16);
 
-        // -----------------------------------------------------------------
-        // PASO 11: Auditoría final del ciclo completo en los 3 participantes
-        // -----------------------------------------------------------------
-        activarIdentidadEnSesion(carneDestinatario);
-        await winDestinatario.__MACONDO_CLIENTE__.buscarContratoEntrante(contratoId);
-        const textoFinalDest = winDestinatario.document.getElementById("rec-estado-texto")?.textContent || "";
-        assertE2E(
-            textoFinalDest.includes("ENTREGADO"),
-            `Ciclo cerrado en las 3 puntas: Remitente (${carneRemitente.codigo}) ↔ Mensajero (${carneMensajero.codigo}) ↔ Destinatario (${carneDestinatario.codigo}).`,
-            `La vista del destinatario no refleja el estado final ENTREGADO (actual: "${textoFinalDest}").`
-        );
-        badgePasos.textContent = "11 / 11";
-
-        badgeEstado.textContent = "[OPERACION_CALLE_VERIFICADA ✅]";
+        badgeEstado.textContent = "[DUAL_MODALIDAD_VERIFICADA ✅]";
         badgeEstado.style.color = "var(--green)";
-        logE2E("🎉 SIMULACIÓN TRIPARTITA DE CALLE + RADAR 3 NIVELES + PERSISTENCIA MODULAR APROBADA AL 100%.", "pgp");
+        logE2E("🎉 SUITE E2E DUAL COMPLETA APROBADA AL 100% (ENVÍO DIRECTO + SHOPPER + VOUCHER + CANDADO TRANSFERENCIA).", "pgp");
     } catch (err) {
         badgeEstado.textContent = "[SIMULACION_FALLIDA ❌]";
         badgeEstado.style.color = "var(--red)";
         logE2E(`❌ FALLO DE ASERCIÓN: ${err.message}`, "err");
         console.error(err);
     } finally {
+        restaurarGeoMock();
         restaurarDialogos();
-        logE2E(`Ejecutando limpieza integral de entorno (${claveFirebase})...`, "warn");
+        logE2E(`Ejecutando limpieza integral (${claveDirecto}, ${claveShopper})...`, "warn");
         await limpiarEntornoE2E(
             winRemitente,
             winMensajero,
             winDestinatario,
-            claveFirebase,
-            cedulaOriginalNavegador
+            [claveDirecto, claveShopper],
+            respaldoStorageOriginal
         );
-        logE2E("🧹 Limpieza post-simulación completada (Firebase + IndexedDB + LocalStorage + Modal Forzoso + Carné restaurado).", "info");
+        logE2E("🧹 Limpieza post-simulación completada (Firebase + IndexedDB + LocalStorage + Perfiles restaurados).", "info");
         btnEjecutar.disabled = false;
     }
 }

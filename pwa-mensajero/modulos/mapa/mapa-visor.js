@@ -38,6 +38,64 @@ const contenedoresObservadosResize = new WeakSet();
 let observadorResizeContenedor = null;
 let temporizadorReintentoVisibilidad = null;
 
+const PROVEEDORES_TILES_GRATIS = [
+    {
+        nombre: "OpenStreetMap",
+        url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+        subdomains: "abc",
+        attribution: "&copy; OpenStreetMap"
+    },
+    {
+        nombre: "CartoDB Positron (Respaldo)",
+        url: "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+        subdomains: "abcd",
+        attribution: "&copy; OpenStreetMap &copy; CARTO"
+    }
+];
+
+function montarCapaTeselasConRespaldo(instancia) {
+    let indiceProveedor = 0;
+    let erroresConsecutivos = 0;
+    let capaActual = null;
+
+    const activarProveedor = (idx) => {
+        const cfg = PROVEEDORES_TILES_GRATIS[idx];
+        if (!cfg) return;
+
+        if (capaActual && instancia.hasLayer(capaActual)) {
+            instancia.removeLayer(capaActual);
+        }
+
+        capaActual = L.tileLayer(cfg.url, {
+            maxZoom: 19,
+            subdomains: cfg.subdomains,
+            crossOrigin: true,
+            attribution: cfg.attribution
+        });
+
+        capaActual.on("tileload", () => {
+            erroresConsecutivos = 0;
+        });
+
+        capaActual.on("tileerror", () => {
+            erroresConsecutivos += 1;
+            if (erroresConsecutivos >= 2 && indiceProveedor + 1 < PROVEEDORES_TILES_GRATIS.length) {
+                erroresConsecutivos = 0;
+                indiceProveedor += 1;
+                const siguiente = PROVEEDORES_TILES_GRATIS[indiceProveedor];
+                console.warn(
+                    `🛰️ [MAPA_VISOR]: ${cfg.nombre} con disponibilidad limitada (503/rate-limit). Conmutando a ${siguiente.nombre}...`
+                );
+                activarProveedor(indiceProveedor);
+            }
+        });
+
+        capaActual.addTo(instancia);
+    };
+
+    activarProveedor(0);
+}
+
 function inyectarEstilosTacticosOSM() {
     if (typeof document === "undefined" || document.getElementById("macondo-osm-dark-style")) return;
     const style = document.createElement("style");
@@ -66,6 +124,7 @@ function inyectarEstilosTacticosOSM() {
 }
 
 function limpiarInstanciaHuerfana(mapa) {
+    clearTimeout(temporizadorReintentoVisibilidad);
     try {
         if (mapa && typeof mapa.remove === "function") {
             mapa.remove();
@@ -161,11 +220,7 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero-view") {
             attributionControl: true
         });
 
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            crossOrigin: true,
-            attribution: "&copy; OpenStreetMap"
-        }).addTo(instancia);
+        montarCapaTeselasConRespaldo(instancia);
 
         window.mapaMensajero = instancia;
         window.mapaInstancia = instancia;

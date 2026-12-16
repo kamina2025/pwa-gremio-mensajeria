@@ -6,6 +6,8 @@
 import { montarConstructorDireccion, sincronizarValorEnConstructor } from "./cliente-constructor-direccion.js";
 import { obtenerPerfilCiudadano } from "./cliente-persistencia.js";
 
+let delegacionUIInicializada = false;
+
 export function inicializarDelegacionEventosUI(handlers = {}) {
     const ejecutarHandler = (nombreHandler, ...args) => {
         const fn =
@@ -23,7 +25,7 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
 
     // 1. Montar constructor estructurado también en el Perfil Ciudadano
     const contenedorBuilderPerfil = document.getElementById("builder-perfil-direccion");
-    if (contenedorBuilderPerfil) {
+    if (contenedorBuilderPerfil && contenedorBuilderPerfil.children.length === 0) {
         montarConstructorDireccion({
             contenedorId: "builder-perfil-direccion",
             inputDestinoId: "perfil-direccion",
@@ -39,6 +41,9 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             sincronizarValorEnConstructor("perfil-direccion", perfil.direccion);
         }
     }
+
+    if (delegacionUIInicializada) return;
+    delegacionUIInicializada = true;
 
     // 2. Delegación centralizada de clics (navegación, filtros, roles y acciones)
     document.addEventListener("click", (e) => {
@@ -64,6 +69,17 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             "cambiar-rol": () => ejecutarHandler("cambiarRol", btnAccion.getAttribute("data-rol")),
             "abrir-sidebar": () => ejecutarHandler("toggleSidebar", true),
             "cerrar-sidebar": () => ejecutarHandler("toggleSidebar", false),
+            "seleccionar-submodalidad": () =>
+                ejecutarHandler(
+                    "seleccionarSubModalidadEnvio",
+                    btnAccion.getAttribute("data-submodalidad") ||
+                        btnAccion.getAttribute("data-modo") ||
+                        btnAccion.getAttribute("data-valor") ||
+                        btnAccion.value
+                ),
+            "agregar-tarea-shopper": () => ejecutarHandler("agregarTareaShopper"),
+            "eliminar-tarea-shopper": () =>
+                ejecutarHandler("eliminarTareaShopper", Number(btnAccion.getAttribute("data-index"))),
             "autocompletar-perfil": () => ejecutarHandler("autocompletarDesdePerfil"),
             "completar-paso-solicitar": () => ejecutarHandler("completarPasoSolicitar", btnAccion),
             "gps-campo": () => ejecutarHandler("capturarGeolocalizacion", btnAccion.getAttribute("data-campo")),
@@ -86,15 +102,23 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
 
     // 3. Delegación de eventos change e input
     document.addEventListener("change", (e) => {
-        const cambio = e.target.getAttribute("data-change");
-        if (!cambio) return;
+        const elCambio = e.target.closest("[data-change]");
+        if (!elCambio) return;
+        const cambio = elCambio.getAttribute("data-change");
+
         if (cambio === "recalcular-tarifa") ejecutarHandler("recalcularSiActivo");
+        if (cambio === "toggle-adelanto-shopper") ejecutarHandler("toggleAdelantoShopper", elCambio.checked);
+        if (cambio === "cambiar-metodo-pago-mensajero")
+            ejecutarHandler("cambiarMetodoPagoMensajero", elCambio.value);
+        if (cambio === "cambiar-estado-pago-mercancia")
+            ejecutarHandler("cambiarEstadoPagoMercancia", elCambio.value);
+        if (cambio === "cargar-voucher-mercancia") ejecutarHandler("procesarVoucherPagoExterno", elCambio);
         if (cambio === "actualizar-resumen-negocio") ejecutarHandler("actualizarResumenPedidoNegocio");
         if (cambio === "guardar-config") ejecutarHandler("guardarConfiguraciones");
     });
 
     document.addEventListener("input", (e) => {
-        if (e.target.getAttribute("data-input") === "filtrar-negocios") {
+        if (e.target.closest("[data-input='filtrar-negocios']")) {
             ejecutarHandler("filtrarNegociosAliados");
         }
     });

@@ -4,7 +4,7 @@
  * Estrategia: App Shell Precache + Stale-While-Revalidate + Bypass Firebase RTDB & Geocoding
  */
 const CACHE_PREFIX = "macondo-cliente-solar-";
-const CACHE_NAME = `${CACHE_PREFIX}v2.7.0`;
+const CACHE_NAME = `${CACHE_PREFIX}v2.8.1`;
 const PRECACHE_TIMEOUT_MS = 8000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -38,6 +38,8 @@ const CORE_ASSETS = [
   "./modulos/cliente-negocios.js",
   "./modulos/cliente-mapa-verificacion.js",
   "./modulos/cliente-envios-remitente.js",
+  "./modulos/remitente/remitente-shopper-finanzas.js",
+  "./modulos/remitente/remitente-geo-acordeones.js",
   "./modulos/cliente-geocode-db.js",
   "./modulos/cliente-constructor-direccion.js",
   "./modulos/cliente-view-loader.js",

@@ -20,6 +20,23 @@ export function sanitizarClaveFirebase(idContrato) {
 // ============================================================================
 // FIREBASE REALTIME DATABASE (SINCRONIZACIÓN Y CONSULTA DE CONTRATOS)
 // ============================================================================
+function sanitizarPayloadPoolParaNube(pedido) {
+    const copia = { ...pedido };
+    // Garantizar que si hay voucher adjunto, su dataUrl no exceda ~180 KB en RTDB
+    const dataUrl = copia.finanzasExternas?.voucherMercancia?.dataUrl;
+    if (typeof dataUrl === "string" && dataUrl.length > 240000) {
+        copia.finanzasExternas = {
+            ...copia.finanzasExternas,
+            voucherMercancia: {
+                ...copia.finanzasExternas.voucherMercancia,
+                dataUrl: null,
+                notaTamano: "Comprobante verificado por SHA-256 en dispositivo emisor"
+            }
+        };
+    }
+    return copia;
+}
+
 export async function publicarPedidoEnFirebase(pedido) {
     if (!pedido || !pedido.id) {
         console.warn("⚠️ [FIREBASE_CLIENTE]: Contrato inválido o sin ID; publicación abortada.");
@@ -28,7 +45,7 @@ export async function publicarPedidoEnFirebase(pedido) {
 
     const claveSegura = sanitizarClaveFirebase(pedido.id);
     const payloadPool = {
-        ...pedido,
+        ...sanitizarPayloadPoolParaNube(pedido),
         estado: "POOL_DISPONIBLE",
         publicadoPoolAt: new Date().toISOString()
     };
@@ -46,7 +63,6 @@ export async function publicarPedidoEnFirebase(pedido) {
     console.log(`✅ [POOL_EMIT_OK]: Contrato ${pedido.id} publicado en /pool_pedidos/${claveSegura}`);
     return true;
 }
-
 export async function consultarContratoEnFirebase(idContrato) {
     if (!idContrato) return null;
     const claveSegura = sanitizarClaveFirebase(idContrato);

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test E2E Tripartito · Checklist Shopper en Origen | Macondo Solar</title>
+    <style>
+        :root {
+            --bg: #090d14;
+            --panel: #101722;
+            --border: #223046;
+            --green: #39ff14;
+            --amber: #ffb300;
+            --cyan: #00e5ff;
+            --red: #ff3366;
+            --text: #e6edf3;
+            --muted: #8b949e;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 16px;
+            background: var(--bg);
+            color: var(--text);
+            font-family: system-ui, -apple-system, sans-serif;
+        }
+        header {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 16px;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            margin-bottom: 14px;
+        }
+        h1 {
+            margin: 0;
+            font-size: 1.05rem;
+            color: var(--amber);
+            font-family: "Fira Code", monospace;
+        }
+        .controles {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        button {
+            min-height: 40px;
+            padding: 8px 16px;
+            border-radius: 8px;
+            border: 1.5px solid var(--green);
+            background: rgba(57, 255, 20, 0.14);
+            color: var(--green);
+            font-family: "Fira Code", monospace;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        button:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .badge {
+            padding: 6px 10px;
+            border-radius: 6px;
+            background: #0b111a;
+            border: 1px solid var(--border);
+            font-family: "Fira Code", monospace;
+            font-size: 0.8rem;
+            color: var(--cyan);
+        }
+        .grid-paneles {
+            display: grid;
+            grid-template-columns: 1fr 1.25fr;
+            gap: 14px;
+            margin-bottom: 14px;
+        }
+        @media (max-width: 980px) {
+            .grid-paneles { grid-template-columns: 1fr; }
+        }
+        .consola-logs {
+            background: #06090f;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px;
+            height: 420px;
+            overflow-y: auto;
+            font-family: "Fira Code", monospace;
+            font-size: 0.78rem;
+            line-height: 1.45;
+        }
+        .log-pass { color: var(--green); }
+        .log-fail { color: var(--red); font-weight: bold; }
+        .log-info { color: var(--cyan); }
+        .log-warn { color: var(--amber); }
+        .iframes-box {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+        @media (max-width: 980px) {
+            .iframes-box { grid-template-columns: 1fr; }
+        }
+        .iframe-card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .iframe-card header {
+            margin: 0;
+            border: 0;
+            border-bottom: 1px solid var(--border);
+            border-radius: 0;
+            padding: 8px 12px;
+            font-family: "Fira Code", monospace;
+            font-size: 0.78rem;
+            color: var(--amber);
+        }
+        iframe {
+            width: 100%;
+            height: 375px;
+            border: 0;
+            background: #000;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <h1>🧪 SUITE E2E TRIPARTITA · CHECKLIST SHOPPER EN ORIGEN</h1>
+            <small style="color: var(--muted);">
+                Valida origen vs. destino, artículo confirmado, sin stock, precio distinto y alertas entre Remitente, Mensajero y Destinatario.
+            </small>
+        </div>
+        <div class="controles">
+            <span id="badge-progreso-shopper" class="badge">0 / 10 PASOS</span>
+            <span id="badge-resultado-shopper" class="badge">EN ESPERA</span>
+            <button id="btn-ejecutar-test-shopper" type="button">▶ EJECUTAR TEST SHOPPER</button>
+        </div>
+    </header>
+
+    <div class="grid-paneles">
+        <div id="consola-test-shopper" class="consola-logs" aria-live="polite">
+            <div class="log-info">ℹ️ Pulsa "EJECUTAR TEST SHOPPER" para iniciar la simulación de los 3 actores...</div>
+        </div>
+
+        <div class="iframes-box">
+            <div class="iframe-card">
+                <header>1️⃣ REMITENTE (pwa-cliente)</header>
+                <iframe id="frame-remitente" src="../pwa-cliente/index.html?vista=solicitar" title="PWA Remitente"></iframe>
+            </div>
+            <div class="iframe-card">
+                <header>2️⃣ MENSAJERO (pwa-mensajero)</header>
+                <iframe id="frame-mensajero" src="../pwa-mensajero/index2.html" title="PWA Mensajero"></iframe>
+            </div>
+            <div class="iframe-card">
+                <header>3️⃣ DESTINATARIO (pwa-cliente)</header>
+                <iframe id="frame-destinatario" src="../pwa-cliente/index.html?vista=recibir" title="PWA Destinatario"></iframe>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="./test-shopper-checklist-tripartito.js"></script>
+</body>
+</html>

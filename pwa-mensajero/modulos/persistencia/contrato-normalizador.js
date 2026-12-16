@@ -68,9 +68,32 @@ export function obtenerIdentidadCustodioActivo() {
     };
 }
 
+function normalizarTareasShopperContrato(shopperRaw) {
+    const rawList = shopperRaw?.tareas;
+    const arreglo = Array.isArray(rawList)
+        ? rawList
+        : rawList && typeof rawList === "object"
+        ? Object.values(rawList)
+        : [];
+
+    return arreglo.map((t, idx) => {
+        const estadoItem =
+            t?.estadoItem ||
+            (t?.novedad ? "NOVEDAD" : t?.completada ? "COMPLETADO" : "PENDIENTE");
+        return {
+            orden: t?.orden || idx + 1,
+            descripcion: String(t?.descripcion || `Artículo #${idx + 1}`),
+            completada: estadoItem === "COMPLETADO",
+            estadoItem,
+            motivoNovedad: t?.motivoNovedad || "SIN_STOCK",
+            notaNovedad: String(t?.notaNovedad || "")
+        };
+    });
+}
+
 /**
- * Normaliza un contrato publicado por pwa-cliente preservando coordenadas verificadas
- * y el desglose financiero completo (honorarios, aporte desarrollador y arca común).
+ * Normaliza un contrato publicado por pwa-cliente preservando coordenadas verificadas,
+ * el desglose financiero completo, la sub-modalidad Shopper y el candado de transferencia.
  */
 export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
     const idCanonico = String(raw.id || keyFallback || "#SOL-0000").trim();
@@ -95,12 +118,46 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
     const tieneOrigValido = Math.abs(latOrig) > 0.1 && Math.abs(lngOrig) > 0.1;
     const tieneDestValido = Math.abs(latDest) > 0.1 && Math.abs(lngDest) > 0.1;
 
+    const metodoPagoCanonico = String(
+        raw.finanzasExternas?.metodoPagoMensajero || raw.metodoPago || "EFECTIVO_ORIGEN"
+    ).toUpperCase();
+
+    const finanzasExternas = {
+        pwaIntermediaDinero: false,
+        estadoPagoMercancia: raw.finanzasExternas?.estadoPagoMercancia || "NO_APLICA",
+        canalPagoMercancia: raw.finanzasExternas?.canalPagoMercancia || "",
+        voucherMercancia: raw.finanzasExternas?.voucherMercancia || null,
+        metodoPagoMensajero: metodoPagoCanonico,
+        alertaAntifraudeMensajero:
+            Boolean(raw.finanzasExternas?.alertaAntifraudeMensajero) ||
+            metodoPagoCanonico === "TRANSFERENCIA_AL_ENTREGAR"
+    };
+
+    const tareasShopper = normalizarTareasShopperContrato(raw.shopper);
+    const esShopperHabilitado =
+        raw.subModalidad === "SHOPPER_TAREAS" ||
+        Boolean(raw.shopper?.habilitado) ||
+        tareasShopper.length > 0;
+    const subModalidad = esShopperHabilitado ? "SHOPPER_TAREAS" : raw.subModalidad || "ENVIO_DIRECTO";
+
+    const shopperNormalizado = {
+        ...(raw.shopper || {}),
+        habilitado: esShopperHabilitado,
+        tareas: tareasShopper,
+        requiereAdelantoMensajero: Boolean(raw.shopper?.requiereAdelantoMensajero),
+        topeAdelantoCop: Number(raw.shopper?.topeAdelantoCop || 0)
+    };
+
     return {
         ...raw,
         id: idCanonico,
         _firebaseKey: claveFirebase,
         tokenCierre: raw.tokenCierre || "",
         origenTipo: raw.origenTipo || "PARTICULAR",
+        subModalidad,
+        shopper: shopperNormalizado,
+        metodoPago: metodoPagoCanonico,
+        finanzasExternas,
         remitente: raw.remitente || "Cliente Macondo",
         puntoRecogida: raw.puntoRecogida || raw.origen || "Punto de Origen Cali",
         destinatario: raw.destinatario || "Destinatario",
@@ -117,6 +174,7 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         coordsDestino: tieneDestValido ? { lat: latDest, lng: lngDest } : null,
         liquidacion: {
             ...(raw.liquidacion || {}),
+            recargo_shopper_tareas_cop: Number(raw.liquidacion?.recargo_shopper_tareas_cop ?? 0),
             honorario_mensajero_cop: honorarioMensajero,
             tarifa_servicio_cop: tarifaRed,
             cobro_total_cliente_cop: totalCliente,
@@ -134,7 +192,7 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
 
 /**
  * Desdobla un contrato aceptado de la Pool en 2 paradas operativas (Recogida -> Entrega)
- * conservando las coordenadas exactas fijadas por el cliente.
+ * conservando coordenadas, tareas Shopper y candado de pago por transferencia.
  */
 export function convertirContratoAParadasRuta(contratoRaw) {
     const c = normalizarContratoMacondo(contratoRaw);
@@ -147,6 +205,13 @@ export function convertirContratoAParadasRuta(contratoRaw) {
     const latFinal = Number(c.lat || c.coordsDestino?.lat || 0);
     const lngFinal = Number(c.lng || c.coordsDestino?.lng || 0);
     const destVerificado = Math.abs(latFinal) > 0.1 && Math.abs(lngFinal) > 0.1;
+
+    const metadatosOperativos = {
+        subModalidad: c.subModalidad,
+        shopper: c.shopper,
+        metodoPago: c.metodoPago,
+        finanzasExternas: c.finanzasExternas
+    };
 
     const paradaInicio = {
         id: `${c.id}-INICIO`,
@@ -164,7 +229,8 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         lng: origVerificado ? lngInicio : 0,
         coordenadasVerificadasCliente: origVerificado,
         estado: "ASIGNADO",
-        tokenCierre: ""
+        tokenCierre: "",
+        ...metadatosOperativos
     };
 
     const paradaFinal = {
@@ -184,7 +250,8 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         coordenadasVerificadasCliente: destVerificado,
         estado: "ASIGNADO",
         tokenCierre: c.tokenCierre,
-        liquidacion: c.liquidacion
+        liquidacion: c.liquidacion,
+        ...metadatosOperativos
     };
 
     return [paradaInicio, paradaFinal];

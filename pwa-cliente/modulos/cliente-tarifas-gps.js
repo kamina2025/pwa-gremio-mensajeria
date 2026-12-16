@@ -280,17 +280,40 @@ export function calcularDistanciaHaversineKm(coordA, coordB) {
     return Number((R * c * 1.32).toFixed(1));
 }
 
-export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0) {
-    const minutosEstimados = Math.round(distanciaKm * 2.8 + 6);
-    let costoRodamiento = Math.round((distanciaKm * TARIFAS_CONFIG.VALOR_KM_RODAMIENTO_COP) / 100) * 100;
-    let costoTiempo = Math.round((minutosEstimados * TARIFAS_CONFIG.VALOR_MINUTO_OPERATIVO_COP + recargoTipo) / 100) * 100;
+export const SHOPPER_TARIFAS = {
+    BASE_GESTION_COP: 2000,
+    POR_TAREA_EXTRA_COP: 1000,
+    TOPE_ADELANTO_EFECTIVO_COP: 30000
+};
 
-    if (costoRodamiento + costoTiempo < TARIFAS_CONFIG.HONORARIO_MINIMO_MENSAJERO_COP) {
-        costoTiempo = TARIFAS_CONFIG.HONORARIO_MINIMO_MENSAJERO_COP - costoRodamiento;
+export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0, opcionesShopper = {}) {
+    const esShopper = opcionesShopper?.subModalidad === "SHOPPER_TAREAS";
+    const tareas = Array.isArray(opcionesShopper?.tareas) ? opcionesShopper.tareas : [];
+    const numTareas = tareas.length;
+
+    let recargoShopperCop = 0;
+    let minutosExtraShopper = 0;
+
+    if (esShopper) {
+        const tareasExtra = Math.max(0, numTareas - 1);
+        recargoShopperCop =
+            SHOPPER_TARIFAS.BASE_GESTION_COP + tareasExtra * SHOPPER_TARIFAS.POR_TAREA_EXTRA_COP;
+        minutosExtraShopper = 8 + tareasExtra * 4;
     }
 
-    const honorarioMensajeroCop = Math.round((costoRodamiento + costoTiempo) / 500) * 500;
-    costoTiempo = honorarioMensajeroCop - costoRodamiento;
+    const minutosEstimados = Math.round(distanciaKm * 2.8 + 6 + minutosExtraShopper);
+    let costoRodamiento = Math.round((distanciaKm * TARIFAS_CONFIG.VALOR_KM_RODAMIENTO_COP) / 100) * 100;
+    let costoTiempo =
+        Math.round(
+            ((minutosEstimados - minutosExtraShopper) * TARIFAS_CONFIG.VALOR_MINUTO_OPERATIVO_COP + recargoTipo) / 100
+        ) * 100;
+
+    if (costoRodamiento + costoTiempo + recargoShopperCop < TARIFAS_CONFIG.HONORARIO_MINIMO_MENSAJERO_COP) {
+        costoTiempo = TARIFAS_CONFIG.HONORARIO_MINIMO_MENSAJERO_COP - costoRodamiento - recargoShopperCop;
+    }
+
+    const honorarioMensajeroCop = Math.round((costoRodamiento + costoTiempo + recargoShopperCop) / 500) * 500;
+    costoTiempo = Math.max(0, honorarioMensajeroCop - costoRodamiento - recargoShopperCop);
 
     const totalDomicilioCop = honorarioMensajeroCop + TARIFAS_CONFIG.SERVICIO_RED_COP;
     const tarifaCorporativa = Math.round((totalDomicilioCop * 1.42) / 500) * 500;
@@ -298,10 +321,12 @@ export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0) {
     const porcentajeAhorro = Math.round((ahorroReal / tarifaCorporativa) * 100);
 
     return {
+        subModalidad: esShopper ? "SHOPPER_TAREAS" : "ENVIO_DIRECTO",
         distanciaKm,
         minutosEstimados,
         costoRodamiento,
         costoTiempo,
+        recargoShopperCop,
         honorarioMensajeroCop,
         tarifaServicioCop: TARIFAS_CONFIG.SERVICIO_RED_COP,
         aporteDesarrolladorCop: TARIFAS_CONFIG.APORTE_DESARROLLADOR_COP,
@@ -323,28 +348,66 @@ export function generarTokenDeterminista(idContrato) {
     const codigo = Math.abs(hash).toString(36).toUpperCase().padStart(5, "0").slice(0, 5);
     return `MCD-${codigo}-SIG`;
 }
+
 export function construirUrlWhatsAppMensajero(pedido) {
-    const payloadCodificado = encodeURIComponent(JSON.stringify([pedido]));
+    // Clonar sin base64 pesado del voucher para evitar truncamiento de URL en WhatsApp
+    const pedidoCompacto = { ...pedido };
+    if (pedidoCompacto.finanzasExternas?.voucherMercancia?.dataUrl) {
+        pedidoCompacto.finanzasExternas = {
+            ...pedidoCompacto.finanzasExternas,
+            voucherMercancia: {
+                ...pedidoCompacto.finanzasExternas.voucherMercancia,
+                dataUrl: "[EN_FIREBASE_RTDB]"
+            }
+        };
+    }
+
+    const payloadCodificado = encodeURIComponent(JSON.stringify([pedidoCompacto]));
     const urlPwaMensajero = `https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/?payload=${payloadCodificado}`;
 
     const esAliado = pedido.origenTipo === "NEGOCIO_ALIADO";
+    const esShopper = pedido.subModalidad === "SHOPPER_TAREAS";
     const firmaEmisor = pedido.handshakePgp?.emisor_codigo || pedido.emisorCodigoMcn;
     const etiquetaPgp = firmaEmisor ? ` [PGP: ${firmaEmisor}]` : "";
+
     const encabezado = esAliado
         ? `🏪 *DOMICILIO NEGOCIO ALIADO - ${pedido.id}*${etiquetaPgp}`
-        : `🌿 *SOLICITUD DE ENVÍO CIUDADANO - ${pedido.id}*${etiquetaPgp}`;
+        : esShopper
+          ? `🛒 *ENCARGO SHOPPER (${pedido.shopper?.tareas?.length || 1} TAREAS) - ${pedido.id}*${etiquetaPgp}`
+          : `🌿 *SOLICITUD DE ENVÍO CIUDADANO - ${pedido.id}*${etiquetaPgp}`;
 
     const cobroTotal = Number(pedido.liquidacion?.cobro_total_cliente_cop || 0);
     const honorarioMensajero = Number(pedido.liquidacion?.honorario_mensajero_cop || 0);
     const tarifaRed = Number(pedido.liquidacion?.tarifa_servicio_cop ?? 500);
 
+    const bloqueTareas =
+        esShopper && Array.isArray(pedido.shopper?.tareas) && pedido.shopper.tareas.length > 0
+            ? `📝 *Tareas Shopper:*\n` +
+              pedido.shopper.tareas.map((t, idx) => `   ${idx + 1}. ${t.descripcion}`).join("\n") +
+              `\n`
+            : "";
+
+    const fin = pedido.finanzasExternas || {};
+    const notaMercancia =
+        fin.estadoPagoMercancia === "YA_PAGADO_POR_REMITENTE"
+            ? `🧾 *Mercancía:* YA PAGADA por remitente (${fin.canalPagoMercancia || "Externo"}${fin.voucherMercancia?.referencia ? ` · Ref: ${fin.voucherMercancia.referencia}` : ""})\n`
+            : "";
+
+    const notaPagoMensajero =
+        fin.metodoPagoMensajero === "TRANSFERENCIA_AL_ENTREGAR"
+            ? `📲 *Cobro Servicio:* TRANSFERENCIA AL ENTREGAR (Verifica saldo en tu app bancaria antes de cerrar)\n`
+            : `💵 *Cobro Servicio:* ${pedido.metodoPago || "EFECTIVO"}\n`;
+
     const texto =
         `${encabezado}\n` +
         `👤 *Origen:* ${pedido.remitente || "Remitente"} (${pedido.telefonoRemitente || "N/A"})\n` +
-        `📍 *Recoger en:* ${pedido.puntoRecogida || "Origen"}\n` +
+        `📍 *Recoger / Gestionar en:* ${pedido.puntoRecogida || "Origen"}\n` +
         `🏁 *Entregar en:* ${pedido.direccion || "Destino"} (Recibe: ${pedido.destinatario || "Destinatario"} - ${pedido.telefono || "N/A"})\n` +
         `📦 *Detalle:* ${pedido.carga || "Paquete"}\n` +
-        `💵 *Total Cliente:* $${cobroTotal.toLocaleString("es-CO")} COP ` +
+        bloqueTareas +
+        notaMercancia +
+        notaPagoMensajero +
+        `💰 *Total Servicio:* $${cobroTotal.toLocaleString("es-CO")} COP ` +
         `(Tu honorario íntegro: $${honorarioMensajero.toLocaleString("es-CO")} | Aporte red: $${tarifaRed.toLocaleString("es-CO")})\n` +
         `🔗 *Abrir ruta en PWA Mensajero:*\n${urlPwaMensajero}`;
 
@@ -357,7 +420,6 @@ export function construirUrlWhatsAppDestinatario(pedido) {
     urlObj.searchParams.set("rol", "destinatario");
     urlObj.searchParams.set("track", pedido.id);
 
-    // Payload compacto de respaldo offline (evita truncamiento de URL en WhatsApp)
     const resumenDestinatario = {
         id: pedido.id,
         tokenCierre: pedido.tokenCierre,
@@ -366,6 +428,7 @@ export function construirUrlWhatsAppDestinatario(pedido) {
         destinatario: pedido.destinatario,
         direccion: pedido.direccion,
         carga: pedido.carga,
+        subModalidad: pedido.subModalidad || "ENVIO_DIRECTO",
         metodoPago: pedido.metodoPago,
         origenTipo: pedido.origenTipo,
         emisorCodigoMcn: pedido.handshakePgp?.emisor_codigo || pedido.emisorCodigoMcn || null,
@@ -383,7 +446,7 @@ export function construirUrlWhatsAppDestinatario(pedido) {
     const texto =
         `📬 *¡Tienes un envío en camino! (${pedido.id})*\n` +
         `👤 *Envía:* ${firmaOrigen}\n` +
-        `📦 *Paquete:* ${pedido.carga}\n` +
+        `📦 *Detalle:* ${pedido.carga}\n` +
         `🔑 *Tu Llave de Recepción:* *${pedido.tokenCierre}*\n` +
         `📲 *Rastrea y muestra tu llave al mensajero aquí (no requiere crear cuenta):*\n${urlObj.toString()}`;
 
@@ -391,7 +454,6 @@ export function construirUrlWhatsAppDestinatario(pedido) {
     const prefijoTel = telLimpio.length === 10 ? `57${telLimpio}` : telLimpio;
     return `https://wa.me/${prefijoTel}?text=${encodeURIComponent(texto)}`;
 }
-
 // En pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-tarifas-gps.js (construirUrlWhatsAppComercio)
 export function construirUrlWhatsAppComercio(negocio, pedido, resumenComanda, notaComanda, subtotalProductos) {
     const msgComercio =

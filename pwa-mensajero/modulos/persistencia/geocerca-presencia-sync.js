@@ -256,6 +256,14 @@ export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
         timestamp: ahoraIso
     };
 
+    if (etapaUpper === "RECOGIENDO" && typeof document !== "undefined") {
+        document.dispatchEvent(
+            new CustomEvent("macondo:etapa-recogiendo", {
+                detail: { contratoId: idLegible, parada, distanciaMetros }
+            })
+        );
+    }
+
     try {
         await Promise.all([
             actualizarRegistroFirebase(NODO_TRANSITO, claveContrato, {

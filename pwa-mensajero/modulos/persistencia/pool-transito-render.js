@@ -3,7 +3,7 @@
  * Ubicación: pwa-mensajero/modulos/persistencia/pool-transito-render.js
  */
 
-import { escaparAtributoHTML } from "./contrato-normalizador.js";
+import { escaparAtributoHTML, buscarContratoEnDiccionario } from "./contrato-normalizador.js";
 
 export function leerDiccionarioLocalSeguro(clave) {
     try {
@@ -43,6 +43,68 @@ export function actualizarBadgesEstadoPool(enVivo, totalDisponibles) {
     }
 }
 
+function construirBadgesOperativosContrato(lote, opciones = {}) {
+    const esShopper = lote.subModalidad === "SHOPPER_TAREAS" || Boolean(lote.shopper?.habilitado);
+    const fin = lote.finanzasExternas || {};
+    const badges = [];
+
+    if (esShopper) {
+        const cantTareas = Array.isArray(lote.shopper?.tareas) ? lote.shopper.tareas.length : 1;
+        const textoAdelanto = lote.shopper?.requiereAdelantoMensajero
+            ? ` · Adelanto máx $${Number(lote.shopper.topeAdelantoCop || 0).toLocaleString("es-CO")}`
+            : "";
+        badges.push(
+            `<span style="display:inline-block; background:rgba(255,179,0,0.16); border:1px solid #ffb300; color:#ffb300; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:bold;">🛒 SHOPPER (${cantTareas} ${cantTareas === 1 ? "tarea" : "tareas"}${escaparAtributoHTML(textoAdelanto)})</span>`
+        );
+    }
+
+    if (fin.estadoPagoMercancia === "YA_PAGADO_POR_REMITENTE") {
+        const canal = escaparAtributoHTML(fin.canalPagoMercancia || "Externo");
+        badges.push(
+            `<span style="display:inline-block; background:rgba(0,229,255,0.14); border:1px solid #00e5ff; color:#00e5ff; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:bold;">🧾 MERCANCÍA YA PAGA (${canal})</span>`
+        );
+    }
+
+    if (fin.alertaAntifraudeMensajero || fin.metodoPagoMensajero === "TRANSFERENCIA_AL_ENTREGAR") {
+        badges.push(
+            `<span style="display:inline-block; background:rgba(255,179,0,0.14); border:1px solid #ffb300; color:#ffd54f; padding:2px 6px; border-radius:4px; font-size:0.7rem; font-weight:bold;">💳 COBRO TRANSFERENCIA AL ENTREGAR</span>`
+        );
+    }
+
+    const htmlBadges =
+        badges.length > 0
+            ? `<div style="display:flex; flex-wrap:wrap; gap:5px; margin:6px 0;">${badges.join("")}</div>`
+            : "";
+
+    let htmlListaShopper = "";
+    if (esShopper && Array.isArray(lote.shopper?.tareas) && lote.shopper.tareas.length > 0) {
+        const items = lote.shopper.tareas
+            .map(
+                (t, idx) =>
+                    `<div style="color:${t.completada ? "#7ee787" : "#d0d7de"};">${t.completada ? "✅" : "▫️"} ${idx + 1}. ${escaparAtributoHTML(t.descripcion)}</div>`
+            )
+            .join("");
+        htmlListaShopper = `
+            <div style="background:#0d1117; border:1px dashed #ffb300; border-radius:4px; padding:6px; margin:6px 0; font-family:monospace; font-size:0.74rem;">
+                <div style="color:#ffb300; font-weight:bold; margin-bottom:3px;">📋 ENCARGOS EN ORIGEN:</div>
+                ${items}
+            </div>
+        `;
+    }
+
+    let htmlBotonVoucher = "";
+    if (opciones.permitirVerVoucher && fin.voucherMercancia?.dataUrl) {
+        const idSeguro = escaparAtributoHTML(lote.id);
+        htmlBotonVoucher = `
+            <button type="button" class="btn-terminal" onclick="verVoucherContratoTransito('${idSeguro}')" style="border-color:#00e5ff; color:#00e5ff; width:100%; margin-top:4px; font-size:0.75rem;">
+                🧾 VER VOUCHER DE MERCANCÍA PAGADA
+            </button>
+        `;
+    }
+
+    return `${htmlBadges}${htmlListaShopper}${htmlBotonVoucher}`;
+}
+
 export function renderizarListaPoolDOM(contenedor, disponibles) {
     contenedor.innerHTML = "";
 
@@ -70,6 +132,8 @@ export function renderizarListaPoolDOM(contenedor, disponibles) {
         const distTexto =
             meta?.distanciaMensajeroKm !== undefined ? ` • NIVEL ${nivelNum} (${meta.distanciaMensajeroKm} km)` : "";
 
+        const extrasOperativosHTML = construirBadgesOperativosContrato(lote, { permitirVerVoucher: false });
+
         const tarjeta = document.createElement("div");
         tarjeta.className = "panel-maquina tarjeta-pedido";
         tarjeta.style.marginBottom = "10px";
@@ -79,6 +143,7 @@ export function renderizarListaPoolDOM(contenedor, disponibles) {
                 <span style="color: var(--crypto-secure, #00ff66); font-weight: bold;">[ID: ${idSeguro}]</span>
                 <span style="color: ${colorNivel}; font-size: 0.75rem; font-weight: bold;">[${tipoSeguro}${escaparAtributoHTML(distTexto)}]</span>
             </div>
+            ${extrasOperativosHTML}
             <div style="font-family:monospace; font-size:0.8rem; margin: 8px 0; color:#bbb; line-height: 1.45;">
                 • Origen: <strong style="color:#fff;">${remitenteSeguro}</strong> (${recogidaSegura})<br>
                 • Entrega: <span style="color:var(--crypto-secure, #00ff66);">${destinoSeguro}</span> (${destinatarioSeguro})<br>
@@ -109,6 +174,7 @@ export function renderizarListaTransitoDOM(contenedor, lotes) {
             const destinoSeguro = escaparAtributoHTML(lote.direccion);
             const destinatarioSeguro = escaparAtributoHTML(lote.destinatario);
             const honorario = Math.round(lote.liquidacion?.honorario_mensajero_cop || 0);
+            const extrasOperativosHTML = construirBadgesOperativosContrato(lote, { permitirVerVoucher: true });
 
             return `
             <div class="panel-maquina tarjeta-pedido" style="border-color: var(--neon-blue, #00e5ff); box-shadow: 0 0 10px rgba(0,229,255,0.1);">
@@ -116,6 +182,7 @@ export function renderizarListaTransitoDOM(contenedor, lotes) {
                     <span style="color: var(--neon-blue, #00e5ff);">[EN_MOTO: ${idSeguro}]</span>
                     <span style="color: #fff;">${destinatarioSeguro}</span>
                 </div>
+                ${extrasOperativosHTML}
                 <div style="font-family:monospace; font-size:0.75rem; margin:6px 0; color:#aaa;">
                     • Origen: ${recogidaSegura}<br>
                     • Destino: <span style="color:#fff;">${destinoSeguro}</span><br>
@@ -189,4 +256,17 @@ export function renderizarListaFinalizadosDOM(contenedor, todos, filtroTexto = "
             `;
         })
         .join("");
+}
+
+if (typeof window !== "undefined") {
+    window.verVoucherContratoTransito = function (idLote) {
+        const transitoLocal = leerDiccionarioLocalSeguro("MACONDO_TRANSITO_LOCAL");
+        const hallado = buscarContratoEnDiccionario(transitoLocal, idLote);
+        const fin = hallado?.contrato?.finanzasExternas;
+        if (fin?.voucherMercancia?.dataUrl && typeof window.mostrarModalVoucherExterno === "function") {
+            window.mostrarModalVoucherExterno(fin.voucherMercancia, fin);
+        } else {
+            alert("⚠️ El comprobante visual de este pedido no está adjunto o aún no se ha cargado.");
+        }
+    };
 }

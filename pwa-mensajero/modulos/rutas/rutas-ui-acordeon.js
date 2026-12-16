@@ -1,5 +1,5 @@
 /**
- * PROTOCOLO MACONDO - MÓDULO DE RENDERIZADO DE UI ACORDEONES Y DRAG & DROP
+ * PROTOCOLO MACONDO - MÓDULO DE RENDERIZADO DE UI ACORDEONES, SHOPPER Y DRAG & DROP
  * Ubicación: pwa-mensajero/modulos/rutas/rutas-ui-acordeon.js
  * Arquitectura: Async Local-First / Cyberpunk UI / Multi-Zone Mapping (OSM + Leaflet)
  */
@@ -42,7 +42,12 @@ function sincronizarCachesRAM(lista) {
 function calcularFirmaLista(lista) {
     if (!Array.isArray(lista) || lista.length === 0) return "EMPTY";
     return lista
-        .map((p) => `${obtenerIdUnicoParada(p)}:${p.consecutivoZona || p.secuencia || 0}:${p.estado || ""}:${p.esInicioZona ? 1 : 0}${p.esFinZona ? 1 : 0}`)
+        .map((p) => {
+            const tareasSig = Array.isArray(p.shopper?.tareas)
+                ? p.shopper.tareas.map((t) => (t.completada ? "1" : "0")).join("")
+                : "";
+            return `${obtenerIdUnicoParada(p)}:${p.consecutivoZona || p.secuencia || 0}:${p.estado || ""}:${p.esInicioZona ? 1 : 0}${p.esFinZona ? 1 : 0}:${tareasSig}`;
+        })
         .join("|");
 }
 
@@ -217,7 +222,6 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
             listaPedidos = (await obtenerParadasGuardadas()) || [];
         }
 
-        // Evita repintados idénticos disparados en ráfaga (< 60ms) por refrescarUI()
         const firmaActual = calcularFirmaLista(listaPedidos);
         const ahora = Date.now();
         if (
@@ -232,7 +236,6 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
 
         console.log(">>> [RUTAS_UI]: Ejecutando renderizarParadasZonificadasUI con sincronización reactiva...");
 
-        // Preservar estado abierto/colapsado de acordeones existentes
         const estadoAcordeonesPrevio = new Map();
         contenedor.querySelectorAll("details.cyber-accordion").forEach((det) => {
             if (det.dataset.zona) {
@@ -407,6 +410,7 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
                 card.dataset.consecutivo = String(numSecuencia);
                 card.style.cssText = "background: #161b22; border: 1px solid #30363d; margin-bottom: 6px; padding: 8px; border-radius: 4px; transition: border-color 0.2s;";
 
+                const esShopper = parada.subModalidad === "SHOPPER_TAREAS" || Boolean(parada.shopper?.habilitado);
                 const badgeSubgrupo = parada.subgrupoId
                     ? `<span style="background: #ff3366; color: #fff; padding: 1px 5px; border-radius: 3px; font-size: 0.68rem; font-weight: bold; margin-left: 6px;">${escaparHTML(parada.subgrupoId)}</span>`
                     : "";
@@ -415,7 +419,7 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
                 const contratoTexto = escaparHTML(parada.contratoId || "POOL");
                 const badgeTipoOperacion =
                     tipoParadaUpper === "RECOGIDA"
-                        ? `<span style="background: #00e5ff; color: #0d1117; padding: 1px 6px; border-radius: 3px; font-size: 0.68rem; font-weight: bold; margin-left: 6px;">🟢 RECOGIDA (${contratoTexto})</span>`
+                        ? `<span style="background: ${esShopper ? "#ffb300" : "#00e5ff"}; color: #0d1117; padding: 1px 6px; border-radius: 3px; font-size: 0.68rem; font-weight: bold; margin-left: 6px;">${esShopper ? `🛒 SHOPPER (${parada.shopper?.tareas?.length || 1} TAREAS)` : "🟢 RECOGIDA"} (${contratoTexto})</span>`
                         : tipoParadaUpper === "ENTREGA"
                           ? `<span style="background: #00ff66; color: #0d1117; padding: 1px 6px; border-radius: 3px; font-size: 0.68rem; font-weight: bold; margin-left: 6px;">🏁 ENTREGA (${contratoTexto})</span>`
                           : "";
@@ -426,6 +430,52 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
                       ? `<span style="background: rgba(255, 179, 0, 0.18); color: #ffb300; border: 1px solid #ffb300; padding: 1px 5px; border-radius: 3px; font-size: 0.66rem; font-weight: bold; margin-left: 6px;">🏁 FIN FIJO</span>`
                       : "";
 
+                // Checklist Shopper en parada RECOGIDA
+                const bloqueShopperHTML =
+                    tipoParadaUpper === "RECOGIDA" && esShopper && Array.isArray(parada.shopper?.tareas)
+                        ? `<div style="background:#0d1117; border:1px dashed #ffb300; border-radius:4px; padding:6px; margin-top:6px; font-size:0.74rem;">
+                            <div style="color:#ffb300; font-weight:bold; margin-bottom:4px;">
+                                🛒 TAREAS EN BARRA / CAJA ${
+                                    parada.shopper.requiereAdelantoMensajero
+                                        ? `(Adelanto máx: $${Number(parada.shopper.topeAdelantoCop || 0).toLocaleString("es-CO")} COP · Pedir tirilla)`
+                                        : "(No requiere adelanto)"
+                                }
+                            </div>
+                            ${parada.shopper.tareas
+                                .map(
+                                    (t, tIdx) => `
+                                <label style="display:flex; align-items:flex-start; gap:6px; color:${t.completada ? "#7ee787" : "#e6edf3"}; margin-bottom:3px; cursor:pointer;">
+                                    <input type="checkbox" class="chk-tarea-shopper" data-id-parada="${idSeguro}" data-tarea-idx="${tIdx}" ${t.completada ? "checked" : ""} />
+                                    <span style="${t.completada ? "text-decoration:line-through;" : ""}">${tIdx + 1}. ${escaparHTML(t.descripcion)}</span>
+                                </label>`
+                                )
+                                .join("")}
+                          </div>`
+                        : "";
+
+                // Visor de Voucher de Mercancía Ya Pagada
+                const fin = parada.finanzasExternas || {};
+                const bloqueVoucherHTML =
+                    fin.estadoPagoMercancia === "YA_PAGADO_POR_REMITENTE"
+                        ? `<div style="background:rgba(0,229,255,0.08); border:1px solid #00e5ff; border-radius:4px; padding:5px 7px; margin-top:6px; font-size:0.72rem; display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                            <span style="color:#00e5ff;">🧾 <strong>MERCANCÍA YA PAGA</strong> (${escaparHTML(fin.canalPagoMercancia || "Externo")})</span>
+                            ${
+                                fin.voucherMercancia?.dataUrl
+                                    ? `<button type="button" data-accion-parada="ver-voucher" data-id-parada="${idSeguro}" style="background:#00e5ff; color:#0d1117; border:none; border-radius:3px; padding:3px 7px; font-weight:bold; cursor:pointer;">VER VOUCHER</button>`
+                                    : `<span style="color:#8b949e;">${escaparHTML(fin.voucherMercancia?.hashSha256 || "Verificado")}</span>`
+                            }
+                          </div>`
+                        : "";
+
+                // Alerta Antifraude en Entrega si el cobro al mensajero es por transferencia
+                const bloqueAlertaTransferenciaHTML =
+                    tipoParadaUpper === "ENTREGA" &&
+                    (fin.alertaAntifraudeMensajero || fin.metodoPagoMensajero === "TRANSFERENCIA_AL_ENTREGAR")
+                        ? `<div style="background:rgba(255,179,0,0.12); border:1px solid #ffb300; border-radius:4px; padding:5px 7px; margin-top:6px; font-size:0.72rem; color:#ffd54f;">
+                            🛡️ <strong>COBRO POR TRANSFERENCIA AL ENTREGAR:</strong> Verifica el ingreso real en tu app bancaria antes de cerrar. No aceptes solo captura.
+                          </div>`
+                        : "";
+
                 const destinatarioSeguro = escaparHTML(parada.destinatario || parada.cliente || "Cliente");
                 const direccionSegura = escaparHTML(parada.direccion || "Sin Dirección");
                 const sccSeguro = escaparHTML(parada.scc || parada.ssc || "N/A");
@@ -433,13 +483,16 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
                 const estadoSeguro = escaparHTML(parada.causal || parada.estado || "PENDIENTE");
 
                 card.innerHTML = `
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                         <div style="flex:1; padding-right:8px;">
                             <strong style="color: #00ff66;">[#${numSecuencia}] ${destinatarioSeguro}</strong> ${badgeSubgrupo}${badgeTipoOperacion}<span class="badge-punto-fijo-slot">${badgePuntoFijoInicial}</span>
                             <div style="color: #c9d1d9; font-size: 0.8rem; margin-top: 2px;">📍 ${direccionSegura}</div>
                             <div style="font-size: 0.72rem; color: #8b949e; margin-top: 2px;">
                                 SCC: <span style="color: #00e5ff;">${sccSeguro}</span> | Tel: ${telefonoSeguro} | Estado: <span style="color:#7ee787;">${estadoSeguro}</span>
                             </div>
+                            ${bloqueShopperHTML}
+                            ${bloqueVoucherHTML}
+                            ${bloqueAlertaTransferenciaHTML}
                         </div>
                         <div class="btn-group-reorder" style="display:flex; gap:3px;">
                             <button type="button" class="btn-reorder" data-accion-parada="subir" data-id="${idSeguro}" data-id-parada="${idSeguro}" data-zona="${zonaSegura}" data-consecutivo="${numSecuencia}" style="background:#0d1117; color:#fff; border:1px solid #30363d; cursor:pointer; padding:4px 8px; border-radius:3px; min-height: 36px;">▲</button>
@@ -474,6 +527,16 @@ export async function renderizarParadasZonificadasUI(listaPedidosParam = []) {
 }
 
 function vincularEventosGlobalesAcciones(contenedor) {
+    contenedor.onchange = async (e) => {
+        const chk = e.target.closest(".chk-tarea-shopper");
+        if (!chk) return;
+        const idP = chk.dataset.idParada;
+        const tIdx = Number(chk.dataset.tareaIdx);
+        if (typeof window.alternarTareaShopperEnParada === "function") {
+            await window.alternarTareaShopperEnParada(idP, tIdx, chk.checked);
+        }
+    };
+
     contenedor.onclick = async (e) => {
         const btn = e.target.closest("button");
         if (!btn) return;
@@ -506,6 +569,16 @@ function vincularEventosGlobalesAcciones(contenedor) {
         console.log(`⚡ [RUTAS_UI_ACTION]: Clic capturado -> Acción: ${action} | Zona: ${zona} | Target ID: ${idParada || "N/A"}`);
 
         switch (action) {
+            case "ver-voucher": {
+                const todas = (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || [];
+                const pObj = todas.find((item) => obtenerIdUnicoParada(item) === idParada);
+                const v = pObj?.finanzasExternas?.voucherMercancia;
+                if (v?.dataUrl && typeof window.mostrarModalVoucherExterno === "function") {
+                    window.mostrarModalVoucherExterno(v, pObj.finanzasExternas);
+                }
+                break;
+            }
+
             case "mapa":
             case "ver-mapa":
                 ejecutarNavegacionTransicion("#mapa-fullscreen-container");

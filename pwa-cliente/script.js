@@ -36,6 +36,13 @@ import {
     setTextoSeguro
 } from "./modulos/cliente-dom-utils.js";
 import {
+    seleccionarSubModalidadEnvio,
+    agregarTareaShopper,
+    eliminarTareaShopper,
+    toggleAdelantoShopper,
+    cambiarMetodoPagoMensajero,
+    cambiarEstadoPagoMercancia,
+    procesarVoucherPagoExterno,
     completarPasoSolicitar,
     guardarAprendizajePinMapa,
     inicializarConstructoresDireccionCliente,
@@ -168,6 +175,25 @@ const refrescarBitacoraYReceptor = () => {
     renderizarMisEnviosUI(navegarVistaApp);
     renderizarChipsRapidosReceptor();
 };
+
+async function copiarTokenDestinatario(btnEl) {
+    const tokenEl = document.getElementById("token-display");
+    const token = tokenEl?.textContent?.trim();
+    if (!token || token === "---") return;
+
+    try {
+        await navigator.clipboard.writeText(token);
+        if (btnEl) {
+            const textoPrevio = btnEl.textContent;
+            btnEl.textContent = "✓ Copiado";
+            setTimeout(() => {
+                btnEl.textContent = textoPrevio;
+            }, 1500);
+        }
+    } catch {
+        alert(`🔑 Tu Llave Token de entrega es: ${token}`);
+    }
+}
 
 function mostrarBannerPresenciaMensajero(texto) {
     let banner = document.getElementById("banner-presencia-mensajero-pwa");
@@ -341,6 +367,13 @@ const handlersUI = {
         navegarVistaApp(rolUpper === "REMITENTE" ? "vista-solicitar" : "vista-recibir");
     },
     toggleSidebar,
+    seleccionarSubModalidadEnvio,
+    agregarTareaShopper,
+    eliminarTareaShopper,
+    toggleAdelantoShopper,
+    cambiarMetodoPagoMensajero,
+    cambiarEstadoPagoMercancia,
+    procesarVoucherPagoExterno,
     completarPasoSolicitar,
     seleccionarCategoriaNegocio,
     filtrarNegociosAliados: renderizarNegociosAliadosUI,
@@ -365,6 +398,7 @@ const handlersUI = {
     buscarContratoEntrante,
     cargarContratoEnReceptor,
     confirmarRecepcionDestinatario: () => confirmarRecepcionDestinatario(navegarVistaApp),
+    copiarTokenDestinatario,
     abrirEnEstacionRecepcion: (idEnvio) => abrirEnEstacionRecepcion(idEnvio, navegarVistaApp),
     guardarPerfilCiudadano,
     autocompletarDesdePerfil: () => autocompletarDesdePerfil(navegarVistaApp),

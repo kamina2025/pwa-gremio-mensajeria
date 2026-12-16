@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Test E2E Tripartito PGP + Radar — Protocolo Macondo (Calle)</title>
+    <title>Test E2E Dual Modalidad (Envío Directo + Shopper/Antifraude) — Protocolo Macondo</title>
     <style>
         :root {
             --bg: #070b10;
@@ -38,7 +38,7 @@
             flex-wrap: wrap;
         }
         .titulo {
-            font-size: 0.88rem;
+            font-size: 0.84rem;
             font-weight: bold;
             color: var(--green);
         }
@@ -82,7 +82,7 @@
         }
         .workspace {
             display: grid;
-            grid-template-columns: 360px 1fr 1fr 1fr;
+            grid-template-columns: 380px 1fr 1fr 1fr;
             gap: 8px;
             padding: 8px;
             height: 100%;
@@ -111,7 +111,7 @@
         .col-header.destinatario { color: var(--purple); }
         #log-e2e {
             padding: 10px;
-            font-size: 0.72rem;
+            font-size: 0.71rem;
             line-height: 1.45;
             overflow-y: auto;
             flex: 1;
@@ -133,7 +133,7 @@
             .barra-identidades { grid-template-columns: 1fr; }
             .workspace {
                 grid-template-columns: 1fr;
-                grid-template-rows: 280px 560px 560px 560px;
+                grid-template-rows: 300px 560px 560px 560px;
                 height: auto;
             }
         }
@@ -141,24 +141,24 @@
 </head>
 <body>
     <header>
-        <div class="titulo">🧪 SIMULACIÓN E2E EN CALLE // REMITENTE ↔ MENSAJERO (RADAR + GEOCERCA + NOTIF) ↔ DESTINATARIO</div>
+        <div class="titulo">🧪 SUITE E2E DUAL // MODO 1: ENVÍO DIRECTO + MODO 2: SHOPPER / VOUCHER / ANTIFRAUDE TRANSFERENCIA</div>
         <div class="controles">
-            <span id="estado-global-e2e" style="font-size:0.75rem; color:var(--cyan);">[LISTO_PARA_OPERACION_CALLE]</span>
-            <button id="btn-iniciar-test-e2e" type="button">▶ SIMULAR OPERACIÓN COMPLETA (11 PASOS)</button>
+            <span id="estado-global-e2e" style="font-size:0.75rem; color:var(--cyan);">[LISTO_PARA_OPERACION_DUAL]</span>
+            <button id="btn-iniciar-test-e2e" type="button">▶ SIMULAR AMBAS MODALIDADES (16 PASOS)</button>
         </div>
     </header>
 
     <section class="barra-identidades">
         <div class="chip-actor">
-            <span>🌱 <strong>1. REMITENTE:</strong> Angela E2E</span>
+            <span>🌱 <strong>1. REMITENTE:</strong> Angela E2E (Despacho Directo & Shopper)</span>
             <span id="badge-pgp-remitente" style="color:var(--green);">PGP: pendiente...</span>
         </div>
         <div class="chip-actor">
-            <span>🏍️ <strong>2. MENSAJERO:</strong> Kevin Custodio</span>
+            <span>🏍️ <strong>2. MENSAJERO:</strong> Kevin Custodio (Radar+Shopper+Antifraude)</span>
             <span id="badge-pgp-mensajero" style="color:var(--amber);">PGP: pendiente...</span>
         </div>
         <div class="chip-actor">
-            <span>📬 <strong>3. DESTINATARIO:</strong> Carlos Receptor</span>
+            <span>📬 <strong>3. DESTINATARIO:</strong> Carlos Receptor (Recepción+Firma)</span>
             <span id="badge-pgp-destinatario" style="color:var(--purple);">PGP: pendiente...</span>
         </div>
     </section>
@@ -167,7 +167,7 @@
         <section class="columna">
             <div class="col-header">
                 <span>📋 BITÁCORA AUDITADA E2E</span>
-                <span id="contador-pasos-e2e">0 / 11</span>
+                <span id="contador-pasos-e2e">0 / 16</span>
             </div>
             <div id="log-e2e"></div>
         </section>
@@ -175,7 +175,7 @@
         <section class="columna">
             <div class="col-header remitente">
                 <span>🌱 1. PWA CLIENTE (REMITENTE)</span>
-                <span>Origen · Comuna 8</span>
+                <span>Envío Directo + Shopper</span>
             </div>
             <iframe id="frame-pwa-remitente" src="../pwa-cliente/index.html?e2e_actor=remitente" title="PWA Cliente Remitente"></iframe>
         </section>
@@ -183,7 +183,7 @@
         <section class="columna">
             <div class="col-header mensajero">
                 <span>🏍️ 2. PWA MENSAJERO (CUSTODIO)</span>
-                <span>Radar + Geocerca + HUD + SHA-256</span>
+                <span>Checklist Shopper + Voucher + Candado</span>
             </div>
             <iframe id="frame-pwa-mensajero" src="../pwa-mensajero/index2.html?e2e_actor=mensajero" title="PWA Mensajero"></iframe>
         </section>
@@ -191,7 +191,7 @@
         <section class="columna">
             <div class="col-header destinatario">
                 <span>📬 3. PWA CLIENTE (DESTINATARIO)</span>
-                <span>Destino · Santa Mónica</span>
+                <span>Destino · Firma Cierre</span>
             </div>
             <iframe id="frame-pwa-destinatario" src="../pwa-cliente/index.html?rol=destinatario&e2e_actor=destinatario" title="PWA Cliente Destinatario"></iframe>
         </section>

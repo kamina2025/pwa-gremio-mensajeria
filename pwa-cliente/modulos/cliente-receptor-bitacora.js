@@ -22,109 +22,232 @@ import {
     aplicarModoRolCliente
 } from "./cliente-rol-guard.js";
 
-export function evaluarLlegadaMensajeroDestino(contrato) {
+const ETIQUETAS_MOTIVO_SHOPPER = {
+    SIN_STOCK: "No hay en stock / Agotado",
+    PRECIO_NO_COINCIDE: "El precio no coincide",
+    SUSTITUTO_DISPONIBLE: "Producto distinto / Consultar cambio",
+    COMERCIO_CERRADO: "Comercio cerrado / Sin atención",
+    OTRA_NOVEDAD: "Otra novedad en el punto"
+};
+
+function normalizarListaTareasShopper(contrato) {
+    const raw = contrato?.shopper?.tareas ?? contrato?.presenciaMensajero?.shopperChecklist;
+    if (Array.isArray(raw)) return raw;
+    if (raw && typeof raw === "object") return Object.values(raw);
+    return [];
+}
+
+function normalizarTextoIdentidad(valor) {
+    return String(valor || "")
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+}
+
+function normalizarTelefonoIdentidad(tel) {
+    return String(tel || "").replace(/\D/g, "").slice(-10);
+}
+
+function obtenerIdentidadLocalCiudadano() {
+    const carne = obtenerCarnePGPLocal();
+    let perfil = {};
+    try {
+        perfil = JSON.parse(localStorage.getItem("macondo_cliente_perfil") || "{}");
+    } catch {
+        perfil = {};
+    }
+
+    return {
+        codigoPgp: String(carne?.codigo || carne?.id_firma_nodal || "").trim().toUpperCase(),
+        telefono: normalizarTelefonoIdentidad(carne?.telefono || perfil?.telefono || ""),
+        nombre: normalizarTextoIdentidad(carne?.nombre || perfil?.nombre || "")
+    };
+}
+
+/**
+ * Discrimina si el contrato es un envío saliente del usuario actual
+ * o un paquete entrante donde el usuario actúa como destinatario.
+ */
+export function clasificarRolUsuarioEnContrato(contrato) {
     if (!contrato || typeof contrato !== "object") {
+        return { esRemitente: false, esDestinatario: true, soloLecturaReceptor: false };
+    }
+
+    const idLocal = obtenerIdentidadLocalCiudadano();
+
+    const pgpEmisor = String(
+        contrato.emisorCodigoMcn ||
+        contrato.handshakePgp?.emisor_codigo ||
+        contrato.firmaRemitentePgp ||
+        ""
+    ).trim().toUpperCase();
+    const telEmisor = normalizarTelefonoIdentidad(contrato.telefonoRemitente || contrato.remitenteTel || "");
+    const nomEmisor = normalizarTextoIdentidad(contrato.remitente || "");
+
+    const pgpReceptor = String(
+        contrato.destinatarioCodigoMcn ||
+        contrato.receptorCodigoMcn ||
+        ""
+    ).trim().toUpperCase();
+    const telReceptor = normalizarTelefonoIdentidad(contrato.telefonoDestinatario || contrato.destinatarioTel || "");
+    const nomReceptor = normalizarTextoIdentidad(contrato.destinatario || "");
+
+    const coincidePgpEmisor = Boolean(idLocal.codigoPgp && pgpEmisor && idLocal.codigoPgp === pgpEmisor);
+    const coincideTelEmisor = Boolean(idLocal.telefono && telEmisor && idLocal.telefono === telEmisor);
+    const coincideNomEmisor = Boolean(
+        !pgpEmisor && !telEmisor && idLocal.nombre && nomEmisor && idLocal.nombre === nomEmisor
+    );
+
+    const coincidePgpReceptor = Boolean(idLocal.codigoPgp && pgpReceptor && idLocal.codigoPgp === pgpReceptor);
+    const coincideTelReceptor = Boolean(idLocal.telefono && telReceptor && idLocal.telefono === telReceptor);
+    const coincideNomReceptor = Boolean(
+        !pgpReceptor && !telReceptor && idLocal.nombre && nomReceptor && idLocal.nombre === nomReceptor
+    );
+
+    const esPedidoComercioParaMi = contrato.origenTipo === "NEGOCIO_ALIADO";
+
+    const esRemitente = !esPedidoComercioParaMi && (coincidePgpEmisor || coincideTelEmisor || coincideNomEmisor);
+    const esDestinatario =
+        esPedidoComercioParaMi ||
+        coincidePgpReceptor ||
+        coincideTelReceptor ||
+        coincideNomReceptor ||
+        !esRemitente;
+
+    const soloLecturaReceptor = esRemitente && !esDestinatario;
+
+    return { esRemitente, esDestinatario, soloLecturaReceptor };
+}
+
+function evaluarLlegadaMensajeroDestino(contrato) {
+    if (!contrato) {
         return {
-            puedeConfirmar: false,
-            yaEntregado: false,
-            estadoLegible: "SIN_SINCRONIZAR (Esperando conexión con la red)",
-            tituloAviso: "No se ha verificado la llegada del mensajero",
-            detalleAviso:
-                "Aún no recibimos señal de llegada del mensajero en el destino. Consulta nuevamente cuando esté en tu puerta."
+            habilitado: false,
+            titulo: "Contrato pendiente de sincronización con mensajero",
+            detalle: "Aún no se confirma llegada al destino en la red. Podrás confirmar cuando el mensajero arribe."
         };
     }
 
-    const nodo = String(contrato._nodoOrigen || "").toLowerCase();
     const estadoOp = String(contrato.estadoOperativo || contrato.estado || "").toUpperCase();
     const etapaPresencia = String(contrato.presenciaMensajero?.etapa || "").toUpperCase();
+    const nodo = String(contrato._nodoOrigen || "");
 
-    const yaEntregado =
-        nodo === "finalizados_pedidos" ||
-        ["ENTREGADO", "FINALIZADO", "FINALIZADA"].includes(estadoOp) ||
-        Boolean(contrato.confirmadoPorDestinatario);
-
-    if (yaEntregado) {
+    if (estadoOp === "ENTREGADO" || nodo === "finalizados_pedidos") {
         return {
-            puedeConfirmar: false,
+            habilitado: false,
             yaEntregado: true,
-            estadoLegible: "ENTREGADO_Y_LIBERADO ✅",
-            tituloAviso: "Entrega física completada",
-            detalleAviso: "Este envío ya fue entregado y cerrado en el sistema."
+            titulo: "Entrega física ya completada",
+            detalle: "Este contrato ya fue cerrado y certificado."
         };
     }
 
-    const mensajeroEnDestino =
-        etapaPresencia === "LLEGANDO" ||
-        ["LLEGANDO", "EN_DESTINO"].includes(estadoOp);
-
-    if (mensajeroEnDestino) {
+    if (etapaPresencia === "LLEGANDO" || estadoOp === "LLEGANDO") {
         return {
-            puedeConfirmar: true,
-            yaEntregado: false,
-            estadoLegible: "MENSAJERO_EN_DESTINO · LLEGANDO 📍",
-            tituloAviso: "🔔 ¡El mensajero ya llegó a tu destino!",
-            detalleAviso:
-                "Verifica tu paquete, muéstrale tu Llave Token y pulsa el botón inferior para confirmar la recepción."
+            habilitado: true,
+            titulo: "Mensajero en punto de entrega",
+            detalle: "El mensajero reportó su llegada. Verifica tu paquete, dicta la Llave Token y confirma recepción."
         };
     }
 
-    if (nodo === "pool_pedidos" || estadoOp === "POOL_DISPONIBLE") {
+    if (
+        etapaPresencia === "RECOGIENDO" ||
+        etapaPresencia === "SHOPPER_COMPLETO_ORIGEN" ||
+        etapaPresencia === "SHOPPER_NOVEDAD_ORIGEN"
+    ) {
         return {
-            puedeConfirmar: false,
-            yaEntregado: false,
-            estadoLegible: "EN_POOL · ESPERANDO_MENSAJERO",
-            tituloAviso: "⏳ El envío aún no ha sido recogido",
-            detalleAviso:
-                "El pedido sigue esperando asignación de mensajero. No puedes confirmar recepción hasta que el mensajero llegue a tu destino."
+            habilitado: false,
+            titulo:
+                etapaPresencia === "SHOPPER_NOVEDAD_ORIGEN"
+                    ? "⚠️ Mensajero en origen con novedad en compra Shopper"
+                    : "🛒 Mensajero gestionando encargo en el punto de origen",
+            detalle:
+                "Revisa abajo el checklist de artículos reportado desde el comercio. Podrás confirmar recepción cuando llegue a tu destino."
         };
     }
 
-    if (etapaPresencia === "RECOGIENDO" || estadoOp === "RECOGIENDO") {
+    if (nodo === "pool_pedidos" || estadoOp === "POOL_DISPONIBLE" || estadoOp === "PENDIENTE") {
         return {
-            puedeConfirmar: false,
-            yaEntregado: false,
-            estadoLegible: "MENSAJERO_EN_PUNTO_DE_RECOGIDA 📦",
-            tituloAviso: "⏳ El mensajero está recogiendo el paquete en origen",
-            detalleAviso:
-                "Aún falta el traslado hasta tu dirección. El botón se habilitará cuando el mensajero marque su llegada al destino."
+            habilitado: false,
+            titulo: "Pedido en espera de asignación de mensajero",
+            detalle: "El envío aún está en el Pool disponible. Podrás confirmar cuando el mensajero llegue a tu dirección."
         };
     }
 
     return {
-        puedeConfirmar: false,
-        yaEntregado: false,
-        estadoLegible: "EN_TRÁNSITO_HACIA_DESTINO 🛵",
-        tituloAviso: "⏳ El mensajero viene en camino (aún no llega al destino)",
-        detalleAviso:
-            "Por seguridad, no puedes reportar que ya recibiste el paquete hasta que el mensajero llegue a tu dirección."
+        habilitado: false,
+        titulo: "Mensajero en tránsito hacia el destino",
+        detalle: "Por seguridad, la confirmación permanecerá bloqueada hasta que el mensajero reporte llegada (LLEGANDO)."
     };
 }
 
-function aplicarEstadoBloqueoRecepcionUI(evaluacion) {
-    const btnConfirmar = document.getElementById("btn-confirmar-recepcion-fisica");
-    const boxAviso = document.getElementById("aviso-restriccion-llegada-mensajero");
-    const tituloAviso = document.getElementById("aviso-llegada-titulo");
-    const detalleAviso = document.getElementById("aviso-llegada-detalle");
+/**
+ * Renderiza en vivo el Checklist Shopper auditado por el mensajero en el punto de origen.
+ */
+function renderizarDetalleShopperEnReceptor(contrato) {
+    let contenedor = document.getElementById("rec-shopper-checklist-live");
+    const boxTelemetria = document.querySelector(".telemetria-recepcion-box");
+    if (!boxTelemetria) return;
 
-    if (tituloAviso) tituloAviso.textContent = evaluacion.tituloAviso;
-    if (detalleAviso) detalleAviso.textContent = evaluacion.detalleAviso;
-
-    if (boxAviso) {
-        boxAviso.style.borderColor = evaluacion.puedeConfirmar || evaluacion.yaEntregado
-            ? "var(--chlorophyll, #39ff14)"
-            : "var(--solar-amber, #ffb703)";
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = "rec-shopper-checklist-live";
+        contenedor.style.marginTop = "10px";
+        boxTelemetria.insertAdjacentElement("afterend", contenedor);
     }
 
-    if (btnConfirmar) {
-        btnConfirmar.disabled = !evaluacion.puedeConfirmar;
-        if (evaluacion.yaEntregado) {
-            btnConfirmar.textContent = "✅ Entrega Física Ya Confirmada";
-        } else if (evaluacion.puedeConfirmar) {
-            btnConfirmar.textContent = "✅ Confirmar Pedido Recibido en Mano";
-        } else {
-            btnConfirmar.textContent = "⏳ Esperando Llegada del Mensajero";
-        }
+    const tareas = normalizarListaTareasShopper(contrato);
+    const esShopper =
+        contrato?.subModalidad === "SHOPPER_TAREAS" ||
+        Boolean(contrato?.shopper?.habilitado) ||
+        tareas.length > 0;
+
+    if (!esShopper && tareas.length === 0) {
+        contenedor.innerHTML = "";
+        return;
     }
+
+    const total = tareas.length;
+    const listos = tareas.filter((t) => (t?.estadoItem || (t?.completada ? "COMPLETADO" : "PENDIENTE")) === "COMPLETADO").length;
+    const novedades = tareas.filter((t) => (t?.estadoItem || (t?.novedad ? "NOVEDAD" : "")) === "NOVEDAD").length;
+
+    const badgeEstadoGlobal =
+        novedades > 0
+            ? `<span style="color: var(--danger-coral); font-weight: bold;">⚠️ ${novedades} novedad(es) en origen (${listos}/${total} listos)</span>`
+            : listos === total && total > 0
+            ? `<span style="color: var(--chlorophyll); font-weight: bold;">✅ Pedido completo (${listos}/${total} artículos listos)</span>`
+            : `<span style="color: var(--solar-amber);">⏳ En verificación en comercio (${listos}/${total})</span>`;
+
+    const filas = tareas
+        .map((t, i) => {
+            const estadoItem = t?.estadoItem || (t?.novedad ? "NOVEDAD" : t?.completada ? "COMPLETADO" : "PENDIENTE");
+            const icono = estadoItem === "COMPLETADO" ? "✅" : estadoItem === "NOVEDAD" ? "⚠️" : "⏳";
+            const motivoLegible = ETIQUETAS_MOTIVO_SHOPPER[t?.motivoNovedad] || t?.motivoNovedad || "Novedad reportada";
+            const detalle =
+                estadoItem === "COMPLETADO"
+                    ? "Confirmado en origen"
+                    : estadoItem === "NOVEDAD"
+                    ? `${motivoLegible}${t?.notaNovedad ? ` — "${t.notaNovedad}"` : ""}`
+                    : "Pendiente en comercio";
+
+            return `
+                <li style="margin: 6px 0; padding: 6px 8px; border-radius: 6px; background: rgba(255,255,255,0.03); font-size: 0.84rem;">
+                    <div>${icono} <strong>${t?.orden || i + 1}. ${escaparHTML(t?.descripcion || `Artículo #${i + 1}`)}</strong></div>
+                    <small style="display:block; margin-top:2px; opacity:0.88;">${escaparHTML(detalle)}</small>
+                </li>`;
+        })
+        .join("");
+
+    contenedor.innerHTML = `
+        <div class="banner-solarpunk">
+            <div class="banner-icono" aria-hidden="true">🛒</div>
+            <div class="banner-contenido" style="width:100%;">
+                <strong>Checklist Shopper en Punto de Origen</strong>
+                <div style="margin-top:2px; font-size:0.82rem;">${badgeEstadoGlobal}</div>
+                <ul style="list-style:none; padding:0; margin:6px 0 0;">${filas}</ul>
+            </div>
+        </div>
+    `;
 }
 
 export async function procesarEnlaceEntranteDestinatario(navegarFn) {
@@ -160,15 +283,28 @@ export function renderizarChipsRapidosReceptor() {
     const contenedor = document.getElementById("chips-envios-recientes-receptor");
     if (!contenedor) return;
 
-    const envios = obtenerEnviosLocales();
-    contenedor.innerHTML = envios
+    const enviosEntrantes = obtenerEnviosLocales().filter(
+        (env) => !clasificarRolUsuarioEnContrato(env).soloLecturaReceptor
+    );
+
+    if (enviosEntrantes.length === 0) {
+        contenedor.innerHTML = `<small class="texto-suave">No tienes paquetes entrantes pendientes. Ingresa arriba el código #SOL-XXXX que te compartieron.</small>`;
+        return;
+    }
+
+    contenedor.innerHTML = enviosEntrantes
         .slice(0, 4)
         .map((env) => {
             const idSeguro = escaparHTML(env.id);
             const cargaSegura = escaparHTML(env.carga);
+            const esShopper =
+                env.subModalidad === "SHOPPER_TAREAS" ||
+                Boolean(env.shopper?.habilitado) ||
+                normalizarListaTareasShopper(env).length > 0;
+            const prefijo = esShopper ? "🛒" : "📥";
             return `
                 <button type="button" class="btn-pill-accion" data-contrato-id="${idSeguro}">
-                    📦 ${idSeguro} · ${cargaSegura}
+                    ${prefijo} ${idSeguro} · ${cargaSegura}
                 </button>`;
         })
         .join("");
@@ -200,33 +336,30 @@ export async function buscarContratoEntrante(idOpcional = null) {
     const localMatch = obtenerEnviosLocales().find((e) => e.id.toUpperCase() === idNormalizado) || null;
     const remotoMatch = await consultarContratoEnFirebase(idNormalizado);
 
-    const localYaEntregado =
-        localMatch &&
-        (localMatch.estado === "ENTREGADO" ||
-            localMatch.estadoOperativo === "ENTREGADO" ||
-            Boolean(localMatch.confirmadoPorDestinatario));
+    const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id: idNormalizado } : localMatch;
 
-    const encontrado = remotoMatch
-        ? {
-              ...(localMatch || {}),
-              ...remotoMatch,
-              id: idNormalizado,
-              ...(localYaEntregado
-                  ? { estado: "ENTREGADO", estadoOperativo: "ENTREGADO", confirmadoPorDestinatario: true }
-                  : {})
-          }
-        : localMatch;
+    if (encontrado && localMatch?.estado === "ENTREGADO" && encontrado.estado !== "ENTREGADO") {
+        encontrado.estado = "ENTREGADO";
+        encontrado.estadoOperativo = "ENTREGADO";
+    }
 
     if (encontrado) {
         await guardarPedidoEnPool(encontrado, false);
     }
 
     const panelEntrega = document.getElementById("panel-estado-entrega");
+    const btnConfirmar = document.getElementById("btn-confirmar-recepcion-fisica");
+    const avisoTitulo = document.getElementById("aviso-llegada-titulo");
+    const avisoDetalle = document.getElementById("aviso-llegada-detalle");
+
     estadoCliente.contratoEnRecepcionId = idNormalizado;
 
-    const evaluacion = evaluarLlegadaMensajeroDestino(encontrado);
+    const rolContrato = clasificarRolUsuarioEnContrato(encontrado);
+    const estadoLlegada = evaluarLlegadaMensajeroDestino(encontrado);
 
     if (encontrado) {
+        const estadoActual = encontrado.estadoOperativo || encontrado.estado || "EN_CUSTODIA";
+        const esEntregado = estadoActual === "ENTREGADO" || encontrado._nodoOrigen === "finalizados_pedidos";
         const total = encontrado.liquidacion?.cobro_total_cliente_cop || 0;
         const textoPago =
             encontrado.metodoPago === "EFECTIVO_DESTINO" || encontrado.origenTipo === "NEGOCIO_ALIADO"
@@ -242,23 +375,55 @@ export async function buscarContratoEntrante(idOpcional = null) {
         const nomDestinatario = encontrado.destinatario || "Destinatario";
 
         setTextoSeguro("txt-id-activo", idNormalizado);
-        setTextoSeguro("rec-estado-texto", evaluacion.estadoLegible);
+        setTextoSeguro("rec-estado-texto", esEntregado ? "ENTREGADO_Y_LIBERADO" : estadoActual);
         setTextoSeguro("rec-origen-texto", `${nomRemitente} (${puntoOrigen})`);
         setTextoSeguro("rec-destino-texto", `${dirDestino} (${nomDestinatario})`);
         setTextoSeguro("rec-carga-texto", encontrado.carga || "Paquete bajo custodia");
         setTextoSeguro("rec-recaudo-texto", textoPago);
         setTextoSeguro("token-display", encontrado.tokenCierre || generarTokenDeterminista(idNormalizado));
+
+        renderizarDetalleShopperEnReceptor(encontrado);
+
+        if (rolContrato.soloLecturaReceptor) {
+            setTextoSeguro("aviso-llegada-titulo", "📤 Envío emitido por ti (Modo Solo Monitoreo)");
+            setTextoSeguro(
+                "aviso-llegada-detalle",
+                "Eres el remitente de este contrato. Solo el destinatario puede confirmar la recepción física; puedes monitorear el checklist y compartir el enlace desde Bitácora."
+            );
+            if (btnConfirmar) {
+                btnConfirmar.disabled = true;
+                btnConfirmar.textContent = "🔒 Cierre exclusivo del Destinatario";
+            }
+        } else {
+            if (avisoTitulo) setTextoSeguro("aviso-llegada-titulo", estadoLlegada.titulo);
+            if (avisoDetalle) setTextoSeguro("aviso-llegada-detalle", estadoLlegada.detalle);
+            if (btnConfirmar) {
+                btnConfirmar.disabled = !estadoLlegada.habilitado;
+                btnConfirmar.textContent = esEntregado
+                    ? "✅ Entrega Física Ya Confirmada"
+                    : estadoLlegada.habilitado
+                        ? "✅ Confirmar Pedido Recibido en Mano"
+                        : "⏳ Esperando Llegada del Mensajero";
+            }
+        }
     } else {
         setTextoSeguro("txt-id-activo", idNormalizado);
-        setTextoSeguro("rec-estado-texto", evaluacion.estadoLegible);
+        setTextoSeguro("rec-estado-texto", "CUSTODIO_EN_RUTA (Verificación Nodal)");
         setTextoSeguro("rec-origen-texto", "Nodo Remitente / Comercio Macondo");
         setTextoSeguro("rec-destino-texto", "Tu punto de entrega registrado");
         setTextoSeguro("rec-carga-texto", "Pedido bajo custodia");
         setTextoSeguro("rec-recaudo-texto", "Verificar acuerdo con origen");
         setTextoSeguro("token-display", generarTokenDeterminista(idNormalizado));
-    }
+        renderizarDetalleShopperEnReceptor(null);
 
-    aplicarEstadoBloqueoRecepcionUI(evaluacion);
+        if (avisoTitulo) setTextoSeguro("aviso-llegada-titulo", estadoLlegada.titulo);
+        if (avisoDetalle) setTextoSeguro("aviso-llegada-detalle", estadoLlegada.detalle);
+
+        if (btnConfirmar) {
+            btnConfirmar.disabled = true;
+            btnConfirmar.textContent = "⏳ Esperando Sincronización de Llegada";
+        }
+    }
 
     if (panelEntrega) {
         panelEntrega.style.display = "block";
@@ -270,20 +435,24 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     const id = estadoCliente.contratoEnRecepcionId;
     if (!id) return;
 
-    const remotoActual = await consultarContratoEnFirebase(id);
-    const localActual = obtenerEnviosLocales().find((e) => e.id.toUpperCase() === id.toUpperCase()) || null;
-    const contratoVigente = remotoActual ? { ...(localActual || {}), ...remotoActual, id } : localActual;
+    const envios = obtenerEnviosLocales();
+    const localMatch = envios.find((e) => e.id.toUpperCase() === id.toUpperCase()) || null;
+    const remotoMatch = await consultarContratoEnFirebase(id);
+    const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id } : localMatch;
 
-    const evaluacion = evaluarLlegadaMensajeroDestino(contratoVigente);
-    if (!evaluacion.puedeConfirmar) {
-        aplicarEstadoBloqueoRecepcionUI(evaluacion);
-        alert(`⛔ Acción no permitida todavía.\n\n${evaluacion.tituloAviso}: ${evaluacion.detalleAviso}`);
+    const rolContrato = clasificarRolUsuarioEnContrato(encontrado);
+    if (rolContrato.soloLecturaReceptor) {
+        alert("🔒 Este envío fue emitido por ti hacia otro destinatario. Solo el destinatario puede confirmar la recepción física.");
+        return;
+    }
+
+    const estadoLlegada = evaluarLlegadaMensajeroDestino(encontrado);
+    if (!estadoLlegada.habilitado) {
+        alert(`⏳ ${estadoLlegada.titulo}: ${estadoLlegada.detalle}`);
         return;
     }
 
     const carneReceptor = obtenerCarnePGPLocal();
-    const envios = obtenerEnviosLocales();
-    const encontrado = envios.find((e) => e.id.toUpperCase() === id.toUpperCase()) || contratoVigente;
     const fechaEntrega = new Date().toISOString();
 
     let actaCierre = {
@@ -308,10 +477,8 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     }
 
     if (encontrado) {
-        encontrado.id = id;
         encontrado.estado = "ENTREGADO";
         encontrado.estadoOperativo = "ENTREGADO";
-        encontrado.confirmadoPorDestinatario = true;
         encontrado.fechaEntrega = fechaEntrega;
         encontrado.actaRecepcion = actaCierre;
         await guardarPedidoEnPool(encontrado, false);
@@ -356,6 +523,7 @@ export function renderizarMisEnviosUI(navegarFn) {
     contenedor.innerHTML = envios
         .map((env) => {
             const esEntregado = env.estado === "ENTREGADO" || env.estadoOperativo === "ENTREGADO";
+            const rolContrato = clasificarRolUsuarioEnContrato(env);
             const total = env.liquidacion?.cobro_total_cliente_cop || 0;
             const honorario = env.liquidacion?.honorario_mensajero_cop || 0;
             const tarifaRed = env.liquidacion?.tarifa_servicio_cop ?? 500;
@@ -370,16 +538,46 @@ export function renderizarMisEnviosUI(navegarFn) {
             const direccionSegura = escaparHTML(env.direccion || env.destino);
             const destinatarioSeguro = escaparHTML(env.destinatario);
             const tokenSeguro = escaparHTML(env.tokenCierre || generarTokenDeterminista(env.id));
+            const tareasShopper = normalizarListaTareasShopper(env);
+            const esShopper =
+                env.subModalidad === "SHOPPER_TAREAS" ||
+                Boolean(env.shopper?.habilitado) ||
+                tareasShopper.length > 0;
+            const etiquetaDireccion = rolContrato.soloLecturaReceptor
+                ? `📤 ENVIADO${esShopper ? " · 🛒 SHOPPER" : ""}`
+                : `📥 ENTRANTE${esShopper ? " · 🛒 SHOPPER" : ""}`;
+
+            const novedadesShopper = tareasShopper.filter(
+                (t) => (t?.estadoItem || (t?.novedad ? "NOVEDAD" : "")) === "NOVEDAD"
+            ).length;
+            const listosShopper = tareasShopper.filter(
+                (t) => (t?.estadoItem || (t?.completada ? "COMPLETADO" : "")) === "COMPLETADO"
+            ).length;
+
+            const lineaShopperHtml = esShopper
+                ? `<div>🛒 <strong>Checklist Origen:</strong> ${listosShopper}/${tareasShopper.length} listos${
+                      novedadesShopper > 0 ? ` · <span style="color:var(--danger-coral);">⚠️ ${novedadesShopper} novedad(es)</span>` : ""
+                  }</div>`
+                : "";
+
+            const accionReceptorHtml = rolContrato.soloLecturaReceptor
+                ? `<button type="button" class="btn-pill-accion" data-abrir-receptor="${idSeguro}" title="Monitorear checklist y estado de entrega">
+                       👁️ Monitorear Envío
+                   </button>`
+                : `<button type="button" class="btn-pill-accion" data-abrir-receptor="${idSeguro}">
+                       🔑 Abrir en Receptor
+                   </button>`;
 
             return `
             <div class="envio-item-card">
                 <div class="envio-item-top">
-                    <strong style="color: var(--solar-amber); font-family: var(--font-mono);">${idSeguro} · ${cargaSegura}</strong>
+                    <strong style="color: var(--solar-amber); font-family: var(--font-mono);">${etiquetaDireccion} · ${idSeguro} · ${cargaSegura}</strong>
                     <span class="envio-estado-pill ${esEntregado ? "entregado" : ""}">${estadoSeguro}</span>
                 </div>
                 <div class="envio-ruta">
                     <div>📍 <strong>Origen:</strong> ${origenSeguro} (${remitenteSeguro})</div>
                     <div>🏁 <strong>Destino:</strong> ${direccionSegura} (${destinatarioSeguro})</div>
+                    ${lineaShopperHtml}
                     <div>💵 <strong>Total:</strong> $${total.toLocaleString("es-CO")} COP (Mensajero: $${honorario.toLocaleString("es-CO")} + $${tarifaRed.toLocaleString("es-CO")} Red)</div>
                     <div>🔑 <strong>Llave Token:</strong> <code style="color:var(--chlorophyll);">${tokenSeguro}</code></div>
                 </div>
@@ -390,9 +588,7 @@ export function renderizarMisEnviosUI(navegarFn) {
                     <a href="${urlWaDestinatario}" target="_blank" rel="noopener" class="btn-pill-accion" style="text-decoration:none;">
                         📬 Link Destinatario
                     </a>
-                    <button type="button" class="btn-pill-accion" data-abrir-receptor="${idSeguro}">
-                        🔑 Abrir en Receptor
-                    </button>
+                    ${accionReceptorHtml}
                 </div>
             </div>`;
         })

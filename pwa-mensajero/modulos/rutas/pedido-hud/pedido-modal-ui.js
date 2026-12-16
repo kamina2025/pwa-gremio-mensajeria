@@ -10,9 +10,32 @@ import {
     obtenerContextoPedidoActivo
 } from "./pedido-contexto.js";
 import { obtenerEvidenciaContrato } from "./pedido-cierre-crypto.js";
+import {
+    esPedidoConChecklistShopper,
+    obtenerTareasShopperNormalizadas,
+    resumirChecklistShopper
+} from "../shopper-checklist-origen.js";
 
 function esDataUrlImagenValida(url) {
     return typeof url === "string" && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url);
+}
+
+export function contratoRequiereCandadoTransferencia(ctx) {
+    const entrega = ctx?.paradaEntrega || {};
+    const recogida = ctx?.paradaRecogida || {};
+    const metodo = String(
+        entrega.finanzasExternas?.metodoPagoMensajero ||
+            entrega.metodoPago ||
+            recogida.finanzasExternas?.metodoPagoMensajero ||
+            recogida.metodoPago ||
+            ""
+    ).toUpperCase();
+
+    return (
+        metodo === "TRANSFERENCIA_AL_ENTREGAR" ||
+        Boolean(entrega.finanzasExternas?.alertaAntifraudeMensajero) ||
+        Boolean(recogida.finanzasExternas?.alertaAntifraudeMensajero)
+    );
 }
 
 export function inyectarEstilosYModalPedido() {
@@ -21,6 +44,23 @@ export function inyectarEstilosYModalPedido() {
     const style = document.createElement("style");
     style.id = "hud-modo-pedido-styles";
     style.textContent = `
+        @keyframes hudFadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @keyframes hudSlideUp {
+            from { opacity: 0; transform: translateY(26px) scale(0.985); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        @keyframes hudPulseAmber {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(255, 179, 0, 0.45); }
+            50% { box-shadow: 0 0 14px 2px rgba(255, 179, 0, 0.35); }
+        }
+        .hud-btn-shopper-pendiente {
+            border-color: #ffb300 !important;
+            color: #ffb300 !important;
+            animation: hudPulseAmber 2s infinite;
+        }
         .hud-step-pill {
             background: #131922;
             border: 1px solid #2a3444;
@@ -56,24 +96,68 @@ export function inyectarEstilosYModalPedido() {
             position: fixed;
             inset: 0;
             z-index: 100000;
-            background: rgba(5, 8, 13, 0.9);
-            backdrop-filter: blur(4px);
+            background: rgba(4, 7, 12, 0.88);
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
             align-items: flex-end;
             justify-content: center;
-            padding: 12px;
+            padding: 10px;
+            animation: hudFadeIn 0.18s ease-out;
         }
         .modal-pedido-card {
             width: 100%;
             max-width: 520px;
-            background: #0d1117;
+            background: linear-gradient(180deg, #0f1520 0%, #090d14 100%);
             border: 1.5px solid var(--neon-cyan, #00e5ff);
-            border-radius: 12px;
+            border-radius: 16px 16px 12px 12px;
             padding: 14px;
             color: #e6edf3;
             font-family: 'Fira Code', monospace;
-            box-shadow: 0 0 28px rgba(0, 229, 255, 0.25);
-            max-height: 90vh;
+            box-shadow: 0 -6px 32px rgba(0, 229, 255, 0.22);
+            max-height: 91vh;
             overflow-y: auto;
+            overscroll-behavior: contain;
+            animation: hudSlideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .modal-pedido-card::-webkit-scrollbar {
+            width: 5px;
+        }
+        .modal-pedido-card::-webkit-scrollbar-thumb {
+            background: #263244;
+            border-radius: 999px;
+        }
+        .hud-sheet-handle {
+            width: 38px;
+            height: 4px;
+            background: #2b384b;
+            border-radius: 999px;
+            margin: 0 auto 10px auto;
+        }
+        .hud-ruta-card {
+            background: rgba(18, 25, 36, 0.92);
+            border: 1px solid #263347;
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 0.77rem;
+            margin-bottom: 10px;
+            line-height: 1.45;
+        }
+        .hud-timeline-btn {
+            width: 100%;
+            text-align: left;
+            padding: 9px 11px;
+            margin-bottom: 6px;
+            border-radius: 9px;
+            color: #fff;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.12s ease, background 0.18s ease, border-color 0.18s ease;
+            touch-action: manipulation;
+        }
+        .hud-timeline-btn:not(:disabled):active {
+            transform: scale(0.985);
         }
         .cierre-pgp-box {
             background: #0a1018;
@@ -81,6 +165,13 @@ export function inyectarEstilosYModalPedido() {
             border-radius: 10px;
             padding: 12px;
             margin-bottom: 12px;
+        }
+        .alerta-antifraude-box {
+            background: rgba(255, 179, 0, 0.1);
+            border: 1.5px solid #ffb300;
+            border-radius: 8px;
+            padding: 10px;
+            margin-bottom: 10px;
         }
         .input-token-pgp {
             width: 100%;
@@ -154,6 +245,9 @@ export async function refrescarModalModoPedido() {
         return;
     }
 
+    const chkPrevioMarcado = Boolean(document.getElementById("chk-antifraude-transferencia-ok")?.checked);
+    const tokenPrevio = document.getElementById("input-token-pgp-cierre")?.value || "";
+
     const evidencia = obtenerEvidenciaContrato(ctx.contratoId);
     const idxActual = Math.max(
         0,
@@ -161,7 +255,18 @@ export async function refrescarModalModoPedido() {
     );
     const metaActual = ESTADOS_PEDIDO_FLUJO[idxActual];
     const enEtapaFinal = ctx.estadoMacro === "FINALIZAR_PEDIDO";
+    const requiereCandadoTransferencia = enEtapaFinal && contratoRequiereCandadoTransferencia(ctx);
     const honorario = Math.round(ctx.paradaEntrega?.liquidacion?.honorario_mensajero_cop || 0);
+
+    const paradaShopper = ctx.paradaRecogida || ctx.paradaEntrega;
+    const esShopper = esPedidoConChecklistShopper(paradaShopper);
+    const resumenShopper = esShopper
+        ? resumirChecklistShopper(obtenerTareasShopperNormalizadas(paradaShopper))
+        : null;
+    const enEtapaOrigen = ctx.estadoMacro === "EN_RUTA" || ctx.estadoMacro === "RECOGIENDO";
+    const bloqueoSalidaShopper = Boolean(
+        enEtapaOrigen && esShopper && resumenShopper && !resumenShopper.todoRevisado
+    );
 
     const telRecogidaHref = resolverTelefonoParada(ctx.paradaRecogida, true);
     const telRecogidaDisplay = escaparHTML(telRecogidaHref || ctx.paradaRecogida?.telefono || "N/A");
@@ -173,12 +278,37 @@ export async function refrescarModalModoPedido() {
         ? `${evidencia.hashSha256.slice(0, 16)}...${evidencia.hashSha256.slice(-6)}`
         : "";
 
+    const candadoTransferenciaHTML = requiereCandadoTransferencia
+        ? `
+        <div class="alerta-antifraude-box">
+            <div style="color:#ffb300; font-weight:bold; font-size:0.78rem; margin-bottom:6px;">
+                ⚠️ CANDADO ANTIFRAUDE: COBRO POR TRANSFERENCIA AL ENTREGAR
+            </div>
+            <p style="margin:0 0 8px 0; font-size:0.71rem; color:#e6edf3; line-height:1.4;">
+                No entregues el paquete ni liberes el contrato sin verificar el ingreso real de
+                <strong style="color:#39ff14;">$${honorario.toLocaleString("es-CO")} COP</strong> en tu app bancaria.
+            </p>
+            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:0.74rem; color:#39ff14; font-weight:bold;">
+                <input
+                    type="checkbox"
+                    id="chk-antifraude-transferencia-ok"
+                    ${chkPrevioMarcado ? "checked" : ""}
+                    style="width:18px; height:18px; margin-top:2px; accent-color:#39ff14;"
+                />
+                <span>Confirmo que verifiqué el ingreso real de la transferencia en mi cuenta bancaria.</span>
+            </label>
+        </div>
+        `
+        : "";
+
     const panelCierreObligatorioHTML = enEtapaFinal
         ? `
         <div class="cierre-pgp-box">
             <div style="color:#39ff14; font-weight:bold; font-size:0.82rem; margin-bottom:8px;">
                 🔐 CIERRE CRIPTOGRÁFICO Y TESTIGO ÓPTICO OBLIGATORIO
             </div>
+
+            ${candadoTransferenciaHTML}
 
             <div style="margin-bottom:10px;">
                 <label style="font-size:0.74rem; color:#ffb300; display:block;">
@@ -214,6 +344,7 @@ export async function refrescarModalModoPedido() {
                     id="input-token-pgp-cierre"
                     class="input-token-pgp"
                     placeholder="MCD-XXXXX-SIG"
+                    value="${escaparHTML(tokenPrevio)}"
                     autocomplete="off"
                     spellcheck="false"
                 />
@@ -230,16 +361,18 @@ export async function refrescarModalModoPedido() {
     const lineaTiempoHTML = ESTADOS_PEDIDO_FLUJO.map((st, idx) => {
         const activo = idx === idxActual;
         const hecho = idx < idxActual;
-        const bloqueado = idx > idxActual + 1;
+        const bloqueadoPorChecklist =
+            bloqueoSalidaShopper && ["TRASLADANDOSE", "LLEGANDO", "FINALIZAR_PEDIDO"].includes(st.id);
+        const bloqueado = idx > idxActual + 1 || bloqueadoPorChecklist;
         const borde = activo ? "#00e5ff" : hecho ? "#39ff14" : "#263040";
-        const bg = activo ? "rgba(0,229,255,0.12)" : hecho ? "rgba(57,255,20,0.06)" : "transparent";
+        const bg = activo ? "rgba(0,229,255,0.14)" : hecho ? "rgba(57,255,20,0.07)" : "rgba(15,21,32,0.6)";
 
         return `
-            <button type="button" ${bloqueado ? "disabled" : ""} onclick="window.avanzarEstadoPedidoHUD?.('${st.id}')"
-                style="width:100%; text-align:left; padding:8px 10px; margin-bottom:6px; border-radius:8px; border:1px solid ${borde}; background:${bg}; color:#fff; display:flex; justify-content:space-between; align-items:center; opacity:${bloqueado ? "0.45" : "1"}; cursor:${bloqueado ? "not-allowed" : "pointer"};">
+            <button type="button" class="hud-timeline-btn" ${bloqueado ? "disabled" : ""} onclick="window.avanzarEstadoPedidoHUD?.('${st.id}')"
+                style="border:1px solid ${borde}; background:${bg}; opacity:${bloqueado ? "0.45" : "1"}; cursor:${bloqueado ? "not-allowed" : "pointer"};">
                 <span>${st.icono} <strong>${st.label}</strong> <small style="color:#9ab;">— ${st.desc}</small></span>
-                <span style="font-size:0.72rem; color:${hecho ? "#39ff14" : activo ? "#00e5ff" : "#556"};">
-                    ${hecho ? "LISTO" : activo ? "ACTUAL" : bloqueado ? "🔒" : "→"}
+                <span style="font-size:0.7rem; white-space:nowrap; color:${hecho ? "#39ff14" : activo ? "#00e5ff" : "#678"};">
+                    ${hecho ? "LISTO" : activo ? "ACTUAL" : bloqueadoPorChecklist ? "🛒 CHECKLIST" : bloqueado ? "🔒" : "→"}
                 </span>
             </button>
         `;
@@ -249,32 +382,76 @@ export async function refrescarModalModoPedido() {
         ? "window.confirmarFinalizacionConPGPYFoto?.()"
         : "window.avanzarEstadoPedidoHUD?.()";
 
+    const deshabilitarBotonInicial = requiereCandadoTransferencia && !chkPrevioMarcado;
+    const etiquetaBotonPrincipal = bloqueoSalidaShopper
+        ? `🔒 AUDITA LOS ${resumenShopper.pendientes} ÍTEM(S) PARA SALIR DEL ORIGEN`
+        : metaActual.accionBtn;
+
+    const badgeModalidad = esShopper
+        ? `<span style="background:rgba(255,179,0,0.16); color:#ffb300; border:1px solid #ffb300; padding:2px 7px; border-radius:999px; font-size:0.66rem;">🛒 SHOPPER</span>`
+        : `<span style="background:rgba(0,229,255,0.14); color:#00e5ff; border:1px solid #00e5ff; padding:2px 7px; border-radius:999px; font-size:0.66rem;">📦 DIRECTO</span>`;
+
     body.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px dashed #2b3648; padding-bottom:8px; margin-bottom:10px;">
-            <span style="color:var(--neon-green, #39ff14); font-weight:bold;">[CONSOLA_PEDIDO // ${escaparHTML(ctx.contratoId)}]</span>
-            <button type="button" onclick="window.cerrarModalModoPedido?.()" style="background:none; border:1px solid #ff3366; color:#ff3366; border-radius:6px; padding:4px 10px; cursor:pointer;">✕</button>
+        <div class="hud-sheet-handle"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; border-bottom:1px dashed #2b3648; padding-bottom:8px; margin-bottom:10px;">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span style="color:var(--neon-green, #39ff14); font-weight:bold; font-size:0.84rem;">${escaparHTML(ctx.contratoId)}</span>
+                ${badgeModalidad}
+            </div>
+            <button type="button" onclick="window.cerrarModalModoPedido?.()" aria-label="Cerrar consola" style="background:rgba(255,51,102,0.1); border:1px solid #ff3366; color:#ff3366; border-radius:8px; padding:5px 11px; font-weight:bold; cursor:pointer;">✕</button>
         </div>
 
-        <div style="background:#121822; border:1px solid #253042; border-radius:8px; padding:10px; font-size:0.78rem; margin-bottom:10px; line-height:1.45;">
-            <div>📦 <strong>Recogida:</strong> ${escaparHTML(ctx.paradaRecogida?.direccion || "Origen")} ${
-                telRecogidaHref
-                    ? `(<a href="tel:${telRecogidaHref}" style="color:#00e5ff;">${telRecogidaDisplay}</a>)`
-                    : `(<span style="color:#778;">${telRecogidaDisplay}</span>)`
-            }</div>
-            <div style="margin-top:4px;">🏁 <strong>Entrega:</strong> ${escaparHTML(ctx.paradaEntrega?.direccion || "Destino")} ${
-                telEntregaHref
-                    ? `(<a href="tel:${telEntregaHref}" style="color:#39ff14;">${telEntregaDisplay}</a>)`
-                    : `(<span style="color:#778;">${telEntregaDisplay}</span>)`
-            }</div>
-            <div style="margin-top:4px;">💰 <strong>Honorario Íntegro:</strong> <span style="color:#39ff14; font-weight:bold;">$${honorario.toLocaleString("es-CO")} COP</span></div>
+        <div class="hud-ruta-card">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                <div>📦 <strong style="color:#00e5ff;">Origen:</strong> ${escaparHTML(ctx.paradaRecogida?.direccion || "Origen")}</div>
+                ${
+                    telRecogidaHref
+                        ? `<a href="tel:${telRecogidaHref}" style="background:rgba(0,229,255,0.12); border:1px solid #00e5ff; color:#00e5ff; text-decoration:none; padding:2px 8px; border-radius:6px; font-size:0.7rem; white-space:nowrap;">📞 ${telRecogidaDisplay}</a>`
+                        : `<span style="color:#778; font-size:0.7rem;">${telRecogidaDisplay}</span>`
+                }
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-top:6px;">
+                <div>🏁 <strong style="color:#39ff14;">Destino:</strong> ${escaparHTML(ctx.paradaEntrega?.direccion || "Destino")}</div>
+                ${
+                    telEntregaHref
+                        ? `<a href="tel:${telEntregaHref}" style="background:rgba(57,255,20,0.12); border:1px solid #39ff14; color:#39ff14; text-decoration:none; padding:2px 8px; border-radius:6px; font-size:0.7rem; white-space:nowrap;">📞 ${telEntregaDisplay}</a>`
+                        : `<span style="color:#778; font-size:0.7rem;">${telEntregaDisplay}</span>`
+                }
+            </div>
+            <div style="margin-top:8px; padding-top:6px; border-top:1px dashed #222e40; display:flex; justify-content:space-between; align-items:center;">
+                <span style="color:#9ab;">💰 Honorario Íntegro:</span>
+                <span style="color:#39ff14; font-weight:bold; font-size:0.84rem;">$${honorario.toLocaleString("es-CO")} COP</span>
+            </div>
         </div>
+
+        <div id="hud-shopper-origen-slot"></div>
 
         ${panelCierreObligatorioHTML}
 
         <div style="margin-bottom:10px;">${lineaTiempoHTML}</div>
 
-        <button type="button" class="btn-terminal btn-crypto" onclick="${accionPrincipalOnclick}" style="width:100%; min-height:46px; font-weight:bold;">
-            ${metaActual.accionBtn}
+        <button
+            type="button"
+            id="btn-confirmar-cierre-pgp"
+            class="btn-terminal btn-crypto"
+            ${deshabilitarBotonInicial ? "disabled" : ""}
+            onclick="${accionPrincipalOnclick}"
+            style="width:100%; min-height:48px; font-weight:bold; border-radius:10px; ${
+                bloqueoSalidaShopper
+                    ? "border-color:#ffb300; color:#ffb300; background:rgba(255,179,0,0.12);"
+                    : ""
+            } opacity:${deshabilitarBotonInicial ? "0.45" : "1"};"
+        >
+            ${etiquetaBotonPrincipal}
         </button>
     `;
+
+    const chkAntifraude = document.getElementById("chk-antifraude-transferencia-ok");
+    const btnCerrar = document.getElementById("btn-confirmar-cierre-pgp");
+    if (chkAntifraude && btnCerrar) {
+        chkAntifraude.addEventListener("change", () => {
+            btnCerrar.disabled = !chkAntifraude.checked;
+            btnCerrar.style.opacity = chkAntifraude.checked ? "1" : "0.45";
+        });
+    }
 }

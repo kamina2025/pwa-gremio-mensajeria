@@ -40,6 +40,12 @@ import {
     buscarContratoEnTransitoLocal,
     refrescarSuperficiesPostCierre
 } from "./contrato-liquidacion-service.js";
+import {
+    esPedidoConChecklistShopper,
+    obtenerTareasShopperNormalizadas,
+    resumirChecklistShopper,
+    sincronizarReporteShopperConCliente
+} from "../rutas/shopper-checklist-origen.js";
 
 const NODO_POOL = "pool_pedidos";
 const NODO_TRANSITO = "transito_pedidos";
@@ -219,6 +225,55 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
     }
 }
 
+export async function alternarTareaShopperEnParada(idParada, indiceTarea, completada) {
+    const ruta = await obtenerParadasGuardadas();
+    const idBuscado = String(idParada || "").trim().replace(/^#+/, "");
+    const idx = ruta.findIndex(
+        (p) => String(p.id || p.ssc || "").trim().replace(/^#+/, "") === idBuscado
+    );
+    if (idx === -1) return false;
+
+    const parada = ruta[idx];
+    const tareas = obtenerTareasShopperNormalizadas(parada);
+    if (!tareas[indiceTarea]) return false;
+
+    const nuevoEstado = Boolean(completada) ? "COMPLETADO" : "PENDIENTE";
+    tareas[indiceTarea] = {
+        ...tareas[indiceTarea],
+        completada: Boolean(completada),
+        estadoItem: nuevoEstado
+    };
+
+    const resumen = resumirChecklistShopper(tareas);
+    const contratoBaseId = normalizarIdContratoBase(parada.contratoId || parada.id);
+    const ahoraIso = new Date().toISOString();
+
+    const shopperActualizado = {
+        ...(parada.shopper || {}),
+        habilitado: true,
+        tareas,
+        resumenOrigen: resumen,
+        ultimaActualizacionOrigen: ahoraIso
+    };
+
+    const rutaActualizada = ruta.map((item) => {
+        if (normalizarIdContratoBase(item.contratoId || item.id) !== contratoBaseId) return item;
+        return {
+            ...item,
+            subModalidad: "SHOPPER_TAREAS",
+            shopper: shopperActualizado,
+            ultimaActualizacion: ahoraIso
+        };
+    });
+
+    await guardarRutaZonificada(rutaActualizada);
+    window.__CACHE_PARADAS_MACONDO__ = rutaActualizada;
+
+    await sincronizarReporteShopperConCliente(parada.contratoId || parada.id, false);
+    document.dispatchEvent(new CustomEvent("macondo:ruta-actualizada"));
+    return true;
+}
+
 export async function actualizarEstadoPedido(idPedido, nuevoEstado, metadataExtra = {}) {
     const ruta = await obtenerParadasGuardadas();
     const idBuscado = String(idPedido || "").trim().replace(/^#+/, "");
@@ -233,6 +288,24 @@ export async function actualizarEstadoPedido(idPedido, nuevoEstado, metadataExtr
     const contratoBaseId = normalizarIdContratoBase(parada.contratoId || parada.id);
     const claveFirebase = obtenerClaveContratoFirebase(contratoBaseId);
     const esContratoPool = Boolean(parada.contratoId) || /^(SOL|MAC|CTR)-/i.test(contratoBaseId);
+
+    // Guardia Shopper en Origen: impide cerrar RECOGIDA mientras existan artículos sin auditar
+    if (
+        esContratoPool &&
+        estadoUpper === "FINALIZADO" &&
+        String(parada.tipoParada || "").toUpperCase() === "RECOGIDA" &&
+        esPedidoConChecklistShopper(parada)
+    ) {
+        const tareas = obtenerTareasShopperNormalizadas(parada);
+        const resumen = resumirChecklistShopper(tareas);
+        if (!resumen.todoRevisado) {
+            alert(
+                `🛒 CHECKLIST SHOPPER INCOMPLETO:\n\nAún tienes ${resumen.pendientes} artículo(s) sin verificar.\nMarca cada ítem como "✅ Artículo Listo" o "⚠️ Reportar Novedad" para informar al cliente antes de salir del origen.`
+            );
+            return ruta;
+        }
+        await sincronizarReporteShopperConCliente(parada.contratoId || parada.id, false);
+    }
 
     if (esContratoPool && estadoUpper === "LLEGADO") {
         const etapa = String(parada.tipoParada || "").toUpperCase() === "RECOGIDA" ? "RECOGIENDO" : "LLEGANDO";
@@ -425,6 +498,7 @@ if (typeof window !== "undefined") {
         inyectarContratoEnRutaActiva,
         procesarCustodiaPorId,
         procesarCustodiaEnServidor,
+        alternarTareaShopperEnParada,
         actualizarEstadoPedido,
         sincronizarYRenderizarTransito,
         liquidarEntregaEnAsfalto,

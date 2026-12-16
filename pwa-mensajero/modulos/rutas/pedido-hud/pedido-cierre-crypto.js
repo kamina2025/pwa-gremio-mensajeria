@@ -1,5 +1,5 @@
 /**
- * PROTOCOLO MACONDO - CIERRE CRIPTOGRÁFICO (TOKEN PGP + TESTIGO ÓPTICO SHA-256)
+ * PROTOCOLO MACONDO - CIERRE CRIPTOGRÁFICO (TOKEN PGP + TESTIGO ÓPTICO SHA-256 + CANDADO TRANSFERENCIA)
  * Ubicación: pwa-mensajero/modulos/rutas/pedido-hud/pedido-cierre-crypto.js
  */
 
@@ -14,6 +14,7 @@ import {
     obtenerGpsValidoSeguro,
     establecerModoForzadoManual
 } from "./pedido-contexto.js";
+import { contratoRequiereCandadoTransferencia } from "./pedido-modal-ui.js";
 
 let evidenciaCierreActiva = {
     contratoId: null,
@@ -24,6 +25,14 @@ let evidenciaCierreActiva = {
 };
 
 let cerrandoContratoEnCurso = false;
+
+function normalizarBase(id) {
+    return String(id || "")
+        .trim()
+        .replace(/^#+/, "")
+        .replace(/-(INICIO|FINAL)$/i, "")
+        .toUpperCase();
+}
 
 export function obtenerEvidenciaContrato(contratoId) {
     if (evidenciaCierreActiva.contratoId !== contratoId) {
@@ -161,22 +170,25 @@ async function validarTokenYPGPCliente(ctx, valorIngresado) {
         return { ok: false, error: "Debes ingresar el Token de Cierre (MCD-XXXXX-SIG) o firma PGP del cliente." };
     }
 
+    const esFirmaPgp =
+        limpio.includes("BEGIN PGP") || /^SIG-(?:WOT|ECDSA|HTTP)-[A-Z0-9_-]{8,}$/i.test(limpio);
     const tokenEsperado = await resolverTokenEsperadoContrato(ctx);
 
     if (tokenEsperado) {
-        const esFirmaPgp = limpio.includes("BEGIN PGP") || limpio.startsWith("SIG-WOT-");
         if (limpio !== tokenEsperado && !esFirmaPgp) {
             return {
                 ok: false,
                 error: "Token incorrecto. Solicita al destinatario el código exacto de su pantalla (MCD-XXXXX-SIG)."
             };
         }
+        if (limpio !== tokenEsperado && esFirmaPgp && !ctx.paradaEntrega?.firmaPgpContrato) {
+            return {
+                ok: false,
+                error: "El contrato requiere el código exacto MCD-XXXXX-SIG emitido al destinatario."
+            };
+        }
     } else {
-        const formatoValido =
-            /^MCD-[A-Z0-9]{4,10}-SIG$/i.test(limpio) ||
-            limpio.includes("BEGIN PGP") ||
-            /^SIG-WOT-[A-Z0-9_-]{8,}$/i.test(limpio);
-
+        const formatoValido = /^MCD-[A-Z0-9]{4,10}-SIG$/i.test(limpio) || esFirmaPgp;
         if (!formatoValido) {
             return {
                 ok: false,
@@ -237,10 +249,10 @@ async function validarTokenYPGPCliente(ctx, valorIngresado) {
 async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
     const ahora = new Date().toISOString();
     const paradas = await obtenerParadasGuardadas();
+    const idContratoNorm = normalizarBase(ctx.contratoId);
 
     const actualizadas = paradas.map((p) => {
-        const base = String(p.contratoId || p.id).replace(/-(INICIO|FINAL)$/i, "");
-        if (base !== ctx.contratoId) return p;
+        if (normalizarBase(p.contratoId || p.id) !== idContratoNorm) return p;
         return {
             ...p,
             estado: "FINALIZADO",
@@ -270,6 +282,7 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
             testigoOpticoEntrega: evidenciaFinal.hashSha256,
             fotoEntregaBase64: evidenciaFinal.fotoBase64,
             gpsEntrega: evidenciaFinal.gpsEntrega,
+            verificacionTransferenciaBancaria: evidenciaFinal.verificacionTransferenciaBancaria,
             handshakePgp: evidenciaFinal.resumenPgp || null,
             fechaFinalizacion: ahora,
             ultimaActualizacion: ahora
@@ -280,13 +293,15 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
 }
 
 export async function confirmarFinalizacionConPGPYFoto() {
-    if (cerrandoContratoEnCurso) return;
+    if (cerrandoContratoEnCurso) return false;
 
     const ctx = await obtenerContextoPedidoActivo();
-    if (!ctx) return;
+    if (!ctx) return false;
 
     const feedbackEl = document.getElementById("hud-feedback-cierre-pgp");
-    const btnCerrar = document.querySelector("#modal-tactico-pedido-body .btn-crypto");
+    const btnCerrar =
+        document.getElementById("btn-confirmar-cierre-pgp") ||
+        document.querySelector("#modal-tactico-pedido-body .btn-crypto");
 
     const mostrarError = (msg) => {
         if (feedbackEl) {
@@ -305,11 +320,21 @@ export async function confirmarFinalizacionConPGPYFoto() {
         }
     };
 
+    const requiereCandadoTransferencia = contratoRequiereCandadoTransferencia(ctx);
+    const chkAntifraude = document.getElementById("chk-antifraude-transferencia-ok");
+    if (requiereCandadoTransferencia && !chkAntifraude?.checked) {
+        mostrarError(
+            "CANDADO ANTIFRAUDE: Marca la casilla confirmando el ingreso real de la transferencia en tu app bancaria antes de cerrar."
+        );
+        chkAntifraude?.focus();
+        return false;
+    }
+
     const evidencia = obtenerEvidenciaContrato(ctx.contratoId);
 
     if (!evidencia.fotoBase64 || !evidencia.hashSha256) {
         mostrarError("FOTO OBLIGATORIA: Captura la fotografía del paquete entregado antes de cerrar.");
-        return;
+        return false;
     }
 
     const inputToken = document.getElementById("input-token-pgp-cierre");
@@ -317,10 +342,11 @@ export async function confirmarFinalizacionConPGPYFoto() {
     if (!validacion.ok) {
         mostrarError(validacion.error);
         inputToken?.focus();
-        return;
+        return false;
     }
 
     cerrandoContratoEnCurso = true;
+    const textoOriginalBtn = btnCerrar ? btnCerrar.textContent : "";
     if (btnCerrar) {
         btnCerrar.disabled = true;
         btnCerrar.style.opacity = "0.6";
@@ -347,24 +373,31 @@ export async function confirmarFinalizacionConPGPYFoto() {
             fotoBase64: evidencia.fotoBase64,
             capturadaEn: evidencia.capturadaEn,
             gpsEntrega,
+            verificacionTransferenciaBancaria: requiereCandadoTransferencia,
             resumenPgp: validacion.resumenPgp
         };
 
         await ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal);
 
+        let liquidacionEjecutada = false;
         if (typeof window.liquidarEntregaEnAsfalto === "function") {
             await window.liquidarEntregaEnAsfalto(ctx.contratoId, evidenciaFinal);
+            liquidacionEjecutada = true;
         } else if (typeof window.completarRedencionContrato === "function") {
             await window.completarRedencionContrato(ctx.contratoId, true);
+            liquidacionEjecutada = true;
         }
 
         limpiarEvidenciaContrato();
         establecerModoForzadoManual(null);
 
-        if (typeof window.refrescarConsolaOperacionesUI === "function") {
-            await window.refrescarConsolaOperacionesUI();
+        if (!liquidacionEjecutada) {
+            if (typeof window.refrescarConsolaOperacionesUI === "function") {
+                await window.refrescarConsolaOperacionesUI();
+            }
+            await window.sincronizarBarraInferiorMapa?.();
         }
-        await window.sincronizarBarraInferiorMapa?.();
+
         window.cerrarModalModoPedido?.();
 
         if (typeof window.mostrarAvisoProceso === "function") {
@@ -377,11 +410,15 @@ export async function confirmarFinalizacionConPGPYFoto() {
             });
             window.cerrarAvisoProceso?.("cierre-pgp-ok", 3000);
         }
+        return true;
     } finally {
         cerrandoContratoEnCurso = false;
         if (btnCerrar) {
             btnCerrar.disabled = false;
             btnCerrar.style.opacity = "1";
+            if (textoOriginalBtn) {
+                btnCerrar.textContent = textoOriginalBtn;
+            }
         }
     }
 }

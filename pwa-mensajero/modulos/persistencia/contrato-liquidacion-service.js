@@ -34,17 +34,27 @@ const CLAVE_TRANSITO_LOCAL = "MACONDO_TRANSITO_LOCAL";
 
 const liquidacionesEnCurso = new Set();
 
+function clonarListaSegura(lista) {
+    try {
+        return structuredClone(lista);
+    } catch {
+        return JSON.parse(JSON.stringify(lista || []));
+    }
+}
+
 export function registrarIngresoEnLibroContable(contratoFinalizado) {
     if (typeof window.registrarMovimientoContable !== "function") return;
     const liq = contratoFinalizado.liquidacion || {};
     const tarifaTotal = Number(liq.cobro_total_cliente_cop ?? liq.honorario_mensajero_cop ?? 0);
     const aporteRed = Number(liq.tarifa_servicio_cop ?? 0);
     const neto = Number(liq.honorario_mensajero_cop ?? Math.max(0, tarifaTotal - aporteRed));
+    const destinatario = contratoFinalizado.destinatario || "Cliente";
+    const direccion = contratoFinalizado.direccion || "Ruta Macondo";
 
     window.registrarMovimientoContable({
         id: contratoFinalizado.id,
         tipo: "PAGO",
-        concepto: `Entrega ${contratoFinalizado.destinatario} (${contratoFinalizado.direccion})`,
+        concepto: `Entrega ${destinatario} (${direccion})`,
         tarifa: tarifaTotal,
         rodamiento: 0,
         mutual: aporteRed,
@@ -65,29 +75,34 @@ export async function archivarContratoFinalizadoIdempotente(claveFirebase, contr
 }
 
 function sincronizarCachesMemoriaGlobal(paradasRestantes) {
-    const clon = structuredClone(paradasRestantes);
-    window.__CACHE_PARADAS_MACONDO__ = clon;
-    window.paradasMemoriaLocal = structuredClone(paradasRestantes);
-    window.paradasRutaActiva = structuredClone(paradasRestantes);
-    window.pedidosGlobales = structuredClone(paradasRestantes);
+    window.__CACHE_PARADAS_MACONDO__ = clonarListaSegura(paradasRestantes);
+    window.paradasMemoriaLocal = clonarListaSegura(paradasRestantes);
+    window.paradasRutaActiva = clonarListaSegura(paradasRestantes);
+    window.pedidosGlobales = clonarListaSegura(paradasRestantes);
 }
 
 export async function refrescarSuperficiesPostCierre(callbacksSync = {}) {
-    if (typeof window.limpiarRutaNavegacionGPS === "function") {
-        window.limpiarRutaNavegacionGPS();
-    }
+    const ejecutarSeguro = async (fn) => {
+        if (typeof fn !== "function") return;
+        try {
+            await fn();
+        } catch (err) {
+            console.warn("⚠️ [POST_CIERRE_UI_WARN]:", err);
+        }
+    };
+
+    await ejecutarSeguro(window.limpiarRutaNavegacionGPS);
+
     if (typeof window.refrescarConsolaOperacionesUI === "function") {
-        await window.refrescarConsolaOperacionesUI();
+        // refrescarConsolaOperacionesUI ya sincroniza los acordeones y notifica waypoints al mapa
+        await ejecutarSeguro(window.refrescarConsolaOperacionesUI);
+    } else {
+        await ejecutarSeguro(window.renderizarParadasZonificadasUI);
     }
-    if (typeof window.renderizarParadasZonificadasUI === "function") {
-        await window.renderizarParadasZonificadasUI();
-    }
-    if (typeof window.recargarMapaCompleto === "function") {
-        await window.recargarMapaCompleto();
-    }
-    if (typeof window.sincronizarBarraInferiorMapa === "function") {
-        await window.sincronizarBarraInferiorMapa();
-    }
+
+    await ejecutarSeguro(window.recargarMapaCompleto);
+    await ejecutarSeguro(window.sincronizarBarraInferiorMapa);
+
     callbacksSync.sincronizarTransito?.();
     callbacksSync.sincronizarFinalizados?.();
 }
@@ -166,6 +181,9 @@ export async function ejecutarCierreContratoUnificado({
                       },
                       fotoEntregaBase64: evidenciaPrevalidada.fotoBase64 || null,
                       gpsEntrega: evidenciaPrevalidada.gpsEntrega || gpsCierre,
+                      verificacionTransferenciaBancaria: Boolean(
+                          evidenciaPrevalidada.verificacionTransferenciaBancaria
+                      ),
                       handshakePgp: evidenciaPrevalidada.resumenPgp || null
                   }
                 : {})

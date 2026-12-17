@@ -3,9 +3,7 @@
 <html lang="es">
     <head>
         <meta charset="UTF-8" />
-        <meta
-            name="viewport"
-            content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
         <meta name="theme-color" content="#0c080f" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -80,7 +78,10 @@
             // Puente Diferido Resiliente para Inicialización del Lienzo Leaflet
             window.inicializarMapaMensajero = function (idContenedor = "mapa-mensajero-view") {
                 const intentarArranque = () => {
-                    if (typeof window.L !== "undefined" && typeof window.inicializarMapaMensajeroModulo === "function") {
+                    if (
+                        typeof window.L !== "undefined" &&
+                        typeof window.inicializarMapaMensajeroModulo === "function"
+                    ) {
                         window.inicializarMapaMensajeroModulo(idContenedor);
                         return true;
                     }
@@ -119,7 +120,7 @@
                 id="install-btn"
                 class="nav-btn"
                 type="button"
-                style="display: none;"
+                style="display: none"
                 aria-label="Instalar aplicación PWA">
                 _INSTALAR_PWA
             </button>
@@ -136,72 +137,72 @@
                 <div
                     id="pestana-selector-modalidad"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/modalidad/selector-modalidad.html"></div>
 
                 <!-- Vistas: Pedidos -->
                 <div
                     id="pestana-pedido-actual"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/pedidos/pedido-actual.html"></div>
                 <div
                     id="pestana-en-pool"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/pedidos/pedidos-en-pool.html"></div>
                 <div
                     id="pestana-finalizados"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/pedidos/pedidos-finalizados.html"></div>
 
                 <!-- Vistas: Ruta Activa y Mapa -->
                 <div
                     id="pestana-ruta-activa"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/ruta/ruta-activa.html"></div>
                 <div
                     id="pestana-ruta-crear"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/ruta/crear.html"></div>
                 <div
                     id="mapa-fullscreen-container"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/ruta/mapa-activa.html"></div>
 
                 <!-- Vistas: Monedero y Libro Contable -->
                 <div
                     id="pestana-monedero-historial"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/monedero/historial.html"></div>
                 <div
                     id="pestana-monedero-saldo"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/monedero/saldo.html"></div>
 
                 <!-- Vistas: Reportes y Planillas -->
                 <div
                     id="pestana-notificaciones-planillas"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/notificaciones/planillas.html"></div>
                 <div
                     id="pestana-notificaciones-reportes"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/notificaciones/reportes.html"></div>
 
                 <!-- Vista: Perfil del Conductor, Carné Digital y Mingas/Mitas -->
                 <div
                     id="pestana-perfil-conductor"
                     class="contenedor-pestana oculto"
-                    style="display: none;"
+                    style="display: none"
                     data-include="vistas/perfil/conductor.html"></div>
             </main>
         </div>
@@ -215,17 +216,26 @@
         <!-- Portales de UI Cyberpunk (Toasts & Modales) -->
         <div id="cyber-toast-container" class="cyber-toast-container" aria-live="polite" aria-atomic="true"></div>
 
-        <div id="cyber-modal-overlay" class="cyber-modal-overlay hidden" role="dialog" aria-modal="true" aria-hidden="true">
+        <div
+            id="cyber-modal-overlay"
+            class="cyber-modal-overlay hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-hidden="true">
             <div class="cyber-modal-card" id="cyber-modal-card"></div>
         </div>
 
         <!-- Cargador de Vistas HTML y Registro de Service Worker -->
         <script src="./app.js"></script>
 
-        <!-- Ecosistema Universal de Identidad, Respaldo, Web of Trust, Minga y Mita (Diferido tras app.js) -->
+        <!-- Ecosistema Universal de Identidad, Respaldo, Web of Trust, Minga y Mita (Orden estricto con defer) -->
         <script src="../shared/macondo-identidad-wot.js" defer></script>
         <script src="../shared/macondo-respaldo-ui.js" defer></script>
         <script src="../shared/macondo-perfil-carne-ui.js" defer></script>
+        <script src="../shared/wot-keyserver/wot-reglas-niveles.js" defer></script>
+        <script src="../shared/wot-keyserver/wot-firebase-sync.js" defer></script>
+        <script src="../shared/wot-keyserver/wot-permisos-guard.js" defer></script>
+        <script src="../shared/p2p-evidencia-canal.js" defer></script>
 
         <!-- Subsistemas Modulares ES6 -->
         <script type="module" src="./modulos/rutas/puente-contrato-mapa.js"></script>

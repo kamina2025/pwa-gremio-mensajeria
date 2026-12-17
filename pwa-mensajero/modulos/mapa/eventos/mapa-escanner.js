@@ -52,7 +52,6 @@ export const mapaEscanner = {
 
         if (!modal || !video) return;
 
-        // Invalidar cualquier sesión previa y abrir el modal limpio
         this.detenerEscanerCamaraSCC();
         const tokenActual = ++sesionEscanerToken;
         modal.style.display = "flex";
@@ -79,7 +78,7 @@ export const mapaEscanner = {
         if (txtStatus) txtStatus.textContent = "⏳ Solicitando acceso a la cámara...";
 
         const perfilesCamara = [
-            { video: { facingMode: { ideal: "environment" } }, audio: false },
+            { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
             { video: { facingMode: "environment" }, audio: false },
             { video: true, audio: false }
         ];
@@ -97,7 +96,6 @@ export const mapaEscanner = {
             }
         }
 
-        // Si el usuario cerró el modal mientras getUserMedia pedía permisos, liberar de inmediato
         if (tokenActual !== sesionEscanerToken) {
             if (streamObtenido) {
                 streamObtenido.getTracks().forEach((track) => track.stop());
@@ -116,6 +114,15 @@ export const mapaEscanner = {
         video.srcObject = mediaStreamCamara;
         video.setAttribute("playsinline", "true");
         video.muted = true;
+
+        // Activar enfoque continuo si la cámara móvil lo soporta
+        const track = mediaStreamCamara.getVideoTracks()[0];
+        if (track && typeof track.getCapabilities === "function") {
+            const caps = track.getCapabilities();
+            if (caps.focusMode?.includes("continuous")) {
+                await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
+            }
+        }
 
         try {
             await video.play();
@@ -203,8 +210,10 @@ export const mapaEscanner = {
 
         if (mediaStreamCamara) {
             mediaStreamCamara.getTracks().forEach((track) => {
-                track.stop();
-                console.log("📷 [ESCÁNER_SCC]: Track de cámara liberado.");
+                try {
+                    track.stop();
+                    console.log("📷 [ESCÁNER_SCC]: Track de cámara liberado.");
+                } catch {}
             });
             mediaStreamCamara = null;
         }

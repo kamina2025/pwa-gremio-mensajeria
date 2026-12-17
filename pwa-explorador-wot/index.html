@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="es">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Macondo P2P · Explorador del Árbol de Confianza</title>
+        <link rel="manifest" href="manifest.json" />
+        <meta name="theme-color" content="#0b0910" />
+        <style>
+            :root {
+                --bg: #0b0910;
+                --card: #14101d;
+                --card-alt: #1b1626;
+                --border: #2c243d;
+                --cyan: #00e5ff;
+                --green: #00ff88;
+                --amber: #ffb300;
+                --red: #ff4d6d;
+                --purple: #b366ff;
+                --text: #f3f0fa;
+                --muted: #9d94b3;
+            }
+            * {
+                box-sizing: border-box;
+            }
+            body {
+                margin: 0;
+                font-family:
+                    system-ui,
+                    -apple-system,
+                    sans-serif;
+                background: var(--bg);
+                color: var(--text);
+                line-height: 1.45;
+                padding-bottom: 40px;
+            }
+            header {
+                background: linear-gradient(180deg, #181224 0%, var(--bg) 100%);
+                border-bottom: 1px solid var(--border);
+                padding: 14px 16px;
+                position: sticky;
+                top: 0;
+                z-index: 20;
+            }
+            .top-row {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 10px;
+                max-width: 1020px;
+                margin: 0 auto;
+            }
+            h1 {
+                margin: 0;
+                font-size: 1.05rem;
+                color: var(--cyan);
+                letter-spacing: 0.4px;
+            }
+            .sub-id {
+                font-family: monospace;
+                font-size: 0.78rem;
+                color: var(--green);
+            }
+            .nav-tabs {
+                display: flex;
+                gap: 6px;
+                overflow-x: auto;
+                max-width: 1020px;
+                margin: 12px auto 0;
+                padding-bottom: 2px;
+            }
+            .tab-btn {
+                background: var(--card);
+                border: 1px solid var(--border);
+                color: var(--muted);
+                padding: 8px 12px;
+                border-radius: 8px;
+                font-size: 0.82rem;
+                font-weight: 600;
+                cursor: pointer;
+                white-space: nowrap;
+            }
+            .tab-btn.active {
+                border-color: var(--cyan);
+                color: var(--cyan);
+                background: rgba(0, 229, 255, 0.1);
+            }
+            main {
+                max-width: 1020px;
+                margin: 16px auto;
+                padding: 0 14px;
+            }
+            .vista-panel {
+                display: none;
+            }
+            .vista-panel.active {
+                display: block;
+            }
+            .card {
+                background: var(--card);
+                border: 1px solid var(--border);
+                border-radius: 12px;
+                padding: 14px;
+                margin-bottom: 14px;
+            }
+            .stats-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+                gap: 10px;
+                margin-bottom: 14px;
+            }
+            .stat-box {
+                background: var(--card-alt);
+                border: 1px solid var(--border);
+                border-radius: 10px;
+                padding: 10px;
+                text-align: center;
+            }
+            .stat-val {
+                font-size: 1.35rem;
+                font-weight: 800;
+                color: var(--cyan);
+                font-family: monospace;
+            }
+            .stat-lbl {
+                font-size: 0.74rem;
+                color: var(--muted);
+            }
+            .filtros-bar {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin-bottom: 12px;
+            }
+            input,
+            select,
+            textarea {
+                background: var(--bg);
+                border: 1px solid var(--border);
+                color: var(--text);
+                padding: 9px 11px;
+                border-radius: 8px;
+                font-size: 0.88rem;
+            }
+            input:focus,
+            select:focus,
+            textarea:focus {
+                outline: none;
+                border-color: var(--cyan);
+            }
+            .btn {
+                border: 1px solid var(--cyan);
+                background: rgba(0, 229, 255, 0.12);
+                color: var(--cyan);
+                padding: 8px 13px;
+                border-radius: 8px;
+                font-weight: 700;
+                font-size: 0.82rem;
+                cursor: pointer;
+                text-decoration: none;
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .btn:disabled {
+                opacity: 0.5;
+                cursor: not-allowed;
+            }
+            .btn-green {
+                border-color: var(--green);
+                background: rgba(0, 255, 136, 0.12);
+                color: var(--green);
+            }
+            .btn-amber {
+                border-color: var(--amber);
+                background: rgba(255, 179, 0, 0.12);
+                color: var(--amber);
+            }
+            .btn-red {
+                border-color: var(--red);
+                background: rgba(255, 77, 109, 0.12);
+                color: var(--red);
+            }
+            .badge {
+                display: inline-block;
+                padding: 2px 8px;
+                border-radius: 999px;
+                font-size: 0.72rem;
+                font-weight: 700;
+                font-family: monospace;
+                border: 1px solid var(--border);
+            }
+            .badge-cert {
+                border-color: var(--amber);
+                color: var(--amber);
+            }
+            .badge-mita {
+                border-color: var(--red);
+                color: var(--red);
+            }
+            .badge-ok {
+                border-color: var(--green);
+                color: var(--green);
+            }
+            .rama-nodo {
+                border-left: 2px solid var(--purple);
+                padding-left: 12px;
+                margin: 10px 0;
+            }
+            .nodo-item {
+                background: var(--card-alt);
+                border: 1px solid var(--border);
+                border-radius: 10px;
+                padding: 10px 12px;
+                margin-bottom: 8px;
+            }
+            .nodo-item.destacado {
+                border-color: var(--cyan);
+                box-shadow: 0 0 0 1px rgba(0, 229, 255, 0.25);
+            }
+            .nodo-header {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+            .ruta-cadena {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px;
+                margin-top: 12px;
+            }
+            .ruta-paso {
+                background: var(--card-alt);
+                border: 1px solid var(--cyan);
+                border-radius: 8px;
+                padding: 8px 12px;
+                font-size: 0.84rem;
+            }
+            /* --- ÁRBOL YGGDRASIL SVG --- */
+            .ygg-toolbar {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 8px;
+                margin-bottom: 10px;
+                font-size: 0.78rem;
+                color: var(--muted);
+            }
+            .ygg-viewport {
+                width: 100%;
+                overflow: auto;
+                background: radial-gradient(ellipse at 50% 88%, rgba(255, 179, 0, 0.12) 0%, rgba(11, 9, 16, 0) 52%),
+                    radial-gradient(ellipse at 50% 30%, rgba(0, 229, 255, 0.08) 0%, rgba(11, 9, 16, 0) 60%), #09070e;
+                border: 1px solid var(--border);
+                border-radius: 12px;
+                min-height: 360px;
+                max-height: 68vh;
+                text-align: center;
+            }
+            .ygg-svg {
+                display: inline-block;
+                transition:
+                    width 0.2s ease,
+                    height 0.2s ease;
+            }
+            .ygg-rama {
+                fill: none;
+                stroke-linecap: round;
+                transition: opacity 0.2s ease;
+            }
+            .ygg-nodo {
+                cursor: pointer;
+                transition: opacity 0.2s ease;
+            }
+            .ygg-nodo:hover circle.ygg-core {
+                filter: brightness(1.25);
+            }
+            @keyframes pulsoMita {
+                0%,
+                100% {
+                    stroke-opacity: 0.9;
+                    stroke-width: 2.5;
+                }
+                50% {
+                    stroke-opacity: 0.25;
+                    stroke-width: 5.5;
+                }
+            }
+            .ygg-halo-mita {
+                animation: pulsoMita 1.8s infinite ease-in-out;
+            }
+            .ygg-detalle-box {
+                margin-top: 10px;
+                display: none;
+            }
+            .ygg-leyenda {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 10px;
+                font-size: 0.74rem;
+                color: var(--muted);
+            }
+        </style>
+    </head>
+    <body>
+        <header>
+            <div class="top-row">
+                <div>
+                    <h1>🌳 EXPLORADOR ÁRBOL WOT · MACONDO P2P</h1>
+                    <div class="sub-id" id="hdr-mi-identidad">Cargando Carné PGP...</div>
+                </div>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center">
+                    <select
+                        id="select-entorno-wot"
+                        onchange="cambiarEntornoWoT(this.value)"
+                        style="padding: 7px 10px; font-size: 0.78rem; font-family: monospace">
+                        <option value="PRODUCCION">🟢 RED REAL (Producción)</option>
+                        <option value="PRUEBA">🧪 ENTORNO PRUEBAS (Sandbox)</option>
+                    </select>
+                    <button class="btn btn-green" id="btn-sync-wot" onclick="refrescarGrafoKeyserver()">
+                        🔄 Sincronizar
+                    </button>
+                    <button class="btn" onclick="history.length > 1 ? history.back() : location.href='../index.html'">
+                        ⬅ Volver
+                    </button>
+                </div>
+            </div>
+
+            <nav class="nav-tabs">
+                <button class="tab-btn active" onclick="cambiarVistaWoT('vista-arbol', this)">🌳 Árbol y Ramas</button>
+                <button class="tab-btn" onclick="cambiarVistaWoT('vista-ruta', this)">🧭 Ruta de Confianza</button>
+                <button class="tab-btn" onclick="cambiarVistaWoT('vista-auditorias', this)">⚖️ Minga Auditorías</button>
+                <button class="tab-btn" onclick="cambiarVistaWoT('vista-gobernanza', this)">🗳️ Gobernanza</button>
+            </nav>
+        </header>
+
+        <main>
+            <!-- MÉTRICAS GLOBALES DEL KEYSERVER -->
+            <section class="stats-grid">
+                <div class="stat-box">
+                    <div class="stat-val" id="stat-total-nodos">0</div>
+                    <div class="stat-lbl">Nodos en Árbol</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-val" id="stat-total-aristas" style="color: var(--green)">0</div>
+                    <div class="stat-lbl">Firmas y Avales</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-val" id="stat-certificadores" style="color: var(--amber)">0</div>
+                    <div class="stat-lbl">Certificadores</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-val" id="stat-en-mita" style="color: var(--red)">0</div>
+                    <div class="stat-lbl">En Mita Activa</div>
+                </div>
+            </section>
+
+           <!-- 1. EXPLORADOR DE RAMAS GENEALÓGICAS Y FILTROS -->
+            <section id="vista-arbol" class="vista-panel active">
+                <div class="card">
+                    <div class="filtros-bar">
+                        <input
+                            type="text"
+                            id="filtro-texto"
+                            placeholder="Buscar por alias, barrio o MCN-XXXX..."
+                            style="flex: 1; min-width: 200px"
+                            oninput="renderizarExploradorArbol()" />
+                        <select id="filtro-rol" onchange="renderizarExploradorArbol()">
+                            <option value="TODOS">Todos los roles</option>
+                            <option value="MENSAJERO">Mensajeros</option>
+                            <option value="CIUDADANO">Clientes</option>
+                            <option value="NEGOCIO">Negocios</option>
+                            <option value="BODEGA">Bodegas</option>
+                            <option value="CERTIFICADOR">🏅 Solo Certificadores</option>
+                            <option value="MITA">⚠️ En Mita Activa</option>
+                        </select>
+                        <select id="modo-vista-arbol" onchange="renderizarExploradorArbol()">
+                            <option value="YGGDRASIL">🌳 Árbol Yggdrasil (Grafo Visual)</option>
+                            <option value="RAMAS">🌿 Vista por Ramas (Lista)</option>
+                            <option value="DIRECTORIO">📋 Vista Directorio Completo</option>
+                        </select>
+                    </div>
+                    <div id="contenedor-arbol-comunidad">Cargando grafo comunitario...</div>
+                </div>
+            </section>
+
+            <!-- 2. BUSCADOR DE RUTA DE CONFIANZA ENTRE DOS NODOS -->
+            <section id="vista-ruta" class="vista-panel">
+                <div class="card">
+                    <h3 style="margin-top: 0; color: var(--cyan)">🧭 Verificar Ruta de Confianza entre Dos Miembros</h3>
+                    <p style="font-size: 0.85rem; color: var(--muted)">
+                        Descubre quién apadrina o respalda a una contraparte antes de negociar precios, entregar
+                        paquetes o aceptar carga.
+                    </p>
+                    <div class="filtros-bar">
+                        <input
+                            type="text"
+                            id="ruta-origen"
+                            maxlength="32"
+                            placeholder="Código Origen (MCN-XXXX)"
+                            style="flex: 1" />
+                        <input
+                            type="text"
+                            id="ruta-destino"
+                            maxlength="32"
+                            placeholder="Código Destino (MCN-XXXX)"
+                            style="flex: 1" />
+                        <button class="btn" onclick="calcularYMostrarRuta()">🔍 Trazar Ruta</button>
+                    </div>
+                    <div id="resultado-ruta-confianza"></div>
+                </div>
+            </section>
+
+            <!-- 3. TABLERO ABIERTO DE MINGA DE AUDITORÍAS -->
+            <section id="vista-auditorias" class="vista-panel">
+                <div class="card">
+                    <div
+                        style="
+                            display: flex;
+                            justify-content: space-between;
+                            align-items: center;
+                            flex-wrap: wrap;
+                            gap: 8px;
+                        ">
+                        <div>
+                            <h3 style="margin: 0; color: var(--amber)">
+                                ⚖️ Minga de Auditoría y Resolución de Conflictos
+                            </h3>
+                            <p style="margin: 4px 0 0; font-size: 0.82rem; color: var(--muted)">
+                                Jurado abierto de 3 Auditores independientes (consenso 2 de 3). Al completar
+                                <strong>10 auditorías válidas</strong> asciendes a <strong>Certificador</strong>.
+                            </p>
+                        </div>
+                        <span class="badge badge-ok" id="badge-mis-auditorias">Mis auditorías: 0 / 10</span>
+                    </div>
+                </div>
+                <div id="lista-casos-auditoria"></div>
+            </section>
+
+            <!-- 4. GOBERNANZA COMUNITARIA (VOZ Y VOTO SEGÚN RANGO) -->
+            <section id="vista-gobernanza" class="vista-panel">
+                <div class="card">
+                    <h3 style="margin-top: 0; color: var(--purple)">🗳️ Asamblea Digital: Voz y Voto del Gremio</h3>
+                    <p style="font-size: 0.82rem; color: var(--muted)" id="info-permiso-gobernanza">
+                        Verificando tus atribuciones de voz y voto en el Keyserver...
+                    </p>
+                    <div
+                        id="form-nueva-propuesta-box"
+                        style="
+                            display: none;
+                            margin-top: 10px;
+                            border-top: 1px dashed var(--border);
+                            padding-top: 10px;
+                        ">
+                        <input
+                            type="text"
+                            id="prop-titulo"
+                            maxlength="140"
+                            placeholder="Título de la propuesta (máx. 140 caracteres)..."
+                            style="width: 100%; margin-bottom: 8px" />
+                        <textarea
+                            id="prop-detalle"
+                            rows="3"
+                            maxlength="1000"
+                            placeholder="Describe la propuesta para la comunidad (máx. 1000 caracteres)..."
+                            style="width: 100%; margin-bottom: 8px"></textarea>
+                        <button class="btn btn-green" onclick="publicarPropuestaGobernanza()">
+                            📢 Publicar Propuesta Firmada
+                        </button>
+                    </div>
+                </div>
+                <div id="lista-propuestas-gobernanza"></div>
+            </section>
+        </main>
+
+        <!-- MOTORES COMPARTIDOS MACONDO -->
+        <script src="../shared/wot-keyserver/wot-reglas-niveles.js"></script>
+        <script src="../shared/wot-keyserver/wot-firebase-sync.js"></script>
+        <script src="../shared/wot-keyserver/wot-permisos-guard.js"></script>
+        <script src="../shared/p2p-evidencia-canal.js"></script>
+        <script src="explorador-wot.js"></script>
+    </body>
+</html>

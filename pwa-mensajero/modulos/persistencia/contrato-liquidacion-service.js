@@ -42,6 +42,140 @@ function clonarListaSegura(lista) {
     }
 }
 
+function obtenerCarneMensajeroLocal() {
+    try {
+        if (typeof window.MacondoIdentidad?.obtenerCarneNormalizado === "function") {
+            return window.MacondoIdentidad.obtenerCarneNormalizado();
+        }
+        return JSON.parse(localStorage.getItem("MACONDO_MI_CEDULA") || "null");
+    } catch {
+        return null;
+    }
+}
+
+function normalizarCodigoMcn(valor) {
+    const limpio = String(valor || "").trim().toUpperCase();
+    return /^MCN-[A-Z0-9]{4,}$/.test(limpio) ? limpio : "";
+}
+
+/**
+ * Verifica si el destinatario ya confirmó la recepción física del pedido.
+ */
+function estaConfirmadoPorDestinatario(contrato) {
+    if (!contrato || typeof contrato !== "object") return false;
+    return Boolean(
+        contrato.confirmadoPorDestinatario === true ||
+            contrato.fechaConfirmacionDestinatario ||
+            contrato.actaRecepcionDestinatario?.confirmadoPor ||
+            contrato.actaRecepcion?.confirmadoPor
+    );
+}
+
+/**
+ * Fusiona los metadatos de confirmación que el destinatario pudo haber escrito
+ * en /transito_pedidos después de que el mensajero tomó custodia del pedido.
+ */
+async function hidratarConfirmacionRemotaTransito(claveFirebase, contratoBase) {
+    if (!navigator.onLine) return contratoBase;
+
+    try {
+        const remoto = await leerRegistroFirebase(NODO_TRANSITO, claveFirebase);
+        if (!remoto || typeof remoto !== "object") return contratoBase;
+
+        const actaRemota = remoto.actaRecepcionDestinatario || remoto.actaRecepcion || null;
+        const destinatarioCodigoRemoto = normalizarCodigoMcn(
+            remoto.destinatarioCodigoMcn ||
+                remoto.receptorCodigoMcn ||
+                actaRemota?.destinatarioCodigoMcn ||
+                actaRemota?.confirmadoPor ||
+                contratoBase?.destinatarioCodigoMcn
+        );
+
+        return {
+            ...contratoBase,
+            ...(remoto.emisorCodigoMcn && !contratoBase.emisorCodigoMcn
+                ? { emisorCodigoMcn: remoto.emisorCodigoMcn }
+                : {}),
+            ...(destinatarioCodigoRemoto ? { destinatarioCodigoMcn: destinatarioCodigoRemoto } : {}),
+            ...(remoto.confirmadoPorDestinatario !== undefined
+                ? { confirmadoPorDestinatario: remoto.confirmadoPorDestinatario }
+                : {}),
+            ...(remoto.fechaConfirmacionDestinatario
+                ? { fechaConfirmacionDestinatario: remoto.fechaConfirmacionDestinatario }
+                : {}),
+            ...(remoto.actaRecepcion ? { actaRecepcion: remoto.actaRecepcion } : {}),
+            ...(remoto.actaRecepcionDestinatario
+                ? { actaRecepcionDestinatario: remoto.actaRecepcionDestinatario }
+                : {})
+        };
+    } catch (err) {
+        console.warn("⚠️ [WOT_CIERRE]: No se pudo hidratar confirmación remota de tránsito:", err);
+        return contratoBase;
+    }
+}
+
+/**
+ * Publica aristas SERVICIO_LIMPIO en wot-keyserver hacia los actores con Carné PGP
+ * involucrados en el contrato (emisor/cliente y/o destinatario).
+ */
+async function publicarAristasServicioLimpioDesdeMensajero(contratoFinalizado, evidenciaPrevalidada = null) {
+    if (typeof window.MacondoWoTKeyserver?.publicarAristaFirmada !== "function") {
+        console.warn("⚠️ [WOT_CIERRE]: MacondoWoTKeyserver.publicarAristaFirmada no está disponible.");
+        return [];
+    }
+
+    const carneMensajero = obtenerCarneMensajeroLocal();
+    const miCodigo = normalizarCodigoMcn(carneMensajero?.codigo || carneMensajero?.id_firma_nodal);
+    if (!miCodigo) {
+        console.warn("⚠️ [WOT_CIERRE]: Carné PGP del mensajero no encontrado; se omiten aristas WoT.");
+        return [];
+    }
+
+    const candidatos = new Set([
+        normalizarCodigoMcn(contratoFinalizado?.emisorCodigoMcn),
+        normalizarCodigoMcn(contratoFinalizado?.handshakePgp?.emisor_codigo),
+        normalizarCodigoMcn(contratoFinalizado?.clienteCodigo),
+        normalizarCodigoMcn(contratoFinalizado?.destinatarioCodigoMcn),
+        normalizarCodigoMcn(contratoFinalizado?.receptorCodigoMcn),
+        normalizarCodigoMcn(contratoFinalizado?.actaRecepcion?.destinatarioCodigoMcn),
+        normalizarCodigoMcn(contratoFinalizado?.actaRecepcion?.confirmadoPor),
+        normalizarCodigoMcn(contratoFinalizado?.actaRecepcionDestinatario?.destinatarioCodigoMcn),
+        normalizarCodigoMcn(contratoFinalizado?.actaRecepcionDestinatario?.confirmadoPor)
+    ]);
+
+    candidatos.delete("");
+    candidatos.delete(miCodigo);
+
+    if (candidatos.size === 0) {
+        console.log(`ℹ️ [WOT_CIERRE]: Contrato ${contratoFinalizado?.id} sin contrapartes MCN válidas.`);
+        return [];
+    }
+
+    const hashEvidencia = String(
+        evidenciaPrevalidada?.hashSha256 ||
+            contratoFinalizado?.testigoOpticoEntrega?.hashSha256 ||
+            ""
+    );
+
+    const resultados = [];
+    for (const destinoCodigo of candidatos) {
+        try {
+            const res = await window.MacondoWoTKeyserver.publicarAristaFirmada({
+                destinoCodigo,
+                tipo: "SERVICIO_LIMPIO",
+                referenciaId: String(contratoFinalizado.id || ""),
+                hashEvidencia,
+                nota: `Entrega certificada del contrato ${contratoFinalizado.id} desde pwa-mensajero`
+            });
+            console.log(`✅ [WOT_CIERRE]: Arista SERVICIO_LIMPIO emitida ${miCodigo} -> ${destinoCodigo}`, res);
+            resultados.push({ destinoCodigo, ...res });
+        } catch (err) {
+            console.warn(`⚠️ [WOT_ARISTA_MENSAJERO_WARN] (${destinoCodigo}):`, err);
+        }
+    }
+    return resultados;
+}
+
 export function registrarIngresoEnLibroContable(contratoFinalizado) {
     if (typeof window.registrarMovimientoContable !== "function") return;
     const liq = contratoFinalizado.liquidacion || {};
@@ -94,7 +228,6 @@ export async function refrescarSuperficiesPostCierre(callbacksSync = {}) {
     await ejecutarSeguro(window.limpiarRutaNavegacionGPS);
 
     if (typeof window.refrescarConsolaOperacionesUI === "function") {
-        // refrescarConsolaOperacionesUI ya sincroniza los acordeones y notifica waypoints al mapa
         await ejecutarSeguro(window.refrescarConsolaOperacionesUI);
     } else {
         await ejecutarSeguro(window.renderizarParadasZonificadasUI);
@@ -139,6 +272,7 @@ export async function ejecutarCierreContratoUnificado({
     claveOriginal = null,
     evidenciaPrevalidada = null,
     omitirGeocerca = false,
+    permitirSinConfirmacionDestinatario = false,
     callbacksSync = {}
 }) {
     const contrato = normalizarContratoMacondo(contratoCrudo, claveOriginal || contratoCrudo?.id);
@@ -162,19 +296,60 @@ export async function ejecutarCierreContratoUnificado({
     liquidacionesEnCurso.add(claveFirebase);
 
     try {
+        // 0. Recuperar confirmación y código PGP del destinatario antes de permitir cerrar
+        const contratoHidratado = await hidratarConfirmacionRemotaTransito(claveFirebase, contrato);
+
+        if (!permitirSinConfirmacionDestinatario && !estaConfirmadoPorDestinatario(contratoHidratado)) {
+            const msgBloqueo =
+                `⏳ Falta la confirmación del destinatario para ${baseId}.\n\n` +
+                `Por seguridad y trazabilidad WoT, el destinatario (${contratoHidratado.destinatario || "Cliente"}) debe pulsar primero "Confirmar Pedido Recibido en Mano" en su pantalla antes de que puedas cerrar y liquidar el servicio.`;
+
+            console.warn(`🔒 [CIERRE_BLOQUEADO_RECEPTOR]: ${baseId} aún no tiene confirmación del destinatario.`);
+            if (typeof window.mostrarAvisoProceso === "function") {
+                window.mostrarAvisoProceso({
+                    id: "bloqueo-falta-confirmacion-destinatario",
+                    titulo: "Esperando al Destinatario",
+                    mensaje: msgBloqueo,
+                    estado: "error",
+                    progreso: 100
+                });
+                window.cerrarAvisoProceso?.("bloqueo-falta-confirmacion-destinatario", 4500);
+            } else {
+                alert(msgBloqueo);
+            }
+            return {
+                ok: false,
+                motivo: "PENDIENTE_CONFIRMACION_DESTINATARIO",
+                rutaRestante: null
+            };
+        }
+
         const gpsCierre = evidenciaPrevalidada?.gpsEntrega || (await obtenerGpsMensajeroActual());
         anclarPosicionGpsDeCierre(gpsCierre);
 
+        const carneMensajero = obtenerCarneMensajeroLocal();
+        const mensajeroCodigo =
+            normalizarCodigoMcn(carneMensajero?.codigo || carneMensajero?.id_firma_nodal) ||
+            normalizarCodigoMcn(contratoHidratado.mensajeroCodigo || contratoHidratado.custodioCodigo);
+
         const ahoraIso = new Date().toISOString();
         const contratoFinalizado = {
-            ...contrato,
+            ...contratoHidratado,
             id: baseId,
             estado: "FINALIZADA",
             fechaFinalizacion: ahoraIso,
             gpsCierre,
+            ...(mensajeroCodigo
+                ? {
+                      mensajeroCodigo,
+                      custodioCodigo: mensajeroCodigo,
+                      mensajeroNombre:
+                          carneMensajero?.nombre || contratoHidratado.mensajeroNombre || "Mensajero Macondo"
+                  }
+                : {}),
             ...(evidenciaPrevalidada
                 ? {
-                      tokenCierreValidado: evidenciaPrevalidada.tokenValidado || contrato.tokenCierre || "",
+                      tokenCierreValidado: evidenciaPrevalidada.tokenValidado || contratoHidratado.tokenCierre || "",
                       testigoOpticoEntrega: {
                           hashSha256: evidenciaPrevalidada.hashSha256 || null,
                           capturadaEn: evidenciaPrevalidada.capturadaEn || ahoraIso
@@ -184,7 +359,7 @@ export async function ejecutarCierreContratoUnificado({
                       verificacionTransferenciaBancaria: Boolean(
                           evidenciaPrevalidada.verificacionTransferenciaBancaria
                       ),
-                      handshakePgp: evidenciaPrevalidada.resumenPgp || null
+                      handshakePgp: evidenciaPrevalidada.resumenPgp || contratoHidratado.handshakePgp || null
                   }
                 : {})
         };
@@ -230,8 +405,11 @@ export async function ejecutarCierreContratoUnificado({
             }
         }
 
+        // 5. Publicación de aristas SERVICIO_LIMPIO en wot-keyserver (emisor y destinatario)
+        await publicarAristasServicioLimpioDesdeMensajero(contratoFinalizado, evidenciaPrevalidada);
+
         await refrescarSuperficiesPostCierre(callbacksSync);
-        return { ok: true, rutaRestante: paradasRestantes };
+        return { ok: true, rutaRestante: paradasRestantes, contratoFinalizado };
     } finally {
         liquidacionesEnCurso.delete(claveFirebase);
     }

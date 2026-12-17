@@ -120,6 +120,7 @@ export async function abrirModalActoQRMacondo(
     });
 
     let ultimoTokenGenerado = "";
+    let reanudarLoopCamara = null;
 
     const renderizarQRActual = async () => {
         const op = document.getElementById("mcn-qr-select-acto").value;
@@ -249,12 +250,19 @@ export async function abrirModalActoQRMacondo(
                         }
 
                         if (leido) {
+                            rafQRModal = null;
                             await procesarCodigoCapturado(leido);
                             return;
                         }
                     }
                 }
                 rafQRModal = requestAnimationFrame(loop);
+            };
+
+            reanudarLoopCamara = () => {
+                if (streamQRModal && tokenSesion === sesionModalToken && rafQRModal === null) {
+                    rafQRModal = requestAnimationFrame(loop);
+                }
             };
 
             rafQRModal = requestAnimationFrame(loop);
@@ -271,6 +279,9 @@ export async function abrirModalActoQRMacondo(
             if (typeof onActoCompletado === "function") onActoCompletado(res);
         } catch (err) {
             alert(`❌ ${err.message}`);
+            setTimeout(() => {
+                reanudarLoopCamara?.();
+            }, 1500);
         }
     };
 
@@ -281,6 +292,7 @@ export async function abrirModalActoQRMacondo(
         const bEsc = document.getElementById("mcn-qr-tab-escanear");
 
         if (modo === "GENERAR") {
+            reanudarLoopCamara = null;
             if (rafQRModal) {
                 cancelAnimationFrame(rafQRModal);
                 rafQRModal = null;

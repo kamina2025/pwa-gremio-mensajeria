@@ -1,6 +1,6 @@
 /**
  * PROTOCOLO MACONDO - CIERRE CRIPTOGRÁFICO (TOKEN PGP + TESTIGO ÓPTICO SHA-256 + CANDADO TRANSFERENCIA)
- * Ubicación: pwa-mensajero/modulos/rutas/pedido-hud/pedido-cierre-crypto.js
+ * Ubicación: D:\Proyectos Kevin\Nueva carpeta\htdocs\pwa-gremio-mensajeria\pwa-mensajero\modulos\rutas\pedido-hud\pedido-cierre-crypto.js
  */
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../../mensajero-persistencia.js";
@@ -292,6 +292,35 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
     }
 }
 
+/**
+ * Verifica que el destinatario haya co-firmado la recepción física en Firebase
+ * antes de permitir que el mensajero archive el contrato (Cierre Bilateral Estricto).
+ */
+async function verificarConfirmacionDestinatario(ctx) {
+    const paradaLocal = ctx?.paradaEntrega || ctx?.paradaRecogida || null;
+    if (paradaLocal?.confirmadoPorDestinatario === true) {
+        return { ok: true, fuente: "LOCAL" };
+    }
+
+    try {
+        const claveFb = sanitizarClaveFirebase(ctx.contratoId);
+        const remoto = await leerRegistroFirebase("transito_pedidos", claveFb);
+        if (remoto?.confirmadoPorDestinatario === true) {
+            return { ok: true, fuente: "FIREBASE", confirmadoPor: remoto.confirmadoPor || null };
+        }
+        return {
+            ok: false,
+            error: "CIERRE ESTRICTO BLOQUEADO: Esperando confirmación de recepción física del Destinatario en su PWA antes de archivar."
+        };
+    } catch (err) {
+        console.warn("⚠️ [CIERRE_ESTRICTO_WARN]: No se pudo consultar /transito_pedidos:", err);
+        return {
+            ok: false,
+            error: "No se pudo verificar la confirmación del Destinatario en red. Reintenta con conexión."
+        };
+    }
+}
+
 export async function confirmarFinalizacionConPGPYFoto() {
     if (cerrandoContratoEnCurso) return false;
 
@@ -320,6 +349,14 @@ export async function confirmarFinalizacionConPGPYFoto() {
         }
     };
 
+    // 0. Candado de Cierre Bilateral Estricto: exigir confirmación previa del Destinatario
+    const verifDestinatario = await verificarConfirmacionDestinatario(ctx);
+    if (!verifDestinatario.ok) {
+        mostrarError(verifDestinatario.error);
+        return false;
+    }
+
+    // 1. Candado Antifraude para cobros por transferencia al entregar
     const requiereCandadoTransferencia = contratoRequiereCandadoTransferencia(ctx);
     const chkAntifraude = document.getElementById("chk-antifraude-transferencia-ok");
     if (requiereCandadoTransferencia && !chkAntifraude?.checked) {
@@ -332,11 +369,13 @@ export async function confirmarFinalizacionConPGPYFoto() {
 
     const evidencia = obtenerEvidenciaContrato(ctx.contratoId);
 
+    // 2. Bloqueo por fotografía obligatoria
     if (!evidencia.fotoBase64 || !evidencia.hashSha256) {
         mostrarError("FOTO OBLIGATORIA: Captura la fotografía del paquete entregado antes de cerrar.");
         return false;
     }
 
+    // 3. Bloqueo por token / firma PGP
     const inputToken = document.getElementById("input-token-pgp-cierre");
     const validacion = await validarTokenYPGPCliente(ctx, inputToken?.value);
     if (!validacion.ok) {
@@ -391,6 +430,7 @@ export async function confirmarFinalizacionConPGPYFoto() {
         limpiarEvidenciaContrato();
         establecerModoForzadoManual(null);
 
+        // Evita doble renderizado: liquidarEntregaEnAsfalto ya invoca refrescarSuperficiesPostCierre()
         if (!liquidacionEjecutada) {
             if (typeof window.refrescarConsolaOperacionesUI === "function") {
                 await window.refrescarConsolaOperacionesUI();

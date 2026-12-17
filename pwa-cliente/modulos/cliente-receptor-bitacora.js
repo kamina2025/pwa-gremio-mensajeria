@@ -30,6 +30,24 @@ const ETIQUETAS_MOTIVO_SHOPPER = {
     OTRA_NOVEDAD: "Otra novedad en el punto"
 };
 
+const ESTADOS_FINALIZADOS_VALIDOS = new Set(["ENTREGADO", "FINALIZADA", "FINALIZADO"]);
+
+function esContratoYaEntregado(contrato) {
+    if (!contrato) return false;
+    const est1 = String(contrato.estado || "").toUpperCase();
+    const est2 = String(contrato.estadoOperativo || "").toUpperCase();
+    return (
+        ESTADOS_FINALIZADOS_VALIDOS.has(est1) ||
+        ESTADOS_FINALIZADOS_VALIDOS.has(est2) ||
+        contrato._nodoOrigen === "finalizados_pedidos"
+    );
+}
+
+function normalizarCodigoMcn(valor) {
+    const limpio = String(valor || "").trim().toUpperCase();
+    return limpio.startsWith("MCN-") ? limpio : "";
+}
+
 function normalizarListaTareasShopper(contrato) {
     const raw = contrato?.shopper?.tareas ?? contrato?.presenciaMensajero?.shopperChecklist;
     if (Array.isArray(raw)) return raw;
@@ -49,6 +67,12 @@ function normalizarTelefonoIdentidad(tel) {
     return String(tel || "").replace(/\D/g, "").slice(-10);
 }
 
+function extraerHashEvidenciaEntrega(contrato) {
+    const testigo = contrato?.testigoOpticoEntrega;
+    if (typeof testigo === "string") return testigo;
+    return String(testigo?.hashSha256 || "");
+}
+
 function obtenerIdentidadLocalCiudadano() {
     const carne = obtenerCarnePGPLocal();
     let perfil = {};
@@ -59,65 +83,83 @@ function obtenerIdentidadLocalCiudadano() {
     }
 
     return {
-        codigoPgp: String(carne?.codigo || carne?.id_firma_nodal || "").trim().toUpperCase(),
+        codigoPgp: normalizarCodigoMcn(carne?.codigo || carne?.id_firma_nodal),
         telefono: normalizarTelefonoIdentidad(carne?.telefono || perfil?.telefono || ""),
         nombre: normalizarTextoIdentidad(carne?.nombre || perfil?.nombre || "")
     };
 }
 
 /**
- * Discrimina si el contrato es un envío saliente del usuario actual
- * o un paquete entrante donde el usuario actúa como destinatario.
+ * Discrimina si el contrato es un envío saliente del usuario actual,
+ * un autoenvío explícito o un paquete entrante donde actúa como destinatario.
+ *
+ * Regla criptográfica: si el usuario local y el contrato tienen códigos PGP
+ * distintos, NUNCA se clasifica como remitente aunque compartan teléfono.
  */
 export function clasificarRolUsuarioEnContrato(contrato) {
     if (!contrato || typeof contrato !== "object") {
-        return { esRemitente: false, esDestinatario: true, soloLecturaReceptor: false };
+        return {
+            esRemitente: false,
+            esDestinatario: true,
+            esAutoenvio: false,
+            soloLecturaReceptor: false
+        };
     }
 
     const idLocal = obtenerIdentidadLocalCiudadano();
 
-    const pgpEmisor = String(
+    const pgpEmisor = normalizarCodigoMcn(
         contrato.emisorCodigoMcn ||
         contrato.handshakePgp?.emisor_codigo ||
-        contrato.firmaRemitentePgp ||
-        ""
-    ).trim().toUpperCase();
+        contrato.firmaRemitentePgp
+    );
     const telEmisor = normalizarTelefonoIdentidad(contrato.telefonoRemitente || contrato.remitenteTel || "");
     const nomEmisor = normalizarTextoIdentidad(contrato.remitente || "");
 
-    const pgpReceptor = String(
+    const pgpReceptor = normalizarCodigoMcn(
         contrato.destinatarioCodigoMcn ||
-        contrato.receptorCodigoMcn ||
-        ""
-    ).trim().toUpperCase();
+        contrato.receptorCodigoMcn
+    );
     const telReceptor = normalizarTelefonoIdentidad(contrato.telefonoDestinatario || contrato.destinatarioTel || "");
     const nomReceptor = normalizarTextoIdentidad(contrato.destinatario || "");
 
-    const coincidePgpEmisor = Boolean(idLocal.codigoPgp && pgpEmisor && idLocal.codigoPgp === pgpEmisor);
-    const coincideTelEmisor = Boolean(idLocal.telefono && telEmisor && idLocal.telefono === telEmisor);
-    const coincideNomEmisor = Boolean(
-        !pgpEmisor && !telEmisor && idLocal.nombre && nomEmisor && idLocal.nombre === nomEmisor
-    );
+    const esPedidoComercioParaMi = contrato.origenTipo === "NEGOCIO_ALIADO";
+    const esAutoenvio =
+        contrato.esAutoenvio === true ||
+        String(contrato.subModalidad || "").toUpperCase() === "AUTOENVIO" ||
+        Boolean(pgpEmisor && pgpReceptor && pgpEmisor === pgpReceptor);
+
+    const comparacionPgpEmisorDisponible = Boolean(idLocal.codigoPgp && pgpEmisor);
+    const coincidePgpEmisor = comparacionPgpEmisorDisponible && idLocal.codigoPgp === pgpEmisor;
+    const coincideTelEmisor =
+        !comparacionPgpEmisorDisponible && Boolean(idLocal.telefono && telEmisor && idLocal.telefono === telEmisor);
+    const coincideNomEmisor =
+        !comparacionPgpEmisorDisponible &&
+        !pgpEmisor &&
+        !telEmisor &&
+        Boolean(idLocal.nombre && nomEmisor && idLocal.nombre === nomEmisor);
 
     const coincidePgpReceptor = Boolean(idLocal.codigoPgp && pgpReceptor && idLocal.codigoPgp === pgpReceptor);
-    const coincideTelReceptor = Boolean(idLocal.telefono && telReceptor && idLocal.telefono === telReceptor);
+    const coincideTelReceptor =
+        Boolean(idLocal.telefono && telReceptor && idLocal.telefono === telReceptor);
     const coincideNomReceptor = Boolean(
         !pgpReceptor && !telReceptor && idLocal.nombre && nomReceptor && idLocal.nombre === nomReceptor
     );
 
-    const esPedidoComercioParaMi = contrato.origenTipo === "NEGOCIO_ALIADO";
-
     const esRemitente = !esPedidoComercioParaMi && (coincidePgpEmisor || coincideTelEmisor || coincideNomEmisor);
     const esDestinatario =
         esPedidoComercioParaMi ||
+        esAutoenvio ||
         coincidePgpReceptor ||
         coincideTelReceptor ||
         coincideNomReceptor ||
         !esRemitente;
 
-    const soloLecturaReceptor = esRemitente && !esDestinatario;
+    // En envíos normales, el remitente queda en solo monitoreo.
+    // En autoenvío explícito, puede confirmar recepción física (pero sin emitir reputación WoT).
+    const soloLecturaReceptor = esRemitente && !esAutoenvio;
 
-    return { esRemitente, esDestinatario, soloLecturaReceptor };
+    return { esRemitente, esDestinatario, esAutoenvio, soloLecturaReceptor };
 }
 
 function evaluarLlegadaMensajeroDestino(contrato) {
@@ -133,7 +175,7 @@ function evaluarLlegadaMensajeroDestino(contrato) {
     const etapaPresencia = String(contrato.presenciaMensajero?.etapa || "").toUpperCase();
     const nodo = String(contrato._nodoOrigen || "");
 
-    if (estadoOp === "ENTREGADO" || nodo === "finalizados_pedidos") {
+    if (esContratoYaEntregado(contrato)) {
         return {
             habilitado: false,
             yaEntregado: true,
@@ -338,7 +380,7 @@ export async function buscarContratoEntrante(idOpcional = null) {
 
     const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id: idNormalizado } : localMatch;
 
-    if (encontrado && localMatch?.estado === "ENTREGADO" && encontrado.estado !== "ENTREGADO") {
+    if (encontrado && esContratoYaEntregado(localMatch) && !esContratoYaEntregado(encontrado)) {
         encontrado.estado = "ENTREGADO";
         encontrado.estadoOperativo = "ENTREGADO";
     }
@@ -359,7 +401,7 @@ export async function buscarContratoEntrante(idOpcional = null) {
 
     if (encontrado) {
         const estadoActual = encontrado.estadoOperativo || encontrado.estado || "EN_CUSTODIA";
-        const esEntregado = estadoActual === "ENTREGADO" || encontrado._nodoOrigen === "finalizados_pedidos";
+        const esEntregado = esContratoYaEntregado(encontrado);
         const total = encontrado.liquidacion?.cobro_total_cliente_cop || 0;
         const textoPago =
             encontrado.metodoPago === "EFECTIVO_DESTINO" || encontrado.origenTipo === "NEGOCIO_ALIADO"
@@ -453,27 +495,83 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     }
 
     const carneReceptor = obtenerCarnePGPLocal();
+    const codigoReceptor = normalizarCodigoMcn(carneReceptor?.codigo || carneReceptor?.id_firma_nodal);
     const fechaEntrega = new Date().toISOString();
 
     let actaCierre = {
         contratoId: id,
-        confirmadoPor: carneReceptor ? carneReceptor.codigo : "DESTINATARIO_INVITADO",
-        tieneCarnePGP: Boolean(carneReceptor),
+        confirmadoPor: codigoReceptor || "DESTINATARIO_INVITADO",
+        ...(codigoReceptor ? { destinatarioCodigoMcn: codigoReceptor } : {}),
+        tieneCarnePGP: Boolean(codigoReceptor),
+        esAutoenvio: rolContrato.esAutoenvio,
         fechaEntrega
     };
 
-    if (carneReceptor && encontrado && window.MacondoIdentidad?.ejecutarHandshakeEntregaPedido) {
+    if (codigoReceptor && encontrado && typeof window.MacondoIdentidad?.firmarDeclaracionLocal === "function") {
         try {
-            const resHs = await window.MacondoIdentidad.ejecutarHandshakeEntregaPedido({
-                pedido: encontrado,
-                fase: "ENTREGA",
+            const declaracionFirmada = await window.MacondoIdentidad.firmarDeclaracionLocal({
+                tipo: "CONFIRMACION_RECEPCION_ENTREGA",
+                contratoId: id,
+                mensajeroCodigo: normalizarCodigoMcn(
+                    encontrado.mensajeroCodigo || encontrado.custodioCodigo || encontrado.asignadoCodigo
+                ),
                 tratoHumano: "CORDIAL",
-                resultadoOperativo: "LIMPIO"
+                resultadoOperativo: "LIMPIO",
+                esAutoenvio: rolContrato.esAutoenvio,
+                fechaEntrega
             });
-            actaCierre = { ...actaCierre, ...resHs.actaHandshake };
+            actaCierre = {
+                ...actaCierre,
+                firma_criptografica: declaracionFirmada.firma_criptografica,
+                sello_publico: declaracionFirmada.sello_publico,
+                emisor_codigo: declaracionFirmada.emisor_codigo
+            };
         } catch (err) {
-            console.warn("⚠️ [RECEPTOR_PGP_HANDSHAKE]:", err);
+            console.warn("⚠️ [RECEPTOR_PGP_FIRMA]:", err);
         }
+    }
+
+    // Política antifraude WoT: los autoenvíos confirman entrega física,
+    // pero NO emiten arista SERVICIO_LIMPIO para evitar granjas de reputación.
+    const permitirAristaReputacion = Boolean(codigoReceptor && !rolContrato.esAutoenvio && !rolContrato.esRemitente);
+
+    let aristaPublicadaOk = false;
+    if (permitirAristaReputacion && encontrado && window.MacondoWoTKeyserver) {
+        if (typeof window.MacondoWoTKeyserver.registrarNodoEnKeyserver === "function") {
+            try {
+                await window.MacondoWoTKeyserver.registrarNodoEnKeyserver();
+                console.log(`🌳 [WOT_RECEPTOR]: Nodo ${codigoReceptor} sincronizado en el Keyserver.`);
+            } catch (err) {
+                console.warn("⚠️ [WOT_RECEPTOR_NODO_WARN]:", err);
+            }
+        }
+
+        if (typeof window.MacondoWoTKeyserver.publicarAristaFirmada === "function") {
+            const mensajeroCodigo = normalizarCodigoMcn(
+                encontrado.mensajeroCodigo ||
+                encontrado.custodioCodigo ||
+                encontrado.asignadoCodigo ||
+                encontrado.mensajero?.codigo
+            );
+
+            if (mensajeroCodigo && mensajeroCodigo !== codigoReceptor) {
+                try {
+                    const resArista = await window.MacondoWoTKeyserver.publicarAristaFirmada({
+                        destinoCodigo: mensajeroCodigo,
+                        tipo: "SERVICIO_LIMPIO",
+                        referenciaId: String(id),
+                        hashEvidencia: extraerHashEvidenciaEntrega(encontrado),
+                        nota: `Recepción física confirmada sin novedad para ${id} desde pwa-cliente`
+                    });
+                    aristaPublicadaOk = Boolean(resArista?.ok || resArista?.encolada);
+                    console.log(`✅ [WOT_RECEPTOR]: Arista SERVICIO_LIMPIO emitida ${codigoReceptor} -> ${mensajeroCodigo}`);
+                } catch (err) {
+                    console.warn("⚠️ [WOT_ARISTA_CLIENTE_WARN]:", err);
+                }
+            }
+        }
+    } else if (rolContrato.esAutoenvio) {
+        console.info(`ℹ️ [WOT_ANTIFRAUDE]: Autoenvío ${id} cerrado sin emitir arista SERVICIO_LIMPIO.`);
     }
 
     if (encontrado) {
@@ -481,6 +579,9 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
         encontrado.estadoOperativo = "ENTREGADO";
         encontrado.fechaEntrega = fechaEntrega;
         encontrado.actaRecepcion = actaCierre;
+        if (codigoReceptor) {
+            encontrado.destinatarioCodigoMcn = codigoReceptor;
+        }
         await guardarPedidoEnPool(encontrado, false);
     }
 
@@ -488,8 +589,13 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     renderizarMisEnviosUI(navegarFn);
     await buscarContratoEntrante(id);
 
-    const mensaje = carneReceptor
-        ? `✅ Recepción confirmada y co-firmada con tu Carné PGP (${carneReceptor.codigo}) para ${id}.`
+    const sufijoWoT = aristaPublicadaOk
+        ? " y arista SERVICIO_LIMPIO emitida al Árbol de Confianza"
+        : rolContrato.esAutoenvio
+            ? " (autoenvío: no suma reputación en el Árbol de Confianza)"
+            : "";
+    const mensaje = codigoReceptor
+        ? `✅ Recepción confirmada, co-firmada con tu Carné PGP (${codigoReceptor})${sufijoWoT} para ${id}.`
         : `✅ Recepción confirmada para ${id}. El contrato ha sido cerrado con éxito.`;
     alert(mensaje);
 }
@@ -522,7 +628,7 @@ export function renderizarMisEnviosUI(navegarFn) {
 
     contenedor.innerHTML = envios
         .map((env) => {
-            const esEntregado = env.estado === "ENTREGADO" || env.estadoOperativo === "ENTREGADO";
+            const esEntregado = esContratoYaEntregado(env);
             const rolContrato = clasificarRolUsuarioEnContrato(env);
             const total = env.liquidacion?.cobro_total_cliente_cop || 0;
             const honorario = env.liquidacion?.honorario_mensajero_cop || 0;
@@ -543,9 +649,11 @@ export function renderizarMisEnviosUI(navegarFn) {
                 env.subModalidad === "SHOPPER_TAREAS" ||
                 Boolean(env.shopper?.habilitado) ||
                 tareasShopper.length > 0;
-            const etiquetaDireccion = rolContrato.soloLecturaReceptor
-                ? `📤 ENVIADO${esShopper ? " · 🛒 SHOPPER" : ""}`
-                : `📥 ENTRANTE${esShopper ? " · 🛒 SHOPPER" : ""}`;
+            const etiquetaDireccion = rolContrato.esAutoenvio
+                ? `🔄 AUTOENVÍO${esShopper ? " · 🛒 SHOPPER" : ""}`
+                : rolContrato.soloLecturaReceptor
+                    ? `📤 ENVIADO${esShopper ? " · 🛒 SHOPPER" : ""}`
+                    : `📥 ENTRANTE${esShopper ? " · 🛒 SHOPPER" : ""}`;
 
             const novedadesShopper = tareasShopper.filter(
                 (t) => (t?.estadoItem || (t?.novedad ? "NOVEDAD" : "")) === "NOVEDAD"

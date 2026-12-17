@@ -458,10 +458,13 @@ async function inicializarAppCliente() {
         inicializarMapaVerificacionCliente(() => recalcularSiActivo());
         renderizarMisEnviosUI(navegarVistaApp);
 
-        // Escuchar creación/importación de Carné PGP para habilitar el despacho al instante
-        window.addEventListener("macondo:carne-actualizado", () => {
+       // Escuchar creación/importación de Carné PGP sin expulsar al usuario al escanear QRs
+        window.addEventListener("macondo:carne-actualizado", (event) => {
             sincronizarUiSegunIdentidadPGP(false);
-            navegarVistaApp("vista-solicitar");
+            const origen = event?.detail?.origen || "";
+            if (origen === "CREACION" || origen === "IMPORTACION") {
+                navegarVistaApp("vista-solicitar");
+            }
         });
 
         sincronizarUiSegunIdentidadPGP(true);

@@ -3,7 +3,7 @@
  * Ubicación: pwa-mensajero/modulos/perfil-ui.js
  */
 
-import { obtenerPerfilLocal, guardarPerfilLocal } from './procesamiento-datos/perfil-db.js';
+import { obtenerPerfilLocal, guardarPerfilLocal } from "./procesamiento-datos/perfil-db.js";
 
 function obtenerCarneConductor() {
     try {
@@ -20,17 +20,50 @@ function bufferABase64Url(buffer) {
     return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+function normalizarCamposCarne(carne, nombre = "", telefono = "") {
+    if (!carne) return null;
+    const codigo = carne.codigo || carne.id_firma_nodal || "";
+    const alias = nombre || carne.alias || carne.nombre || "Runner Macondo";
+    const tel = telefono || carne.telefono || "";
+    return {
+        ...carne,
+        codigo,
+        id_firma_nodal: codigo,
+        alias,
+        nombre: alias,
+        rol: carne.rol || carne.tipo || "MENSAJERO",
+        tipo: carne.tipo || carne.rol || "MENSAJERO",
+        telefono: tel
+    };
+}
+
 /**
- * Asegura que el nodo tenga llaves ECDSA P-256 y SPKI completa para firmar QRs offline
+ * Asegura que el nodo tenga llaves ECDSA P-256 y SPKI completa para firmar QRs offline.
+ * Prioriza el motor compartido window.MacondoIdentidad para mantener compatibilidad JWK/SPKI.
  */
 async function asegurarIdentidadNodalConductor(nombre = "", telefono = "") {
     let carne = obtenerCarneConductor();
     const privActual = localStorage.getItem("MACONDO_PRIV_KEY");
 
-    if (carne?.id_firma_nodal && carne?.llave_publica_spki && privActual) {
-        return carne;
+    if ((carne?.codigo || carne?.id_firma_nodal) && carne?.llave_publica_spki && privActual) {
+        const normalizado = normalizarCamposCarne(carne, nombre, telefono);
+        localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(normalizado));
+        return normalizado;
     }
 
+    // Delegar al módulo compartido WoT si está cargado en el entorno
+    if (window.MacondoIdentidad?.crearCarneDigitalMacondo) {
+        const creado = await window.MacondoIdentidad.crearCarneDigitalMacondo({
+            nombre: nombre || carne?.alias || carne?.nombre || "Runner Macondo",
+            telefono: telefono || carne?.telefono || "",
+            rol: "MENSAJERO"
+        });
+        const normalizado = normalizarCamposCarne(creado, nombre, telefono);
+        localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(normalizado));
+        return normalizado;
+    }
+
+    // Fallback autónomo WebCrypto ECDSA P-256
     if (window.crypto?.subtle) {
         const par = await window.crypto.subtle.generateKey(
             { name: "ECDSA", namedCurve: "P-256" },
@@ -38,7 +71,7 @@ async function asegurarIdentidadNodalConductor(nombre = "", telefono = "") {
             ["sign", "verify"]
         );
         const pubSpki = await window.crypto.subtle.exportKey("spki", par.publicKey);
-        const privPkcs8 = await window.crypto.subtle.exportKey("pkcs8", par.privateKey);
+        const privJwk = await window.crypto.subtle.exportKey("jwk", par.privateKey);
         const spkiB64Url = bufferABase64Url(pubSpki);
 
         const hashPub = await window.crypto.subtle.digest("SHA-256", pubSpki);
@@ -48,18 +81,23 @@ async function asegurarIdentidadNodalConductor(nombre = "", telefono = "") {
             .join("")
             .toUpperCase();
 
-        carne = {
-            ...(carne || {}),
-            id_firma_nodal: carne?.id_firma_nodal || `MCN-${hexId}`,
-            llave_publica_spki: spkiB64Url,
-            llave_publica_dispositivo: `${spkiB64Url.substring(0, 44)}...MCN`,
-            nombre: nombre || carne?.nombre || "Runner Macondo",
-            tipo: "MENSAJERO",
-            telefono: telefono || carne?.telefono || "",
-            fecha_creacion: carne?.fecha_creacion || Math.floor(Date.now() / 1000)
-        };
+        const codigoGenerado = carne?.codigo || carne?.id_firma_nodal || `MCN-${hexId}`;
+        carne = normalizarCamposCarne(
+            {
+                ...(carne || {}),
+                codigo: codigoGenerado,
+                id_firma_nodal: codigoGenerado,
+                llave_publica_spki: spkiB64Url,
+                llave_publica_dispositivo: `${spkiB64Url.substring(0, 44)}...MCN`,
+                rol: "MENSAJERO",
+                tipo: "MENSAJERO",
+                fecha_creacion: carne?.fecha_creacion || Math.floor(Date.now() / 1000)
+            },
+            nombre,
+            telefono
+        );
 
-        localStorage.setItem("MACONDO_PRIV_KEY", btoa(String.fromCharCode(...new Uint8Array(privPkcs8))));
+        localStorage.setItem("MACONDO_PRIV_KEY", JSON.stringify(privJwk));
         localStorage.setItem("MACONDO_PUB_SPKI_B64URL", spkiB64Url);
         localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carne));
     }
@@ -67,12 +105,52 @@ async function asegurarIdentidadNodalConductor(nombre = "", telefono = "") {
     return carne;
 }
 
-function archivoABase64(file) {
+/**
+ * Convierte archivos a DataURL comprimiendo imágenes vía Canvas para evitar QuotaExceededError
+ * en localStorage/IndexedDB y limitando PDFs a 2.5 MB.
+ */
+function archivoABase64Optimizado(file) {
     return new Promise((resolve, reject) => {
+        if (!file) {
+            resolve(null);
+            return;
+        }
+
+        const esImagen = file.type.startsWith("image/");
+        if (!esImagen && file.size > 2.5 * 1024 * 1024) {
+            reject(new Error(`El archivo "${file.name}" supera el límite de 2.5 MB.`));
+            return;
+        }
+
         const reader = new FileReader();
         reader.readAsDataURL(file);
-        reader.onload = () => resolve(reader.result);
         reader.onerror = (error) => reject(error);
+        reader.onload = () => {
+            const dataUrl = reader.result;
+            if (!esImagen) {
+                resolve(dataUrl);
+                return;
+            }
+
+            const img = new Image();
+            img.onerror = () => resolve(dataUrl);
+            img.onload = () => {
+                const MAX_LADO = 1100;
+                let { width, height } = img;
+                if (width > MAX_LADO || height > MAX_LADO) {
+                    const ratio = Math.min(MAX_LADO / width, MAX_LADO / height);
+                    width = Math.round(width * ratio);
+                    height = Math.round(height * ratio);
+                }
+                const canvas = document.createElement("canvas");
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext("2d");
+                ctx.drawImage(img, 0, 0, width, height);
+                resolve(canvas.toDataURL("image/jpeg", 0.72));
+            };
+            img.src = dataUrl;
+        };
     });
 }
 
@@ -86,6 +164,10 @@ function renderizarBadgeVigencia(badgeId, fechaStr) {
     const hoy = new Date();
     hoy.setHours(0, 0, 0, 0);
     const venc = new Date(`${fechaStr}T00:00:00`);
+    if (Number.isNaN(venc.getTime())) {
+        el.innerHTML = "";
+        return;
+    }
     const dias = Math.ceil((venc - hoy) / (1000 * 60 * 60 * 24));
 
     if (dias < 0) {
@@ -108,7 +190,7 @@ export async function cargarPerfilUI() {
         window.montarCarneDigitalMensajeroUI();
     }
 
-    const nombreFinal = perfil.nombre || carne?.nombre || "";
+    const nombreFinal = perfil.nombre || carne?.alias || carne?.nombre || "";
     const telFinal = perfil.telefono || carne?.telefono || "";
 
     if (document.getElementById("perfil-nombre")) document.getElementById("perfil-nombre").value = nombreFinal;
@@ -132,7 +214,7 @@ export async function cargarPerfilUI() {
 
 function mostrarVistaPrevia(elementId, base64) {
     const contenedor = document.getElementById(elementId);
-    if (!contenedor) return;
+    if (!contenedor || typeof base64 !== "string" || !base64) return;
 
     if (base64.startsWith("data:image")) {
         contenedor.innerHTML = `<img src="${base64}" alt="Documento cargado" class="img-preview-cyber" style="max-height:110px; border-radius:4px; margin-top:6px; border:1px solid var(--neon-cyan, #00e5ff);" />`;
@@ -147,52 +229,73 @@ function mostrarVistaPrevia(elementId, base64) {
 export async function manejarGuardarPerfil(e) {
     if (e) e.preventDefault();
 
-    const perfilExistente = (await obtenerPerfilLocal()) || {};
+    try {
+        const perfilExistente = (await obtenerPerfilLocal()) || {};
 
-    const inputPropiedad = document.getElementById("doc-tarjeta-propiedad")?.files[0];
-    const inputSoat = document.getElementById("doc-soat")?.files[0];
-    const inputTecno = document.getElementById("doc-tecno")?.files[0];
+        const inputPropiedad = document.getElementById("doc-tarjeta-propiedad")?.files[0];
+        const inputSoat = document.getElementById("doc-soat")?.files[0];
+        const inputTecno = document.getElementById("doc-tecno")?.files[0];
 
-    const docPropiedadB64 = inputPropiedad ? await archivoABase64(inputPropiedad) : perfilExistente.docPropiedad;
-    const docSoatB64 = inputSoat ? await archivoABase64(inputSoat) : perfilExistente.docSoat;
-    const docTecnoB64 = inputTecno ? await archivoABase64(inputTecno) : perfilExistente.docTecno;
+        const [docPropiedadB64, docSoatB64, docTecnoB64] = await Promise.all([
+            inputPropiedad ? archivoABase64Optimizado(inputPropiedad) : Promise.resolve(perfilExistente.docPropiedad),
+            inputSoat ? archivoABase64Optimizado(inputSoat) : Promise.resolve(perfilExistente.docSoat),
+            inputTecno ? archivoABase64Optimizado(inputTecno) : Promise.resolve(perfilExistente.docTecno)
+        ]);
 
-    const datosPerfil = {
-        nombre: document.getElementById("perfil-nombre")?.value.trim() || "",
-        cedula: document.getElementById("perfil-cedula")?.value.trim() || "",
-        telefono: document.getElementById("perfil-telefono")?.value.trim() || "",
-        placa: document.getElementById("perfil-placa")?.value.trim().toUpperCase() || "",
-        soatVencimiento: document.getElementById("perfil-soat-vencimiento")?.value || "",
-        tecnoVencimiento: document.getElementById("perfil-tecno-vencimiento")?.value || "",
-        docPropiedad: docPropiedadB64,
-        docSoat: docSoatB64,
-        docTecno: docTecnoB64
-    };
+        const datosPerfil = {
+            nombre: document.getElementById("perfil-nombre")?.value.trim() || "",
+            cedula: document.getElementById("perfil-cedula")?.value.trim() || "",
+            telefono: document.getElementById("perfil-telefono")?.value.trim() || "",
+            placa: document.getElementById("perfil-placa")?.value.trim().toUpperCase() || "",
+            soatVencimiento: document.getElementById("perfil-soat-vencimiento")?.value || "",
+            tecnoVencimiento: document.getElementById("perfil-tecno-vencimiento")?.value || "",
+            docPropiedad: docPropiedadB64,
+            docSoat: docSoatB64,
+            docTecno: docTecnoB64
+        };
 
-    await guardarPerfilLocal(datosPerfil);
+        await guardarPerfilLocal(datosPerfil);
 
-    const carne = await asegurarIdentidadNodalConductor(datosPerfil.nombre, datosPerfil.telefono);
-    if (carne) {
-        if (datosPerfil.nombre) carne.nombre = datosPerfil.nombre;
-        if (datosPerfil.telefono) carne.telefono = datosPerfil.telefono;
-        localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carne));
+        const carne = await asegurarIdentidadNodalConductor(datosPerfil.nombre, datosPerfil.telefono);
+        if (carne) {
+            const carneActualizado = normalizarCamposCarne(carne, datosPerfil.nombre, datosPerfil.telefono);
+            localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carneActualizado));
+            window.dispatchEvent(
+                new CustomEvent("macondo:carne-actualizado", {
+                    detail: { carne: carneActualizado, origen: "PERFIL_CONDUCTOR" }
+                })
+            );
+        }
+
+        if (typeof window.mostrarAvisoProceso === "function") {
+            const id = `perfil-ok-${Date.now()}`;
+            window.mostrarAvisoProceso({
+                id,
+                titulo: "Ficha Sincronizada",
+                mensaje: "Datos del vehículo y Carné Nodal listos para firma QR.",
+                estado: "exito",
+                progreso: 100
+            });
+            window.cerrarAvisoProceso?.(id, 2000);
+        } else {
+            alert("✅ [ÉXITO]: Datos del perfil y Carné Nodal guardados localmente.");
+        }
+
+        await cargarPerfilUI();
+    } catch (err) {
+        console.error("❌ [PERFIL_CONDUCTOR]: Error al guardar perfil:", err);
+        if (typeof window.mostrarAvisoProceso === "function") {
+            const id = `perfil-err-${Date.now()}`;
+            window.mostrarAvisoProceso({
+                id,
+                titulo: "Error al Guardar Perfil",
+                mensaje: err.message || "No se pudo persistir la ficha del conductor.",
+                estado: "error",
+                progreso: 100
+            });
+            window.cerrarAvisoProceso?.(id, 3000);
+        }
     }
-
-    if (typeof window.mostrarAvisoProceso === "function") {
-        const id = `perfil-ok-${Date.now()}`;
-        window.mostrarAvisoProceso({
-            id,
-            titulo: "Ficha Sincronizada",
-            mensaje: "Datos del vehículo y Carné Nodal listos para firma QR.",
-            estado: "exito",
-            progreso: 100
-        });
-        window.cerrarAvisoProceso?.(id, 2000);
-    } else {
-        alert("✅ [ÉXITO]: Datos del perfil y Carné Nodal guardados localmente.");
-    }
-
-    await cargarPerfilUI();
 }
 
 window.cargarPerfilUI = cargarPerfilUI;

@@ -20,7 +20,7 @@ export function obtenerCarnePGPLocal() {
     }
 }
 
-export function detectarRolInicial() {
+export function detectarRolInicial(ignorarSesionSiTieneCarne = false) {
     const params = new URLSearchParams(window.location.search);
     const rolUrl = (params.get("rol") || "").toUpperCase();
     const tieneTrack = params.has("track") || params.has("data");
@@ -35,12 +35,27 @@ export function detectarRolInicial() {
         return "REMITENTE";
     }
 
+    const tieneCarne = Boolean(obtenerCarnePGPLocal());
+    if (ignorarSesionSiTieneCarne && tieneCarne) {
+        sessionStorage.setItem(STORAGE_KEY_ROL, "REMITENTE");
+        return "REMITENTE";
+    }
+
     const rolGuardado = sessionStorage.getItem(STORAGE_KEY_ROL);
     if (rolGuardado === "DESTINATARIO" || rolGuardado === "REMITENTE") {
         return rolGuardado;
     }
 
-    return obtenerCarnePGPLocal() ? "REMITENTE" : "DESTINATARIO";
+    return tieneCarne ? "REMITENTE" : "DESTINATARIO";
+}
+
+/**
+ * Conmuta automáticamente a REMITENTE cuando se crea o importa un Carné PGP,
+ * salvo que el usuario esté atendiendo un enlace ?track= o ?rol=DESTINATARIO.
+ */
+export function sincronizarRolTrasCambioCarne(navegarFn = null) {
+    const rol = detectarRolInicial(true);
+    return aplicarModoRolCliente(rol, navegarFn);
 }
 
 /**

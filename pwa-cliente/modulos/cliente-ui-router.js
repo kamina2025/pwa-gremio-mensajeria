@@ -23,7 +23,7 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
         return undefined;
     };
 
-    // 1. Montar constructor estructurado también en el Perfil Ciudadano
+    // 1. Montar constructor estructurado también en el Perfil Ciudadano (idempotente)
     const contenedorBuilderPerfil = document.getElementById("builder-perfil-direccion");
     if (contenedorBuilderPerfil && contenedorBuilderPerfil.children.length === 0) {
         montarConstructorDireccion({
@@ -52,6 +52,13 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             if (btnVista.tagName === "A") e.preventDefault();
             const vista = btnVista.getAttribute("data-vista");
             ejecutarHandler("navegarVista", vista);
+            document.querySelectorAll("[data-vista]").forEach((el) => {
+                if (el.getAttribute("data-vista") === vista) {
+                    el.setAttribute("aria-current", "page");
+                } else {
+                    el.removeAttribute("aria-current");
+                }
+            });
             return;
         }
 
@@ -63,6 +70,11 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
 
         const btnAccion = e.target.closest("[data-action]");
         if (!btnAccion) return;
+
+        // Ignorar acciones internas gestionadas por widgets autónomos (ej. Carné Digital WoT)
+        if (btnAccion.closest("#macondo-perfil-universal, [data-wot-widget], [data-router-ignore]")) {
+            return;
+        }
 
         const accion = btnAccion.getAttribute("data-action");
         const mapaAcciones = {

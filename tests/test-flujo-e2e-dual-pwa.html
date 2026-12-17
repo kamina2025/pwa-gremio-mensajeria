@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Test E2E Dual Modalidad (Envío Directo + Shopper/Antifraude) — Protocolo Macondo</title>
+    <title>Test E2E Dual Modalidad (Envío Directo + Cierre Estricto + Shopper/WoT/Antifraude) — Protocolo Macondo</title>
     <style>
         :root {
             --bg: #070b10;
@@ -82,7 +82,7 @@
         }
         .workspace {
             display: grid;
-            grid-template-columns: 380px 1fr 1fr 1fr;
+            grid-template-columns: 390px 1fr 1fr 1fr;
             gap: 8px;
             padding: 8px;
             height: 100%;
@@ -141,10 +141,10 @@
 </head>
 <body>
     <header>
-        <div class="titulo">🧪 SUITE E2E DUAL // MODO 1: ENVÍO DIRECTO + MODO 2: SHOPPER / VOUCHER / ANTIFRAUDE TRANSFERENCIA</div>
+        <div class="titulo">🧪 SUITE E2E DUAL // ENVÍO DIRECTO + CIERRE ESTRICTO + SHOPPER / WoT GUARD / VOUCHER / ANTIFRAUDE</div>
         <div class="controles">
             <span id="estado-global-e2e" style="font-size:0.75rem; color:var(--cyan);">[LISTO_PARA_OPERACION_DUAL]</span>
-            <button id="btn-iniciar-test-e2e" type="button">▶ SIMULAR AMBAS MODALIDADES (16 PASOS)</button>
+            <button id="btn-iniciar-test-e2e" type="button">▶ SIMULAR AMBAS MODALIDADES (18 PASOS)</button>
         </div>
     </header>
 
@@ -154,11 +154,11 @@
             <span id="badge-pgp-remitente" style="color:var(--green);">PGP: pendiente...</span>
         </div>
         <div class="chip-actor">
-            <span>🏍️ <strong>2. MENSAJERO:</strong> Kevin Custodio (Radar+Shopper+Antifraude)</span>
+            <span>🏍️ <strong>2. MENSAJERO:</strong> Kevin Custodio (WoT Guard + Cierre Estricto + Shopper)</span>
             <span id="badge-pgp-mensajero" style="color:var(--amber);">PGP: pendiente...</span>
         </div>
         <div class="chip-actor">
-            <span>📬 <strong>3. DESTINATARIO:</strong> Carlos Receptor (Recepción+Firma)</span>
+            <span>📬 <strong>3. DESTINATARIO:</strong> Carlos Receptor (Recepción + Co-Firma)</span>
             <span id="badge-pgp-destinatario" style="color:var(--purple);">PGP: pendiente...</span>
         </div>
     </section>
@@ -167,7 +167,7 @@
         <section class="columna">
             <div class="col-header">
                 <span>📋 BITÁCORA AUDITADA E2E</span>
-                <span id="contador-pasos-e2e">0 / 16</span>
+                <span id="contador-pasos-e2e">0 / 18</span>
             </div>
             <div id="log-e2e"></div>
         </section>
@@ -183,7 +183,7 @@
         <section class="columna">
             <div class="col-header mensajero">
                 <span>🏍️ 2. PWA MENSAJERO (CUSTODIO)</span>
-                <span>Checklist Shopper + Voucher + Candado</span>
+                <span>WoT Guard + Checklist + Voucher + Candado</span>
             </div>
             <iframe id="frame-pwa-mensajero" src="../pwa-mensajero/index2.html?e2e_actor=mensajero" title="PWA Mensajero"></iframe>
         </section>
@@ -191,7 +191,7 @@
         <section class="columna">
             <div class="col-header destinatario">
                 <span>📬 3. PWA CLIENTE (DESTINATARIO)</span>
-                <span>Destino · Firma Cierre</span>
+                <span>Destino · Co-Firma Cierre</span>
             </div>
             <iframe id="frame-pwa-destinatario" src="../pwa-cliente/index.html?rol=destinatario&e2e_actor=destinatario" title="PWA Cliente Destinatario"></iframe>
         </section>

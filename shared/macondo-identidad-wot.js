@@ -5,6 +5,7 @@
 
 (function () {
     let modulosPromise = null;
+    let ultimaSincronizacionArbolTs = 0;
 
     function cargarModulosIdentidad() {
         if (!modulosPromise) {
@@ -33,6 +34,15 @@
                 });
         }
         return modulosPromise;
+    }
+
+    function emitirEventoCarneActualizado(carne, origen = "SISTEMA") {
+        if (typeof window === "undefined") return;
+        window.dispatchEvent(
+            new CustomEvent("macondo:carne-actualizado", {
+                detail: { carne, origen }
+            })
+        );
     }
 
     function obtenerCarneNormalizado() {
@@ -66,7 +76,13 @@
                 };
             }
 
-            cargarModulosIdentidad().then((m) => m.sincronizarHumanidadConArbol()).catch(() => {});
+            const ahora = Date.now();
+            if (ahora - ultimaSincronizacionArbolTs > 15000) {
+                ultimaSincronizacionArbolTs = ahora;
+                cargarModulosIdentidad()
+                    .then((m) => m.sincronizarHumanidadConArbol?.())
+                    .catch(() => {});
+            }
             return c;
         } catch (err) {
             console.error("❌ [WOT_IDENTIDAD]: Error normalizando MACONDO_MI_CEDULA:", err);
@@ -196,8 +212,20 @@
                     ],
                     puntosConfianza: 5
                 });
+
+                // Cerrar Mita únicamente si existe una Mita restaurativa activa pendiente
                 if (typeof m.completarMitaRestaurativa === "function") {
-                    m.completarMitaRestaurativa(0);
+                    const ledger = JSON.parse(localStorage.getItem("MACONDO_MINGA_MITA_LEDGER") || "[]");
+                    const idxMitaPendiente = Array.isArray(ledger)
+                        ? ledger.findIndex(
+                              (item) =>
+                                  item?.payload?.tipo === "MITA_RESTAURATIVA" &&
+                                  item?.payload?.estado !== "REPARADO_SIN_MANCHA"
+                          )
+                        : -1;
+                    if (idxMitaPendiente >= 0) {
+                        await m.completarMitaRestaurativa(idxMitaPendiente);
+                    }
                 }
                 mingaAcreditada = true;
             }
@@ -224,14 +252,19 @@
                 carne.direccion = String(params.direccion).trim();
                 localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carne));
             }
-            return carne;
+            const normalizado = obtenerCarneNormalizado() || carne;
+            emitirEventoCarneActualizado(normalizado, "CREACION");
+            return normalizado;
         },
         exportarCopiaSeguridad: async (pin) => {
             return (await cargarModulosIdentidad()).exportarCopiaSeguridad(pin);
         },
         importarCopiaSeguridad: async (json, pin) => {
             const m = await cargarModulosIdentidad();
-            return m.importarCopiaSeguridad(json, pin, () => m.sincronizarHumanidadConArbol());
+            const res = await m.importarCopiaSeguridad(json, pin, () => m.sincronizarHumanidadConArbol());
+            const normalizado = obtenerCarneNormalizado() || res;
+            emitirEventoCarneActualizado(normalizado, "IMPORTACION");
+            return normalizado;
         },
         firmarDeclaracionLocal: async (datos) => {
             const m = await cargarModulosIdentidad();

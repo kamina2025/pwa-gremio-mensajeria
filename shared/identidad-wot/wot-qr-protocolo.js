@@ -17,6 +17,16 @@ import {
 import { leerCarneBase } from "./wot-identidad-respaldo.js";
 import { registrarEncuentroHumano, emitirAvalConfianza } from "./wot-arbol-humanidad.js";
 
+function emitirCarneActualizadoQR(carne, origen) {
+    if (typeof window !== "undefined") {
+        window.dispatchEvent(
+            new CustomEvent("macondo:carne-actualizado", {
+                detail: { carne, origen }
+            })
+        );
+    }
+}
+
 export async function generarPayloadQRMacondo(tipoActo = "AVAL_ARBOL", meta = {}, ttlSegundos = 180) {
     const carne = leerCarneBase();
     const privBase64 = localStorage.getItem(STORAGE_KEYS_MACONDO.LLAVE_PRIVADA);
@@ -108,7 +118,6 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
         if (sig !== esperada) {
             throw new Error("Firma digital LAN inválida: el QR fue alterado.");
         }
-        console.warn("⚠️ [WOT_QR]: QR verificado en modo contingencia HTTP/LAN sin WebCrypto SSL.");
         firmaVerificada = true;
     } else {
         if (!soportaWebCryptoSeguro()) {
@@ -142,10 +151,11 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
     localStorage.setItem(STORAGE_KEYS_MACONDO.QR_NONCES, JSON.stringify(nonces));
 
     if (paquete.op === "HUMANIDAD_VIVA" || paquete.op === "AVAL_ARBOL") {
+        const rolEmitido = String(paquete.rol || "VECINO").toUpperCase();
         await emitirAvalConfianza({
             codigoDestino: paquete.iss,
             nombreDestino: paquete.nom,
-            rolRed: paquete.rol || "VECINO",
+            rolRed: rolEmitido,
             nivelConocimiento: "RESPALDO_PLENO",
             verificadoQr: true,
             comentario: paquete.meta?.nota || "Humanidad y confianza verificadas por QR"
@@ -154,13 +164,18 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
         await registrarEncuentroHumano({
             codigoCompanero: paquete.iss,
             nombreCompanero: paquete.nom,
+            rolRed: rolEmitido,
             contexto: `Verificación presencial por QR (${paquete.meta?.sector || "En persona"})`,
             omitirAutoSyncArbol: true
         });
 
+        const carneActualizada = leerCarneBase();
+        emitirCarneActualizadoQR(carneActualizada, "QR_AVAL");
+
         return {
             ok: true,
             op: "AVAL_ARBOL",
+            tipoActo: "AVAL_ARBOL",
             firmaVerificada,
             mensaje: `🌳💗 ¡${paquete.nom} (${paquete.iss}) avalado y conectado en Órbita 1 de tu Árbol de Confianza!`
         };
@@ -197,11 +212,15 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
             miCarne.reputacion.cumplimiento_operativo = Math.min(100, (miCarne.reputacion.cumplimiento_operativo || 90) + 8);
         }
         miCarne.humanidad.nivel_humanidad = Math.min(100, (miCarne.humanidad.nivel_humanidad || 70) + 3);
+        miCarne.humanidad.ultimo_pulso_vivo = new Date().toISOString();
         localStorage.setItem(STORAGE_KEYS_MACONDO.IDENTIDAD, JSON.stringify(miCarne));
+
+        emitirCarneActualizadoQR(miCarne, paquete.op);
 
         return {
             ok: true,
             op: paquete.op,
+            tipoActo: paquete.op,
             firmaVerificada,
             mensaje: esMinga
                 ? `🌱 ¡Minga "${titulo}" validada por QR con ${paquete.nom}! +5% Confianza.`

@@ -141,6 +141,20 @@
         }
     }
 
+    function decodificarTokenQRPayload(tokenRaw) {
+        if (!String(tokenRaw || "").startsWith("MCNQR1.")) return null;
+        try {
+            const b64Url = tokenRaw.split(".")[1] || "";
+            const b64 = b64Url.replace(/-/g, "+").replace(/_/g, "/");
+            const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+            const bin = atob(padded);
+            const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+            return JSON.parse(new TextDecoder().decode(bytes));
+        } catch {
+            return null;
+        }
+    }
+
     /**
      * Sincroniza encuentro humano + aval + rol de red en almacenamiento local sin sobrescribir roles ya resueltos
      */
@@ -163,14 +177,9 @@
         if (!reg?.payload) return;
 
         if (String(reg.payload.para_codigo || "").startsWith("MCNQR1.")) {
-            try {
-                const b64 = reg.payload.para_codigo.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-                const parsed = JSON.parse(atob(b64));
-                if (parsed?.iss) reg.payload.para_codigo = parsed.iss;
-                if (parsed?.rol && !reg.payload.rol_red) reg.payload.rol_red = parsed.rol;
-            } catch {
-                // Mantener valor original si el token no es decodificable
-            }
+            const parsed = decodificarTokenQRPayload(reg.payload.para_codigo);
+            if (parsed?.iss) reg.payload.para_codigo = String(parsed.iss).toUpperCase();
+            if (parsed?.rol && !reg.payload.rol_red) reg.payload.rol_red = String(parsed.rol).toUpperCase();
         }
 
         if (rolRedPorDefecto && (!reg.payload.rol_red || codigoDestino)) {
@@ -185,6 +194,68 @@
         } catch {
             // Ignorar fallo de escritura
         }
+    }
+
+    function construirTarjetaGobernanzaKeyserver(ui, carne, rol, esCyber) {
+        const { escapeHTML } = ui;
+        const estadoWoT = window.MacondoWoTKeyserver?.obtenerEstadoPropioEvaluado
+            ? window.MacondoWoTKeyserver.obtenerEstadoPropioEvaluado()
+            : null;
+
+        const etiquetaNivel = escapeHTML(
+            estadoWoT?.etiqueta || (rol === "MENSAJERO" ? "Mensajero Iniciado" : "Cliente Nivel 1")
+        );
+        const progresoPct = Math.max(0, Math.min(100, Number(estadoWoT?.siguienteNivel?.progresoPct ?? 10)));
+        const faltanteTxt = escapeHTML(
+            estadoWoT?.siguienteNivel?.faltante || "Sincroniza con la red para actualizar firmas"
+        );
+        const enMita = Boolean(estadoWoT?.mita?.enMita);
+        const esCertificador = Boolean(estadoWoT?.esCertificador);
+        const codigo = encodeURIComponent(carne?.codigo || carne?.id_firma_nodal || "");
+
+        const alertaMitaHTML = enMita
+            ? `<div class="mcn-lista-item" style="border-left-color: var(--mcn-amber); background: rgba(245, 158, 11, 0.12); margin-bottom: 10px;">
+                   <strong style="color: var(--mcn-amber);">⚠️ Mita Activa (${Number(estadoWoT.mita.diasRestantes || 0)} días restantes)</strong><br>
+                   <span style="font-size:0.8rem;">${escapeHTML(estadoWoT.mita.motivo || "Reparación pendiente")}. Completa tus tareas restaurativas para recuperar tu rango.</span>
+               </div>`
+            : "";
+
+        const badgeCertificador = esCertificador
+            ? `<span class="mcn-badge" style="border-color: var(--mcn-amber); color: var(--mcn-amber);">🏅 CERTIFICADOR</span>`
+            : `<span class="mcn-badge" style="border-color: var(--mcn-accent-soft); color: var(--mcn-accent-soft);">⚖️ AUDITOR MINGA</span>`;
+
+        return `
+            <div class="mcn-card" style="border-left-color: var(--mcn-accent-soft);">
+                <div class="mcn-titulo">
+                    <span>🎖️ ${esCyber ? "_RANGO_Y_ARBOL_COMUNITARIO" : "Rango y Gobernanza en la Red"}</span>
+                    ${badgeCertificador}
+                </div>
+
+                <p class="mcn-subtitulo" style="margin-bottom: 6px;">
+                    Nivel actual: <strong style="color: var(--mcn-accent);">${etiquetaNivel}</strong>
+                </p>
+
+                ${alertaMitaHTML}
+
+                <div class="mcn-barra-progreso-bg">
+                    <div class="mcn-barra-progreso-fill" style="width: ${progresoPct}%;"></div>
+                </div>
+                <p class="mcn-subtitulo" style="font-size: 0.78rem; margin-bottom: 12px;">
+                    Siguiente meta (${progresoPct}%): <strong>${faltanteTxt}</strong>
+                </p>
+
+                <div class="mcn-grid-2" style="margin-bottom: 0;">
+                    <a href="../pwa-explorador-wot/index.html?nodo=${codigo}"
+                       class="mcn-btn mcn-btn-primario"
+                       style="text-decoration: none; text-align: center;">
+                        🌳 ${esCyber ? "_ABRIR_EXPLORADOR_ARBOL_WOT" : "Explorar Árbol de la Comunidad"}
+                    </a>
+                    <button type="button" class="mcn-btn mcn-btn-secundario" data-action="sincronizar-keyserver">
+                        🔄 ${esCyber ? "_SINCRONIZAR_KEYSERVER" : "Sincronizar Firmas"}
+                    </button>
+                </div>
+            </div>
+        `;
     }
 
     async function renderizarInterfazCarneMacondo(contenedorId, opciones = {}) {
@@ -330,8 +401,10 @@
         const proposito = escapeHTML(carne.humanidad?.proposito || "Trato digno y apoyo mutuo en mi barrio");
 
         const arbolSVG = construirArbolConfianzaSVG(carne, avales, esCyber);
+        const tarjetaGobernanza = construirTarjetaGobernanzaKeyserver(ui, carne, rol, esCyber);
 
         const opcionesRolesForm = Object.entries(ROLES_RED_CONFIANZA)
+            .filter(([k]) => k !== "NEGOCIO")
             .map(([k, v]) => `<option value="${k}">${v.icono} ${v.titulo}</option>`)
             .join("");
 
@@ -592,6 +665,9 @@
                     ${htmlMingaMita}
                 </div>
             </details>
+
+            <!-- TARJETA 4: GOBERNANZA Y KEYSERVER WOT -->
+            ${tarjetaGobernanza}
         `;
 
         // Persistir estado abierto/cerrado de cada acordeón
@@ -620,19 +696,17 @@
         document.getElementById("mcn-minga-plantilla").onchange = (e) => aplicarPlantillaMinga(e.target.value);
         document.getElementById("mcn-mita-plantilla").onchange = (e) => aplicarPlantillaMita(e.target.value);
 
-        // Delegación centralizada de clics
-        contenedor.onclick = async (e) => {
-            const el = e.target.closest("[data-action]");
-            if (!el) return;
-
+        const manejarAccionElemento = async (el) => {
             const action = el.dataset.action;
             if (action === "abrir-qr") {
                 await abrirModalActoQRMacondo(
                     el.dataset.modo || "GENERAR",
                     el.dataset.acto || "AVAL_ARBOL",
                     el.dataset.titulo ? { titulo: el.dataset.titulo } : {},
-                    async () => {
-                        enriquecerUltimoAvalConRol(null, "VECINO", true);
+                    async (resQR) => {
+                        if (!resQR?.tipoActo || resQR.tipoActo === "AVAL_ARBOL" || resQR.tipoActo === "HUMANIDAD_VIVA") {
+                            enriquecerUltimoAvalConRol(null, "VECINO", true);
+                        }
                         await renderizarInterfazCarneMacondo(contenedor.id, { rol, onCarneListo });
                     }
                 );
@@ -657,12 +731,41 @@
                 const idx = Number(el.dataset.idx);
                 const listaActual = leerJSONStorage("MACONDO_WOT_CONFIANZA", []);
                 renderizarDetalleNodo(listaActual[idx], idx, document.getElementById("mcn-detalle-nodo-seleccionado"));
+            } else if (action === "sincronizar-keyserver") {
+                el.disabled = true;
+                try {
+                    if (window.MacondoWoTKeyserver?.registrarNodoEnKeyserver) {
+                        await window.MacondoWoTKeyserver.registrarNodoEnKeyserver();
+                    }
+                    if (window.MacondoWoTKeyserver?.sincronizarGrafoCompleto) {
+                        await window.MacondoWoTKeyserver.sincronizarGrafoCompleto(true);
+                    }
+                    await renderizarInterfazCarneMacondo(contenedor.id, { rol, onCarneListo });
+                } catch (err) {
+                    alert(err?.message || "No se pudo sincronizar con el Keyserver.");
+                    el.disabled = false;
+                }
             }
+        };
+
+        // Delegación centralizada de clics y teclado accesible (SVG nodos)
+        contenedor.onclick = async (e) => {
+            const el = e.target.closest("[data-action]");
+            if (!el) return;
+            await manejarAccionElemento(el);
+        };
+
+        contenedor.onkeydown = async (e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            const el = e.target.closest('[role="button"][data-action]');
+            if (!el) return;
+            e.preventDefault();
+            await manejarAccionElemento(el);
         };
 
         // Delegación de cambios en checklists y edición de rol/órbita en el árbol
         contenedor.onchange = async (e) => {
-           const chk = e.target.closest('[data-action="toggle-check"]');
+            const chk = e.target.closest('[data-action="toggle-check"]');
             if (chk) {
                 chk.disabled = true;
                 const res = await window.MacondoIdentidad.alternarPasoChecklistMingaMita(
@@ -722,8 +825,8 @@
 
                 if (typeof window.MacondoIdentidad.registrarEncuentroHumano === "function") {
                     await window.MacondoIdentidad.registrarEncuentroHumano({
-                        conCodigo: codigoDestino,
-                        conNombre: nombreDestino,
+                        codigoCompanero: codigoDestino,
+                        nombreCompanero: nombreDestino,
                         contexto: `Aval en red (${ROLES_RED_CONFIANZA[rolRed]?.corto || rolRed})`
                     }).catch(() => {});
                 }
@@ -780,8 +883,10 @@
     window.abrirModalActoQRMacondo = async (modoInicial, tipoActo, meta, contenedorId, rol) => {
         const ui = await cargarSubmodulos();
         ui.inyectarEstilosPerfilUniversal();
-        return ui.abrirModalActoQRMacondo(modoInicial, tipoActo, meta, async () => {
-            enriquecerUltimoAvalConRol(null, "VECINO", true);
+        return ui.abrirModalActoQRMacondo(modoInicial, tipoActo, meta, async (resQR) => {
+            if (!resQR?.tipoActo || resQR.tipoActo === "AVAL_ARBOL" || resQR.tipoActo === "HUMANIDAD_VIVA") {
+                enriquecerUltimoAvalConRol(null, "VECINO", true);
+            }
             if (contenedorId) await renderizarInterfazCarneMacondo(contenedorId, { rol });
         });
     };

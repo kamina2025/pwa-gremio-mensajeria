@@ -55,12 +55,120 @@ const CLAVE_POOL_LOCAL = "MACONDO_POOL";
 const CLAVE_TRANSITO_LOCAL = "MACONDO_TRANSITO_LOCAL";
 const CLAVE_FINALIZADOS_LOCAL = "MACONDO_FINALIZADOS_LOCAL";
 
+let sincronizacionPoolEnCurso = false;
+const pedidosBloqueadosLogueados = new Set();
+
 export { validarGeocercaYNotificarPresencia };
+
+// =============================================================================
+// GUARDA DE MODALIDAD SHOPPER SEGÚN NIVEL WoT (FAIL-CLOSED)
+// =============================================================================
+
+function esPedidoShopper(lote) {
+    if (!lote || typeof lote !== "object") return false;
+    const subMod = String(lote.subModalidad || lote.modalidad || "").trim().toUpperCase();
+    const tareas = lote.shopper?.tareas;
+    const tieneTareas = Array.isArray(tareas)
+        ? tareas.length > 0
+        : Boolean(tareas && typeof tareas === "object" && Object.keys(tareas).length > 0);
+
+    return (
+        subMod.includes("SHOPPER") ||
+        lote.shopper?.habilitado === true ||
+        Number(lote.liquidacion?.recargo_shopper_tareas_cop || 0) > 0 ||
+        tieneTareas
+    );
+}
+
+function obtenerEstadoWoTMensajero(codigoMcn = "") {
+    const ks = typeof window !== "undefined" ? window.MacondoWoTKeyserver : null;
+    if (!ks) return null;
+
+    const codigo = String(codigoMcn || "").trim().toUpperCase();
+    try {
+        if (typeof ks.evaluarNodoEnGrafo === "function" && codigo) {
+            const evaluado = ks.evaluarNodoEnGrafo(codigo);
+            if (evaluado) return evaluado;
+        }
+        if (typeof ks.obtenerEstadoPropioEvaluado === "function") {
+            return ks.obtenerEstadoPropioEvaluado();
+        }
+    } catch (err) {
+        console.warn("⚠️ [GUARDA_SHOPPER]: Error evaluando nodo en MacondoWoTKeyserver:", err);
+    }
+    return null;
+}
+
+function registrarBloqueoUnaVez(lote, nivel, motivo, origen) {
+    const claveLog = `${lote?.id || "SIN_ID"}:${nivel}:${motivo}`;
+    if (!pedidosBloqueadosLogueados.has(claveLog)) {
+        pedidosBloqueadosLogueados.add(claveLog);
+        console.warn(
+            `⛔ [GUARDA_SHOPPER]: Pedido ${lote?.id || "(sin id)"} bloqueado por ${origen} -> ${motivo}`
+        );
+    }
+}
+
+function evaluarElegibilidadModalidad(lote, codigoCustodio = "") {
+    if (!esPedidoShopper(lote)) {
+        return { permitido: true, motivo: "MODALIDAD_ESTANDAR" };
+    }
+
+    // 1. Prioridad: compuerta oficial MacondoWoTGuard (shared/wot-keyserver/wot-permisos-guard.js)
+    const guard = typeof window !== "undefined" ? window.MacondoWoTGuard : null;
+    if (guard && typeof guard.puedeMensajeroTomarContrato === "function") {
+        try {
+            const check = guard.puedeMensajeroTomarContrato(lote);
+            if (check && check.permitido === false) {
+                const estado = obtenerEstadoWoTMensajero(codigoCustodio);
+                const nivel = String(estado?.nivelId || "INICIADO").trim().toUpperCase();
+                const motivo = check.motivo || "BLOQUEADO_WOT_GUARD";
+                registrarBloqueoUnaVez(lote, nivel, motivo, "MacondoWoTGuard");
+                return { permitido: false, nivel, motivo };
+            }
+            if (check && check.permitido === true) {
+                return {
+                    permitido: true,
+                    nivel: String(check.rangoActual || "AUTORIZADO").trim().toUpperCase(),
+                    motivo: "SHOPPER_AUTORIZADO"
+                };
+            }
+        } catch (err) {
+            console.warn("⚠️ [GUARDA_SHOPPER]: Error en MacondoWoTGuard.puedeMensajeroTomarContrato:", err);
+        }
+    }
+
+    // 2. Respaldo directo contra MacondoWoTKeyserver real (fail-closed)
+    const estado = obtenerEstadoWoTMensajero(codigoCustodio);
+    const nivel = String(estado?.nivelId || "INICIADO").trim().toUpperCase();
+    const tienePermisoShopper = Array.isArray(estado?.permisos)
+        ? estado.permisos.includes("MODO_SHOPPER")
+        : false;
+
+    if (!estado || !tienePermisoShopper) {
+        const motivo = estado?.mita?.enMita
+            ? `Degradado temporalmente por Mita (${estado.mita.diasRestantes} días restantes).`
+            : `Nivel actual (${estado?.etiqueta || nivel}) sin permiso MODO_SHOPPER.`;
+        registrarBloqueoUnaVez(lote, nivel, motivo, codigoCustodio || "mensajero");
+        return { permitido: false, nivel, motivo };
+    }
+
+    return {
+        permitido: true,
+        nivel,
+        motivo: "SHOPPER_AUTORIZADO"
+    };
+}
+
+// =============================================================================
+// POOL, CUSTODIA, TRÁNSITO Y FINALIZADOS
+// =============================================================================
 
 export async function sincronizarYRenderizarPool() {
     const contenedor = document.getElementById("pool-pedidos-dinamico");
-    if (!contenedor) return;
+    if (!contenedor || sincronizacionPoolEnCurso) return;
 
+    sincronizacionPoolEnCurso = true;
     const btnActualizar = document.getElementById("btn-actualizar-pool");
     if (btnActualizar) btnActualizar.disabled = true;
 
@@ -83,28 +191,62 @@ export async function sincronizarYRenderizarPool() {
         }
 
         const gpsMensajero = await obtenerGpsMensajeroActual();
+        const custodio = obtenerIdentidadCustodioActivo();
+        const codigoCustodio = String(custodio?.codigo || "").trim().toUpperCase();
+
         const entradas = Object.entries(poolRaw || {});
-        const candidatos = entradas
+        const candidatosBase = entradas
             .map(([key, raw]) => (raw && typeof raw === "object" ? normalizarContratoMacondo(raw, key) : null))
             .filter((lote) => lote && (lote.estado === "POOL_DISPONIBLE" || !lote.estado));
+
+        // Barrera 1: Clasificar elegibles vs. bloqueados por modalidad (sin ocultar los bloqueados en la UI)
+        const candidatosElegibles = [];
+        const candidatosBloqueados = [];
+
+        for (const lote of candidatosBase) {
+            const evalMod = evaluarElegibilidadModalidad(lote, codigoCustodio);
+            if (evalMod.permitido) {
+                candidatosElegibles.push(lote);
+            } else {
+                candidatosBloqueados.push({
+                    ...lote,
+                    _bloqueoModalidad: evalMod
+                });
+            }
+        }
 
         let disponibles = [];
 
         if (typeof window.filtrarPedidosVisiblesEnRadar === "function") {
-            const evaluados = await window.filtrarPedidosVisiblesEnRadar(candidatos, gpsMensajero);
+            // Solo los elegibles pueden disparar alerta/notificador forzoso en el radar
+            const evaluados = await window.filtrarPedidosVisiblesEnRadar(candidatosElegibles, gpsMensajero);
             disponibles = evaluados.map((ev) => ({
                 ...ev.pedido,
                 _radarMeta: ev
             }));
         } else {
-            disponibles = candidatos.sort(
+            disponibles = candidatosElegibles.sort(
                 (a, b) => new Date(b.fechaCreacion || 0) - new Date(a.fechaCreacion || 0)
             );
         }
 
+        const listaParaRender = [
+            ...disponibles,
+            ...candidatosBloqueados.sort(
+                (a, b) => new Date(b.fechaCreacion || 0) - new Date(a.fechaCreacion || 0)
+            )
+        ];
+
         actualizarBadgesEstadoPool(sincronizadoEnVivo, disponibles.length);
-        renderizarListaPoolDOM(contenedor, disponibles);
+
+        const badgeContador = document.getElementById("badge-pool-contador");
+        if (badgeContador && candidatosBloqueados.length > 0) {
+            badgeContador.textContent = `${disponibles.length} DISPONIBLE${disponibles.length === 1 ? "" : "S"} · ${candidatosBloqueados.length} 🔒`;
+        }
+
+        renderizarListaPoolDOM(contenedor, listaParaRender);
     } finally {
+        sincronizacionPoolEnCurso = false;
         if (btnActualizar) btnActualizar.disabled = false;
     }
 }
@@ -140,10 +282,11 @@ export async function inyectarContratoEnRutaActiva(contratoEnTransito) {
 }
 
 export async function procesarCustodiaPorId(idLote) {
+    const estaOnline = window.estaOnline !== undefined ? window.estaOnline : navigator.onLine;
     const poolLocal = leerDiccionarioLocalSeguro(CLAVE_POOL_LOCAL);
     let hallado = buscarContratoEnDiccionario(poolLocal, idLote);
 
-    if (!hallado && navigator.onLine) {
+    if (!hallado && estaOnline) {
         const claveFirebase = obtenerClaveContratoFirebase(idLote);
         const remoto = claveFirebase ? await leerRegistroFirebase(NODO_POOL, claveFirebase).catch(() => null) : null;
         if (remoto && typeof remoto === "object") {
@@ -165,6 +308,19 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
     const normalizado = normalizarContratoMacondo(loteObjeto, idLote);
     const claveFirebase = obtenerClaveContratoFirebase(normalizado.id);
     const custodio = obtenerIdentidadCustodioActivo();
+    const codigoCustodio = String(custodio.codigo || "").trim().toUpperCase();
+
+    // Barrera 2: Validar elegibilidad de modalidad Shopper antes de migrar a /transito_pedidos
+    const chequeoModalidad = evaluarElegibilidadModalidad(normalizado, codigoCustodio);
+    if (!chequeoModalidad.permitido) {
+        alert(
+            `⛔ Pedido ${normalizado.id} en modalidad SHOPPER.\n\n` +
+                `Tu nivel actual (${chequeoModalidad.nivel}) aún no está habilitado para tomar compras/tareas Shopper.\n` +
+                `Sigue completando pedidos Exprés sin incidentes para ascender a Mensajero Aprendiz (3 firmas únicas).`
+        );
+        await sincronizarYRenderizarPool();
+        return false;
+    }
 
     if (estaOnline) {
         try {
@@ -185,7 +341,9 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
         estado: "TRANSITO",
         transportador: custodio.etiqueta,
         transportadorNombre: custodio.nombre,
-        transportadorCodigo: custodio.codigo,
+        transportadorCodigo: codigoCustodio,
+        mensajeroCodigo: codigoCustodio,
+        custodioCodigo: codigoCustodio,
         fechaTransito: new Date().toISOString()
     };
 
@@ -197,6 +355,8 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
     const transitoLocal = leerDiccionarioLocalSeguro(CLAVE_TRANSITO_LOCAL);
     transitoLocal[claveFirebase] = loteEnTransito;
     guardarDiccionarioLocalSeguro(CLAVE_TRANSITO_LOCAL, transitoLocal);
+
+    window.limpiarNotificacionForzosoPedido?.(normalizado.id);
 
     if (!estaOnline) {
         console.log(`📴 [OFFLINE_CUSTODY]: Contrato ${normalizado.id} asignado en modo offline por ${custodio.etiqueta}.`);
@@ -237,11 +397,13 @@ export async function alternarTareaShopperEnParada(idParada, indiceTarea, comple
     const tareas = obtenerTareasShopperNormalizadas(parada);
     if (!tareas[indiceTarea]) return false;
 
-    const nuevoEstado = Boolean(completada) ? "COMPLETADO" : "PENDIENTE";
+    const marcada = Boolean(completada);
+    const nuevoEstado = marcada ? "COMPLETADO" : "PENDIENTE";
     tareas[indiceTarea] = {
         ...tareas[indiceTarea],
-        completada: Boolean(completada),
-        estadoItem: nuevoEstado
+        completada: marcada,
+        estadoItem: nuevoEstado,
+        ...(marcada ? { novedad: false, motivoNovedad: "", notaNovedad: "" } : {})
     };
 
     const resumen = resumirChecklistShopper(tareas);

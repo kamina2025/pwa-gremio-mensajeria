@@ -258,7 +258,35 @@ export async function sincronizarBarraInferiorMapa(...args) {
 }
 
 export async function confirmarFinalizacionConPGPYFoto(...args) {
-    return await confirmarCierreBase(...args);
+    const ctxPrevio = await obtenerContextoPedidoActivo();
+    const res = await confirmarCierreBase(...args);
+
+    // Respaldo de emisión WoT si el cierre base completó sin pasar por ejecutarCierreContratoUnificado
+    if (
+        res &&
+        typeof window.liquidarEntregaEnAsfalto !== "function" &&
+        typeof window.MacondoWoTKeyserver?.publicarAristaFirmada === "function"
+    ) {
+        const parada = ctxPrevio?.paradaRecogida || ctxPrevio?.paradaEntrega || {};
+        const destinoCodigo = String(
+            parada.emisorCodigoMcn || parada.handshakePgp?.emisor_codigo || parada.destinatarioCodigoMcn || ""
+        )
+            .trim()
+            .toUpperCase();
+
+        if (destinoCodigo.startsWith("MCN-")) {
+            await window.MacondoWoTKeyserver
+                .publicarAristaFirmada({
+                    destinoCodigo,
+                    tipo: "SERVICIO_LIMPIO",
+                    referenciaId: String(ctxPrevio?.contratoId || ""),
+                    nota: "Entrega completada desde HUD táctico pwa-mensajero"
+                })
+                .catch(() => null);
+        }
+    }
+
+    return res;
 }
 
 export {
@@ -307,34 +335,38 @@ if (typeof window !== "undefined") {
         mostrarModalVoucherExterno
     });
 
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", inicializarCicloVidaHUD, { once: true });
-    } else {
-        inicializarCicloVidaHUD();
-    }
+    if (!window.__HUD_MODO_PEDIDO_INIT__) {
+        window.__HUD_MODO_PEDIDO_INIT__ = true;
 
-    document.addEventListener("modulosCargados", () => {
-        engancharRenderMapa();
-        setTimeout(sincronizarBarraInferiorMapa, 150);
-    });
-
-    document.addEventListener("macondo:etapa-recogiendo", () => {
-        setTimeout(() => {
-            evaluarAperturaAutomaticaShopperEnRecogiendo(true);
-        }, 120);
-    });
-
-    document.addEventListener("macondo:ruta-actualizada", () => {
-        sincronizarBarraInferiorMapa();
-        const modal = document.getElementById("modal-tactico-pedido");
-        if (modal && modal.style.display === "flex") {
-            refrescarModalModoPedido();
+        if (document.readyState === "loading") {
+            document.addEventListener("DOMContentLoaded", inicializarCicloVidaHUD, { once: true });
+        } else {
+            inicializarCicloVidaHUD();
         }
-    });
 
-    document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") {
+        document.addEventListener("modulosCargados", () => {
+            engancharRenderMapa();
+            setTimeout(sincronizarBarraInferiorMapa, 150);
+        });
+
+        document.addEventListener("macondo:etapa-recogiendo", () => {
+            setTimeout(() => {
+                evaluarAperturaAutomaticaShopperEnRecogiendo(true);
+            }, 120);
+        });
+
+        document.addEventListener("macondo:ruta-actualizada", () => {
             sincronizarBarraInferiorMapa();
-        }
-    });
+            const modal = document.getElementById("modal-tactico-pedido");
+            if (modal && modal.style.display === "flex") {
+                refrescarModalModoPedido();
+            }
+        });
+
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible") {
+                sincronizarBarraInferiorMapa();
+            }
+        });
+    }
 }

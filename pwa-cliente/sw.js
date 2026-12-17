@@ -1,11 +1,11 @@
 /**
  * PROTOCOLO MACONDO SOLAR - SERVICE WORKER LOCAL-FIRST
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/sw.js
- * Estrategia: App Shell Precache + Stale-While-Revalidate + Bypass Firebase RTDB & Geocoding
+ * Estrategia: App Shell Precache + WoT Keyserver + P2P Evidencia + Bypass Firebase RTDB
  */
 const CACHE_PREFIX = "macondo-cliente-solar-";
-const CACHE_NAME = `${CACHE_PREFIX}v2.8.1`;
-const PRECACHE_TIMEOUT_MS = 8000;
+const CACHE_NAME = `${CACHE_PREFIX}v2.9.2`;
+const PRECACHE_TIMEOUT_MS = 18000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
 const HOSTS_NETWORK_ONLY = [
@@ -15,7 +15,8 @@ const HOSTS_NETWORK_ONLY = [
   "openstreetmap.org",
   "overpass-api.de",
   "nominatim",
-  "photon.komoot.io"
+  "photon.komoot.io",
+  "basemaps.cartocdn.com"
 ];
 
 const CORE_ASSETS = [
@@ -56,10 +57,14 @@ const CORE_ASSETS = [
   "./vistas/perfil.html",
   "./vistas/config.html",
 
-  // Identidad Nodal Compartida y Motor QR Offline
+  // Identidad Nodal Compartida, Keyserver WoT y Canal P2P Offline
   "../shared/macondo-identidad-wot.js",
   "../shared/macondo-respaldo-ui.js",
   "../shared/macondo-perfil-carne-ui.js",
+  "../shared/p2p-evidencia-canal.js",
+  "../shared/wot-keyserver/wot-reglas-niveles.js",
+  "../shared/wot-keyserver/wot-firebase-sync.js",
+  "../shared/wot-keyserver/wot-permisos-guard.js",
   "../shared/carne-ui/arbol-confianza-svg.js",
   "../shared/carne-ui/carne-config-sanitizador.js",
   "../shared/carne-ui/carne-estilos.js",
@@ -85,7 +90,6 @@ async function fetchConTimeout(url, init = {}, timeoutMs = PRECACHE_TIMEOUT_MS) 
   }
 }
 
-// 1. Instalación y precaché tolerante del App Shell
 self.addEventListener("install", (event) => {
   console.log(`🌱 [SW_CLIENTE]: Instalando caché ${CACHE_NAME}...`);
 
@@ -94,7 +98,7 @@ self.addEventListener("install", (event) => {
       const resultados = await Promise.allSettled(
         CORE_ASSETS.map(async (url) => {
           const response = await fetchConTimeout(url, { cache: "reload" });
-          if (!response || !response.ok) {
+          if (!response || response.status !== 200) {
             throw new Error(`HTTP ${response ? response.status : "NO_RES"} en ${url}`);
           }
           await cache.put(url, response);
@@ -112,7 +116,6 @@ self.addEventListener("install", (event) => {
   );
 });
 
-// 2. Activación y limpieza de versiones obsoletas
 self.addEventListener("activate", (event) => {
   console.log(`☀️ [SW_CLIENTE]: Activando ${CACHE_NAME}...`);
   event.waitUntil(
@@ -138,9 +141,10 @@ self.addEventListener("message", (event) => {
   }
 });
 
-// 3. Interceptación de peticiones (Network-Only para Firebase/APIs + SWR para App Shell)
 self.addEventListener("fetch", (event) => {
+  if (event.request.cache === "only-if-cached" && event.request.mode !== "same-origin") return;
   if (event.request.method !== "GET") return;
+  if (event.request.headers.has("range")) return;
 
   const url = new URL(event.request.url);
   if (!url.protocol.startsWith("http")) return;
@@ -164,12 +168,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navegación HTML: soporta enlaces compartidos con ?track=, ?vista= y ?data= aun sin internet
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
         .then((networkRes) => {
-          if (networkRes && networkRes.ok && networkRes.type === "basic") {
+          if (networkRes && networkRes.status === 200 && networkRes.type === "basic") {
             const clone = networkRes.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", clone));
           }
@@ -189,7 +192,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Recursos estáticos (CSS, JS, fuentes): Stale-While-Revalidate
   const esOrigenLocal = url.origin === self.location.origin;
   const esOrigenCacheable = esOrigenLocal || ALLOWED_CDN_HOSTS.has(url.hostname);
 
@@ -198,7 +200,7 @@ self.addEventListener("fetch", (event) => {
       const fetchPromise = fetch(event.request)
         .then((networkResponse) => {
           const esTipoValido = networkResponse.type === "basic" || networkResponse.type === "cors";
-          if (networkResponse && networkResponse.ok && esOrigenCacheable && esTipoValido) {
+          if (networkResponse && networkResponse.status === 200 && esOrigenCacheable && esTipoValido) {
             const responseClone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
           }

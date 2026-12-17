@@ -22,6 +22,7 @@
         --accent-runner: #00e5ff;
         --accent-shop: #ffab00;
         --accent-bodega: #b388ff;
+        --accent-wot: #2de2e6;
       }
 
       * {
@@ -43,7 +44,7 @@
       }
 
       .container {
-        max-width: 1040px;
+        max-width: 1120px;
         margin: 0 auto;
         width: 100%;
       }
@@ -84,7 +85,7 @@
 
       .grid-terminales {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
         gap: 18px;
         margin-bottom: 32px;
       }
@@ -111,6 +112,7 @@
       .card-mensajero:hover { border-color: var(--accent-runner); }
       .card-negocios:hover { border-color: var(--accent-shop); }
       .card-bodega:hover { border-color: var(--accent-bodega); }
+      .card-wot:hover { border-color: var(--accent-wot); }
 
       .card-tag {
         font-family: monospace;
@@ -125,6 +127,7 @@
       .card-mensajero .card-tag { color: var(--accent-runner); }
       .card-negocios .card-tag { color: var(--accent-shop); }
       .card-bodega .card-tag { color: var(--accent-bodega); }
+      .card-wot .card-tag { color: var(--accent-wot); }
 
       .card-pwa h2 {
         font-size: 1.2rem;
@@ -150,6 +153,7 @@
       .card-mensajero .card-cta { color: var(--accent-runner); }
       .card-negocios .card-cta { color: var(--accent-shop); }
       .card-bodega .card-cta { color: var(--accent-bodega); }
+      .card-wot .card-cta { color: var(--accent-wot); }
 
       .reglas-bar {
         background: var(--bg-panel);
@@ -240,6 +244,18 @@
             </p>
           </div>
           <span class="card-cta">Abrir PWA Bodega &rarr;</span>
+        </a>
+
+        <a class="card-pwa card-wot" href="./pwa-explorador-wot/index.html">
+          <div>
+            <span class="card-tag">Web of Trust · Keyserver PGP</span>
+            <h2>Árbol WoT y Gobernanza</h2>
+            <p>
+              Explora ramas de confianza, verifica rutas entre miembros, participa en Mingas de
+              auditoría y ejerce voz y voto comunitario.
+            </p>
+          </div>
+          <span class="card-cta">Abrir Explorador WoT &rarr;</span>
         </a>
       </main>
 

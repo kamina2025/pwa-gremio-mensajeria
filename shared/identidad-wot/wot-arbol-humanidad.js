@@ -28,6 +28,7 @@ export function sincronizarHumanidadConArbol() {
             );
 
             if (!yaExiste) {
+                const rolDetectado = String(enc?.payload?.rol_red || "VECINO").toUpperCase();
                 grafo.unshift({
                     emisor_codigo: carne.codigo,
                     emisor_nombre: carne.nombre,
@@ -36,8 +37,8 @@ export function sincronizarHumanidadConArbol() {
                         tipo: "AVAL_CONFIANZA_WOT",
                         para_codigo: cod,
                         para_nombre: nom || "Compañero Macondo",
-                        rol_red: "VECINO",
-                        rol_destino: "VECINO",
+                        rol_red: rolDetectado,
+                        rol_destino: rolDetectado,
                         nivel: "RESPALDO_PLENO",
                         peso_otorgado: 7.2,
                         verificado_qr: true,
@@ -115,6 +116,7 @@ export async function registrarEncuentroHumano({
     conCodigo,
     nombreCompanero,
     conNombre,
+    rolRed = "VECINO",
     contexto = "Saludo y verificación en persona",
     omitirAutoSyncArbol = false
 }) {
@@ -123,6 +125,7 @@ export async function registrarEncuentroHumano({
 
     const codFinal = String(codigoCompanero || conCodigo || "ENCUENTRO_BARRIAL").trim().toUpperCase();
     const nomFinal = String(nombreCompanero || conNombre || "Vecino Macondo").trim();
+    const rolFinal = String(rolRed || "VECINO").trim().toUpperCase();
 
     if (codFinal && carne.codigo === codFinal) {
         throw new Error("El encuentro humano debe ser con otra persona de la red.");
@@ -133,6 +136,7 @@ export async function registrarEncuentroHumano({
             tipo: "ATESTIGUAMIENTO_HUMANO_VIVO",
             con_codigo: codFinal,
             con_nombre: nomFinal,
+            rol_red: rolFinal,
             contexto: String(contexto || "").trim()
         },
         carne
@@ -142,7 +146,7 @@ export async function registrarEncuentroHumano({
     historialHumano.unshift(encuentroFirmado);
     localStorage.setItem(STORAGE_KEYS_MACONDO.HUMANIDAD, JSON.stringify(historialHumano));
 
-    carne.humanidad.encuentros_cara_a_cara += 1;
+    carne.humanidad.encuentros_cara_a_cara = Number(carne.humanidad.encuentros_cara_a_cara || 0) + 1;
     carne.humanidad.nivel_humanidad = Math.min(100, (carne.humanidad.nivel_humanidad || 70) + 5);
     carne.humanidad.ultimo_pulso_vivo = new Date().toISOString();
     carne.reputacion.confianza_comunitaria = Math.min(100, (carne.reputacion.confianza_comunitaria || 60) + 2);
@@ -161,5 +165,12 @@ export function actualizarPropositoHumano(nuevoProposito) {
     carne.humanidad.proposito = String(nuevoProposito || "").trim();
     carne.humanidad.ultimo_pulso_vivo = new Date().toISOString();
     localStorage.setItem(STORAGE_KEYS_MACONDO.IDENTIDAD, JSON.stringify(carne));
+    if (typeof window !== "undefined") {
+        window.dispatchEvent(
+            new CustomEvent("macondo:carne-actualizado", {
+                detail: { carne, origen: "PROPOSITO" }
+            })
+        );
+    }
     return true;
 }

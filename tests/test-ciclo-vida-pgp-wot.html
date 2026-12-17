@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test E2E · Ciclo de Vida Carné PGP, Ascenso, Minga, Mita y Gobernanza (12 Fases)</title>
+  <style>
+    :root {
+      --bg: #080b10;
+      --panel: #111622;
+      --border: #243047;
+      --cyan: #00e5ff;
+      --green: #00e676;
+      --amber: #ffab00;
+      --red: #ff5252;
+      --purple: #b388ff;
+      --text: #e6edf3;
+      --muted: #8b9bb4;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 20px;
+      line-height: 1.45;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    header {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { margin: 0; font-size: 1.12rem; color: var(--cyan); }
+    .sub { font-size: 0.83rem; color: var(--muted); margin-top: 4px; }
+    .btn-run {
+      background: rgba(0, 230, 118, 0.14);
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 0.88rem;
+    }
+    .btn-run:disabled { opacity: 0.5; cursor: not-allowed; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+    .kpi-val { font-size: 1.4rem; font-weight: 800; font-family: monospace; color: var(--cyan); }
+    .kpi-lbl { font-size: 0.76rem; color: var(--muted); }
+    .fases-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .fase-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .fase-card.pass { border-left: 4px solid var(--green); }
+    .fase-card.fail { border-left: 4px solid var(--red); }
+    .fase-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      font-size: 0.87rem;
+      margin-bottom: 6px;
+    }
+    .tag {
+      font-family: monospace;
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .tag.pass { color: var(--green); border-color: var(--green); }
+    .tag.fail { color: var(--red); border-color: var(--red); }
+    .fase-desc { font-size: 0.8rem; color: var(--muted); }
+    .consola {
+      background: #05070a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      font-family: monospace;
+      font-size: 0.8rem;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .log-line { margin-bottom: 4px; }
+    .log-ok { color: var(--green); }
+    .log-err { color: var(--red); }
+    .log-warn { color: var(--amber); }
+    .log-info { color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>🧪 SUITE E2E · CICLO DE VIDA CARNÉ PGP, REGLAS RTDB, MINGA, MITA Y GOBERNANZA</h1>
+        <div class="sub">
+          Auditoría criptográfica real (ECDSA P-256 + SHA-256) con emulación estricta de reglas de seguridad Firebase RTDB.
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <a href="../pwa-explorador-wot/index.html" style="color:var(--cyan); font-size:0.82rem; font-family:monospace;">🌳 Abrir Explorador</a>
+        <button id="btn-iniciar-e2e" class="btn-run" onclick="ejecutarPruebaCicloVidaPGP()">▶ EJECUTAR AUDITORÍA (12 FASES)</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi"><div class="kpi-val" id="kpi-total">12</div><div class="kpi-lbl">Fases Auditadas</div></div>
+      <div class="kpi"><div class="kpi-val" id="kpi-pass" style="color:var(--green)">0</div><div class="kpi-lbl">Aprobadas (PASS)</div></div>
+      <div class="kpi"><div class="kpi-val" id="kpi-fail" style="color:var(--red)">0</div><div class="kpi-lbl">Fallidas (FAIL)</div></div>
+      <div class="kpi"><div class="kpi-val" id="kpi-nodo" style="color:var(--purple); font-size:1rem;">—</div><div class="kpi-lbl">Carné Sujeto E2E</div></div>
+    </section>
+
+    <section class="fases-grid" id="grid-resultados-fases"></section>
+
+    <section class="consola" id="consola-traza-e2e">
+      <div class="log-info">[LISTO] Pulsa "EJECUTAR AUDITORÍA (12 FASES)" para buscar bugs en reglas, permisos, ascenso y seguridad.</div>
+    </section>
+  </div>
+
+  <!-- MOTORES REALES DEL ECOSISTEMA -->
+  <script src="../shared/wot-keyserver/wot-reglas-niveles.js"></script>
+  <script src="../shared/wot-keyserver/wot-firebase-sync.js"></script>
+  <script src="../shared/wot-keyserver/wot-permisos-guard.js"></script>
+  <script src="../shared/p2p-evidencia-canal.js"></script>
+  <script src="./test-ciclo-vida-pgp-wot.js"></script>
+</body>
+</html>

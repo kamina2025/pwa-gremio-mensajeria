@@ -1,12 +1,12 @@
 /**
  * PROTOCOLO MACONDO - SERVICE WORKER LOCAL-FIRST
  * Ubicación: pwa-mensajero/sw.js
- * Arquitectura: Precache Core Completo + Leaflet Offline + Caché Dinámica ES6 + Bypass RTDB/OSRM
+ * Arquitectura: Precache Core Completo + WoT Keyserver + P2P Evidencia + Bypass RTDB/OSRM
  */
-
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.2.4`;
-const PRECACHE_TIMEOUT_MS = 8000;
+const CACHE_NAME = `${CACHE_PREFIX}v3.3.7`;
+const PRECACHE_TIMEOUT_MS = 20000;
+const ALLOWED_CDN_HOSTS = new Set(["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"]);
 
 const CORE_ASSETS = [
     "./index2.html",
@@ -14,7 +14,7 @@ const CORE_ASSETS = [
     "./icon-512.png",
     "./app.js",
     "./script2.js",
-    
+
     // Subsistemas Core ES6
     "./modulos/ai-agent.js",
     "./modulos/firebase-pool-config.js",
@@ -144,10 +144,14 @@ const CORE_ASSETS = [
     "./vistas/notificaciones/planillas.html",
     "./vistas/notificaciones/reportes.html",
 
-    // Identidad Nodal Compartida y Motor QR Offline
+    // Identidad Nodal Compartida, Keyserver WoT y Canal P2P Offline
     "../shared/macondo-identidad-wot.js",
     "../shared/macondo-respaldo-ui.js",
     "../shared/macondo-perfil-carne-ui.js",
+    "../shared/p2p-evidencia-canal.js",
+    "../shared/wot-keyserver/wot-reglas-niveles.js",
+    "../shared/wot-keyserver/wot-firebase-sync.js",
+    "../shared/wot-keyserver/wot-permisos-guard.js",
     "../shared/carne-ui/arbol-confianza-svg.js",
     "../shared/carne-ui/carne-config-sanitizador.js",
     "../shared/carne-ui/carne-estilos.js",
@@ -249,7 +253,6 @@ self.addEventListener("fetch", (event) => {
     const url = new URL(event.request.url);
     if (!url.protocol.startsWith("http")) return;
 
-    // 1. Bypass estricto (Network-Only) para Firebase RTDB, Tiles/Nominatim/Overpass OSM, OSRM y Backend PHP
     const esHostDinamico = HOSTS_NETWORK_ONLY.some((host) => url.hostname.includes(host));
     const esEndpointBackend =
         url.pathname.endsWith(".php") ||
@@ -268,7 +271,6 @@ self.addEventListener("fetch", (event) => {
         return;
     }
 
-    // 2. Navegación HTML (soporta deep-links como index2.html?payload=...)
     if (event.request.mode === "navigate") {
         event.respondWith(
             fetch(event.request)
@@ -293,10 +295,8 @@ self.addEventListener("fetch", (event) => {
         return;
     }
 
-    // 3. Stale-While-Revalidate para módulos ES6, CSS, vistas HTML y CDNs permitidos
     const esOrigenLocal = url.origin === self.location.origin;
-    const esCdnPermitido = CDNS_CACHEABLES.some((cdn) => url.hostname.includes(cdn));
-
+    const esCdnPermitido = ALLOWED_CDN_HOSTS.has(url.hostname);
     event.respondWith(
         caches.match(event.request, { ignoreSearch: esOrigenLocal }).then((cachedResponse) => {
             const fetchPromise = fetch(event.request)

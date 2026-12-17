@@ -1,0 +1,22 @@
+{
+  "name": "Macondo P2P - Explorador Árbol WoT",
+  "short_name": "Árbol Macondo",
+  "description": "Explorador del árbol de confianza PGP, auditorías de Minga y gobernanza comunitaria Macondo P2P.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0910",
+  "theme_color": "#00e5ff",
+  "icons": [
+    {
+      "src": "../pwa-cliente/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "../pwa-cliente/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

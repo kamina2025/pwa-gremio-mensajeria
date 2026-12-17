@@ -44,7 +44,11 @@ export function actualizarBadgesEstadoPool(enVivo, totalDisponibles) {
 }
 
 function construirBadgesOperativosContrato(lote, opciones = {}) {
-    const esShopper = lote.subModalidad === "SHOPPER_TAREAS" || Boolean(lote.shopper?.habilitado);
+    const subMod = String(lote.subModalidad || lote.modalidad || "").trim().toUpperCase();
+    const esShopper =
+        subMod.includes("SHOPPER") ||
+        Boolean(lote.shopper?.habilitado) ||
+        Number(lote.liquidacion?.recargo_shopper_tareas_cop || 0) > 0;
     const fin = lote.finanzasExternas || {};
     const badges = [];
 
@@ -126,21 +130,70 @@ export function renderizarListaPoolDOM(contenedor, disponibles) {
         const honorario = Math.round(lote.liquidacion?.honorario_mensajero_cop || 0);
         const totalCliente = Math.round(lote.liquidacion?.cobro_total_cliente_cop || honorario);
 
+        const bloqueo = lote._bloqueoModalidad || null;
+        const estaBloqueado = Boolean(bloqueo && bloqueo.permitido === false);
+
         const meta = lote._radarMeta;
         const nivelNum = Number(meta?.nivelRadar?.nivel ?? 1);
-        const colorNivel = nivelNum === 1 ? "#00ff66" : nivelNum === 2 ? "#ffaa00" : "#ff4466";
-        const distTexto =
-            meta?.distanciaMensajeroKm !== undefined ? ` • NIVEL ${nivelNum} (${meta.distanciaMensajeroKm} km)` : "";
+        const colorNivel = estaBloqueado
+            ? "#f59e0b"
+            : nivelNum === 1
+                ? "#00ff66"
+                : nivelNum === 2
+                    ? "#ffaa00"
+                    : "#ff4466";
+        const distTexto = estaBloqueado
+            ? " • LOCKED"
+            : meta?.distanciaMensajeroKm !== undefined
+                ? ` • NIVEL ${nivelNum} (${meta.distanciaMensajeroKm} km)`
+                : "";
 
         const extrasOperativosHTML = construirBadgesOperativosContrato(lote, { permitirVerVoucher: false });
+
+        const bannerBloqueoHTML = estaBloqueado
+            ? `
+                <div style="margin: 8px 0; padding: 8px 10px; border-radius: 6px; border: 1px solid #f59e0b; background: rgba(245, 158, 11, 0.12); color: #fde68a; font-family: 'Fira Code', monospace; font-size: 0.74rem; line-height: 1.45;">
+                    <strong>🔒 MODO SHOPPER RESTRINGIDO</strong><br>
+                    <span>${escaparAtributoHTML(bloqueo.motivo || "Requiere rango Mensajero Aprendiz.")}</span><br>
+                    <span style="color: #93c5fd;">
+                        💡 Sigue completando pedidos <strong>Exprés</strong> sin incidentes para ascender a <strong>Mensajero Aprendiz</strong> (3 firmas de clientes distintos) y desbloquear compras Shopper.
+                    </span>
+                </div>
+            `
+            : "";
+
+        const botonAccionHTML = estaBloqueado
+            ? `
+                <button
+                    type="button"
+                    class="btn-terminal"
+                    disabled
+                    aria-disabled="true"
+                    style="width:100%; min-height:42px; opacity:0.65; cursor:not-allowed; border-color:#f59e0b; color:#fde68a; font-size:0.75rem;">
+                    🔒 BLOQUEADO — REQUIERE MENSAJERO APRENDIZ
+                </button>
+            `
+            : `
+                <button
+                    type="button"
+                    class="btn-terminal btn-crypto"
+                    style="width:100%; min-height:42px;"
+                    onclick="procesarCustodiaPorId('${idSeguro}')">
+                    EXECUTE_CUSTODY_ASIGNATION (TOMAR PEDIDO)
+                </button>
+            `;
 
         const tarjeta = document.createElement("div");
         tarjeta.className = "panel-maquina tarjeta-pedido";
         tarjeta.style.marginBottom = "10px";
         tarjeta.style.borderLeft = `4px solid ${colorNivel}`;
+        if (estaBloqueado) {
+            tarjeta.style.opacity = "0.82";
+            tarjeta.style.borderColor = "#f59e0b";
+        }
         tarjeta.innerHTML = `
             <div class="header-status">
-                <span style="color: var(--crypto-secure, #00ff66); font-weight: bold;">[ID: ${idSeguro}]</span>
+                <span style="color: ${estaBloqueado ? "#fbbf24" : "var(--crypto-secure, #00ff66)"}; font-weight: bold;">[${estaBloqueado ? "🔒 " : ""}ID: ${idSeguro}]</span>
                 <span style="color: ${colorNivel}; font-size: 0.75rem; font-weight: bold;">[${tipoSeguro}${escaparAtributoHTML(distTexto)}]</span>
             </div>
             ${extrasOperativosHTML}
@@ -151,9 +204,8 @@ export function renderizarListaPoolDOM(contenedor, disponibles) {
                 • Cobro Cliente: $${totalCliente.toLocaleString("es-CO")} COP<br>
                 • Tu Honorario Íntegro: <span style="color:var(--crypto-secure, #00ff66); font-weight:bold;">$${honorario.toLocaleString("es-CO")} COP</span>
             </div>
-            <button class="btn-terminal btn-crypto" style="width:100%;" onclick="procesarCustodiaPorId('${idSeguro}')">
-                EXECUTE_CUSTODY_ASIGNATION (TOMAR PEDIDO)
-            </button>
+            ${bannerBloqueoHTML}
+            ${botonAccionHTML}
         `;
         fragment.appendChild(tarjeta);
     });

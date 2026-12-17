@@ -3,26 +3,31 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0a0e14" />
+    <meta name="theme-color" content="#f4ebd9" />
     <meta
       name="description"
-      content="Ecosistema de mensajería cotidiana, domicilios exprés y logística cooperativa Local-First integrado en Macondo P2P."
+      content="Portal de bienvenida y guía del ecosistema de mensajería cooperativa Macondo P2P. Estilo postal clásico."
     />
-    <title>Macondo P2P — Logística y Mensajería Cotidiana</title>
+    <title>Estafeta Macondo P2P — Oficina Postal Cooperativa</title>
     <link rel="icon" type="image/png" href="./icon-pwa/icon-192x192.png" />
     <style>
       :root {
-        --bg-base: #0a0e14;
-        --bg-panel: #121822;
-        --bg-panel-hover: #182130;
-        --border-subtle: #233044;
-        --text-main: #e6edf3;
-        --text-muted: #8b9bb4;
-        --accent-solar: #00e676;
-        --accent-runner: #00e5ff;
-        --accent-shop: #ffab00;
-        --accent-bodega: #b388ff;
-        --accent-wot: #2de2e6;
+        --papel-fondo: #efe3cb;
+        --papel-carta: #faf4e6;
+        --papel-oscuro: #e5d4b3;
+        --tinta: #2b2118;
+        --tinta-suave: #5e4b3a;
+        --borde-sepia: #c8b08a;
+        --lacre: #9e2a2b;
+        --lacre-hover: #7f1f20;
+        --azul-aereo: #1d4e68;
+        --verde-sello: #2d6a4f;
+        --oro-postal: #b07d2b;
+        --morado-bodega: #5a3e7a;
+        --sombra-carta: 0 10px 28px rgba(43, 33, 24, 0.14);
+        --font-serif: Georgia, "Times New Roman", serif;
+        --font-mono: "Courier New", Courier, monospace;
+        --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
 
       * {
@@ -32,251 +37,866 @@
       }
 
       body {
-        background-color: var(--bg-base);
-        color: var(--text-main);
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
-        line-height: 1.5;
+        background-color: var(--papel-fondo);
+        background-image:
+          radial-gradient(rgba(94, 75, 58, 0.08) 1px, transparent 0),
+          linear-gradient(180deg, rgba(255, 250, 238, 0.65), rgba(229, 212, 179, 0.45));
+        background-size: 22px 22px, 100% 100%;
+        color: var(--tinta);
+        font-family: var(--font-sans);
+        line-height: 1.58;
         min-height: 100vh;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-        padding: 24px 16px;
       }
 
-      .container {
-        max-width: 1120px;
-        margin: 0 auto;
+      /* Franja clásica de sobre de correo aéreo */
+      .franja-aerea {
+        height: 10px;
         width: 100%;
+        background: repeating-linear-gradient(
+          -45deg,
+          var(--lacre),
+          var(--lacre) 18px,
+          var(--papel-carta) 18px,
+          var(--papel-carta) 30px,
+          var(--azul-aereo) 30px,
+          var(--azul-aereo) 48px,
+          var(--papel-carta) 48px,
+          var(--papel-carta) 60px
+        );
       }
 
-      header {
-        text-align: center;
-        padding: 24px 12px 32px;
-        border-bottom: 1px solid var(--border-subtle);
-        margin-bottom: 32px;
-      }
-
-      .badge-ecosistema {
-        display: inline-block;
-        font-family: monospace;
-        font-size: 0.8rem;
-        letter-spacing: 1px;
-        color: var(--accent-runner);
-        border: 1px solid rgba(0, 229, 255, 0.35);
-        background: rgba(0, 229, 255, 0.08);
-        padding: 4px 12px;
-        border-radius: 999px;
-        margin-bottom: 14px;
-      }
-
-      h1 {
-        font-size: clamp(1.6rem, 3.5vw, 2.3rem);
-        font-weight: 700;
-        letter-spacing: -0.5px;
-        margin-bottom: 10px;
-      }
-
-      .subtitulo {
-        color: var(--text-muted);
-        max-width: 680px;
+      .contenedor {
+        max-width: 1120px;
+        width: 100%;
         margin: 0 auto;
+        padding: 24px 16px 40px;
+        flex: 1;
+      }
+
+      /* Encabezado tipo Estafeta / Membrete */
+      .membrete {
+        background: var(--papel-carta);
+        border: 2px solid var(--borde-sepia);
+        box-shadow: var(--sombra-carta);
+        padding: 22px 24px;
+        border-radius: 6px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        position: relative;
+        margin-bottom: 20px;
+      }
+
+      .membrete-izq {
+        max-width: 700px;
+      }
+
+      .etiqueta-postal {
+        display: inline-block;
+        font-family: var(--font-mono);
+        font-size: 0.76rem;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        color: var(--lacre);
+        border: 1px dashed var(--lacre);
+        padding: 2px 10px;
+        margin-bottom: 8px;
+        font-weight: 700;
+      }
+
+      .membrete h1 {
+        font-family: var(--font-serif);
+        font-size: clamp(1.6rem, 3.2vw, 2.35rem);
+        letter-spacing: -0.3px;
+        color: var(--tinta);
+        margin-bottom: 4px;
+      }
+
+      .membrete p {
+        color: var(--tinta-suave);
+        font-family: var(--font-serif);
+        font-style: italic;
         font-size: 0.98rem;
       }
 
-      .grid-terminales {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
-        gap: 18px;
-        margin-bottom: 32px;
-      }
-
-      .card-pwa {
-        background: var(--bg-panel);
-        border: 1px solid var(--border-subtle);
-        border-radius: 12px;
-        padding: 20px;
-        text-decoration: none;
-        color: inherit;
+      /* Matasellos decorativo circular */
+      .matasellos {
+        width: 108px;
+        height: 108px;
+        border: 2px dashed rgba(158, 42, 43, 0.72);
+        border-radius: 50%;
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-        transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        font-family: var(--font-mono);
+        color: var(--lacre);
+        transform: rotate(-10deg);
+        padding: 8px;
+        flex-shrink: 0;
+        user-select: none;
       }
 
-      .card-pwa:hover {
-        transform: translateY(-3px);
-        background: var(--bg-panel-hover);
+      .matasellos strong {
+        font-size: 0.68rem;
+        letter-spacing: 1px;
+        border-top: 1px solid rgba(158, 42, 43, 0.5);
+        border-bottom: 1px solid rgba(158, 42, 43, 0.5);
+        padding: 3px 0;
+        margin: 4px 0;
       }
 
-      .card-cliente:hover { border-color: var(--accent-solar); }
-      .card-mensajero:hover { border-color: var(--accent-runner); }
-      .card-negocios:hover { border-color: var(--accent-shop); }
-      .card-bodega:hover { border-color: var(--accent-bodega); }
-      .card-wot:hover { border-color: var(--accent-wot); }
-
-      .card-tag {
-        font-family: monospace;
-        font-size: 0.75rem;
-        text-transform: uppercase;
-        letter-spacing: 0.8px;
-        margin-bottom: 8px;
-        display: block;
+      .matasellos span {
+        font-size: 0.6rem;
+        opacity: 0.85;
       }
 
-      .card-cliente .card-tag { color: var(--accent-solar); }
-      .card-mensajero .card-tag { color: var(--accent-runner); }
-      .card-negocios .card-tag { color: var(--accent-shop); }
-      .card-bodega .card-tag { color: var(--accent-bodega); }
-      .card-wot .card-tag { color: var(--accent-wot); }
-
-      .card-pwa h2 {
-        font-size: 1.2rem;
-        margin-bottom: 8px;
+      /* Barra de navegación por páginas */
+      .nav-estafeta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 22px;
       }
 
-      .card-pwa p {
-        font-size: 0.88rem;
-        color: var(--text-muted);
-        margin-bottom: 18px;
-      }
-
-      .card-cta {
-        font-family: monospace;
-        font-size: 0.85rem;
-        font-weight: 600;
+      .tab-btn {
+        background: var(--papel-oscuro);
+        color: var(--tinta);
+        border: 1px solid var(--borde-sepia);
+        border-radius: 4px;
+        padding: 9px 14px;
+        font-family: var(--font-mono);
+        font-size: 0.82rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.16s ease;
         display: inline-flex;
         align-items: center;
         gap: 6px;
       }
 
-      .card-cliente .card-cta { color: var(--accent-solar); }
-      .card-mensajero .card-cta { color: var(--accent-runner); }
-      .card-negocios .card-cta { color: var(--accent-shop); }
-      .card-bodega .card-cta { color: var(--accent-bodega); }
-      .card-wot .card-cta { color: var(--accent-wot); }
-
-      .reglas-bar {
-        background: var(--bg-panel);
-        border: 1px solid var(--border-subtle);
-        border-radius: 10px;
-        padding: 16px 20px;
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 14px;
-        font-size: 0.85rem;
+      .tab-btn:hover {
+        background: var(--papel-carta);
+        border-color: var(--tinta-suave);
       }
 
-      .regla-item strong {
+      .tab-btn.activo {
+        background: var(--lacre);
+        color: #fffaf2;
+        border-color: var(--lacre);
+        box-shadow: 0 3px 10px rgba(158, 42, 43, 0.25);
+      }
+
+      .pill-estado {
+        font-size: 0.65rem;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: rgba(45, 106, 79, 0.16);
+        color: var(--verde-sello);
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+
+      .tab-btn.activo .pill-estado {
+        background: rgba(255, 250, 242, 0.25);
+        color: #fffaf2;
+      }
+
+      .pill-pronto {
+        background: rgba(176, 125, 43, 0.18);
+        color: #7d5514;
+      }
+
+      /* Hojas de contenido */
+      .vista-hoja {
+        display: none;
+        background: var(--papel-carta);
+        border: 2px solid var(--borde-sepia);
+        border-radius: 6px;
+        padding: 26px;
+        box-shadow: var(--sombra-carta);
+        animation: aparecerCarta 0.22s ease;
+      }
+
+      .vista-hoja.activa {
         display: block;
-        color: var(--text-main);
+      }
+
+      @keyframes aparecerCarta {
+        from { opacity: 0; transform: translateY(6px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      .titulo-hoja {
+        font-family: var(--font-serif);
+        font-size: 1.55rem;
+        border-bottom: 2px solid var(--borde-sepia);
+        padding-bottom: 10px;
+        margin-bottom: 16px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .sello-estado {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        letter-spacing: 0.8px;
+        text-transform: uppercase;
+        padding: 4px 10px;
+        border: 1.5px solid;
+        border-radius: 3px;
+        font-weight: 700;
+      }
+
+      .sello-activo {
+        color: var(--verde-sello);
+        border-color: var(--verde-sello);
+        background: rgba(45, 106, 79, 0.08);
+      }
+
+      .sello-pronto {
+        color: var(--oro-postal);
+        border-color: var(--oro-postal);
+        background: rgba(176, 125, 43, 0.1);
+      }
+
+      .sello-prueba {
+        color: var(--azul-aereo);
+        border-color: var(--azul-aereo);
+        background: rgba(29, 78, 104, 0.09);
+      }
+
+      .intro-carta {
+        font-family: var(--font-serif);
+        font-size: 1.02rem;
+        color: var(--tinta-suave);
+        margin-bottom: 22px;
+        max-width: 820px;
+      }
+
+      /* Tarjetas de terminales en portada */
+      .grid-estafetas {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+
+      .tarjeta-postal {
+        background: #fffdf7;
+        border: 1px solid var(--borde-sepia);
+        border-top: 4px solid var(--azul-aereo);
+        border-radius: 5px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 12px;
+        transition: transform 0.16s ease, box-shadow 0.16s ease;
+      }
+
+      .tarjeta-postal:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 18px rgba(43, 33, 24, 0.1);
+      }
+
+      .tarjeta-postal.cliente { border-top-color: var(--verde-sello); }
+      .tarjeta-postal.mensajero { border-top-color: var(--azul-aereo); }
+      .tarjeta-postal.negocios { border-top-color: var(--oro-postal); }
+      .tarjeta-postal.bodega { border-top-color: var(--morado-bodega); }
+      .tarjeta-postal.wot { border-top-color: var(--lacre); }
+
+      .tarjeta-postal h3 {
+        font-family: var(--font-serif);
+        font-size: 1.15rem;
+        margin-bottom: 4px;
+      }
+
+      .tarjeta-postal p {
+        font-size: 0.88rem;
+        color: var(--tinta-suave);
+      }
+
+      .meta-tag {
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+        color: var(--tinta-suave);
+        display: block;
+        margin-bottom: 6px;
+        font-weight: 700;
+      }
+
+      .acciones-tarjeta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
+      /* Botones estilo sello de lacre / tinta */
+      .btn-lacre,
+      .btn-sepia {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
+        font-weight: 700;
+        text-decoration: none;
+        padding: 8px 13px;
+        border-radius: 4px;
+        cursor: pointer;
+        border: 1.5px solid transparent;
+        transition: background 0.15s ease;
+      }
+
+      .btn-lacre {
+        background: var(--lacre);
+        color: #fffaf2;
+      }
+
+      .btn-lacre:hover {
+        background: var(--lacre-hover);
+      }
+
+      .btn-sepia {
+        background: transparent;
+        color: var(--tinta);
+        border-color: var(--borde-sepia);
+      }
+
+      .btn-sepia:hover {
+        background: var(--papel-oscuro);
+      }
+
+      /* Bloques de columnas para funciones, estructura y recompensas */
+      .grid-secciones {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 18px;
+        margin: 18px 0 22px;
+      }
+
+      .bloque-detalle {
+        background: #fffdf7;
+        border: 1px dashed var(--borde-sepia);
+        border-radius: 5px;
+        padding: 18px;
+      }
+
+      .bloque-detalle h3 {
+        font-family: var(--font-serif);
+        font-size: 1.08rem;
+        color: var(--tinta);
+        margin-bottom: 10px;
+        border-bottom: 1px solid var(--papel-oscuro);
+        padding-bottom: 6px;
+      }
+
+      .lista-postal {
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 0.9rem;
+        color: var(--tinta-suave);
+      }
+
+      .lista-postal li strong {
+        color: var(--tinta);
+      }
+
+      .franja-principios {
+        margin-top: 20px;
+        background: var(--papel-oscuro);
+        border: 1px solid var(--borde-sepia);
+        border-radius: 5px;
+        padding: 16px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 14px;
+        font-size: 0.87rem;
+      }
+
+      .franja-principios strong {
+        display: block;
+        font-family: var(--font-serif);
+        color: var(--tinta);
         margin-bottom: 2px;
       }
 
-      .regla-item span {
-        color: var(--text-muted);
+      /* Visor embebido del Árbol WoT */
+      .marco-wot-embed {
+        margin-top: 18px;
+        border: 2px solid var(--borde-sepia);
+        border-radius: 6px;
+        overflow: hidden;
+        background: #0a0e14;
+      }
+
+      .marco-wot-barra {
+        background: var(--papel-oscuro);
+        border-bottom: 1px solid var(--borde-sepia);
+        padding: 8px 14px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+      }
+
+      .marco-wot-embed iframe {
+        width: 100%;
+        height: 540px;
+        border: 0;
+        display: block;
       }
 
       footer {
         text-align: center;
-        color: var(--text-muted);
-        font-size: 0.8rem;
-        margin-top: 32px;
-        padding-top: 16px;
-        border-top: 1px solid var(--border-subtle);
+        padding: 18px 16px 26px;
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+        color: var(--tinta-suave);
+      }
+
+      @media (max-width: 640px) {
+        .matasellos {
+          display: none;
+        }
+        .vista-hoja {
+          padding: 18px;
+        }
+        .marco-wot-embed iframe {
+          height: 430px;
+        }
       }
     </style>
   </head>
   <body>
-    <div class="container">
-      <header>
-        <span class="badge-ecosistema">ECOSISTEMA MACONDO P2P · LOCAL-FIRST</span>
-        <h1>Mensajería Cotidiana y Distribución Urbana</h1>
-        <p class="subtitulo">
-          Infraestructura abierta y cooperativa para domicilios de barrio, mandados exprés y
-          distribución por zonas sin intermediarios extractivos.
-        </p>
+    <div class="franja-aerea" aria-hidden="true"></div>
+
+    <div class="contenedor">
+      <header class="membrete">
+        <div class="membrete-izq">
+          <span class="etiqueta-postal">Estafeta Popular · Protocolo Macondo P2P</span>
+          <h1>Oficina Postal y Mensajería de Barrio</h1>
+          <p>
+            Como en la era del cartero de confianza: entregas directas entre vecinos, cuentas claras,
+            reputación ganada en calle y cero intermediarios extractivos.
+          </p>
+        </div>
+        <div class="matasellos" aria-hidden="true">
+          <span>MACONDO P2P</span>
+          <strong>LOCAL-FIRST</strong>
+          <span>CALI · CO</span>
+        </div>
       </header>
 
-      <main class="grid-terminales">
-        <a class="card-pwa card-cliente" href="./pwa-cliente/index.html">
-          <div>
-            <span class="card-tag">Terminal Ciudadana</span>
-            <h2>Clientes y Barrio</h2>
-            <p>
-              Solicita envíos punto a punto, pide a comercios aliados a precio real de mostrador y
-              valida entregas con token criptográfico.
-            </p>
-          </div>
-          <span class="card-cta">Abrir PWA Cliente &rarr;</span>
-        </a>
+      <nav class="nav-estafeta" aria-label="Secciones del portal">
+        <button type="button" class="tab-btn activo" data-vista="portada">📬 Portada</button>
+        <button type="button" class="tab-btn" data-vista="cliente">
+          ✉️ Clientes <span class="pill-estado">Activa</span>
+        </button>
+        <button type="button" class="tab-btn" data-vista="mensajero">
+          🚲 Mensajeros <span class="pill-estado">Activa</span>
+        </button>
+        <button type="button" class="tab-btn" data-vista="negocios">
+          🏪 Negocios <span class="pill-estado pill-pronto">Pronto</span>
+        </button>
+        <button type="button" class="tab-btn" data-vista="bodega">
+          📦 Bodega <span class="pill-estado pill-pronto">Pronto</span>
+        </button>
+        <button type="button" class="tab-btn" data-vista="arbol">
+          🌳 Árbol Comunidad <span class="pill-estado">Prueba</span>
+        </button>
+      </nav>
 
-        <a class="card-pwa card-mensajero" href="./pwa-mensajero/index2.html">
-          <div>
-            <span class="card-tag">Consola de Ruta</span>
-            <h2>Mensajeros (Runners)</h2>
-            <p>
-              Toma órdenes del pool comunitario, optimiza paradas en mapa offline y lleva tu libro
-              contable con 100% del honorario.
-            </p>
-          </div>
-          <span class="card-cta">Abrir PWA Mensajero &rarr;</span>
-        </a>
-
-        <a class="card-pwa card-negocios" href="./pwa-negocios/index.html">
-          <div>
-            <span class="card-tag">Comercio Aliado · 0% Comisión</span>
-            <h2>Negocios y Tiendas</h2>
-            <p>
-              Despacha domicilios exprés desde tu local hacia clientes cercanos con cálculo directo
-              por distancia y tiempo real.
-            </p>
-          </div>
-          <span class="card-cta">Abrir PWA Negocios &rarr;</span>
-        </a>
-
-        <a class="card-pwa card-bodega" href="./pwa-bodega/index.html">
-          <div>
-            <span class="card-tag">Distribución B2B · Créditos</span>
-            <h2>Bodegas y Acopio</h2>
-            <p>
-              Importa planillas masivas, zonifica lotes por sector y despacha múltiples puntos
-              operando bajo créditos (1 CR = $500 COP).
-            </p>
-          </div>
-          <span class="card-cta">Abrir PWA Bodega &rarr;</span>
-        </a>
-
-        <a class="card-pwa card-wot" href="./pwa-explorador-wot/index.html">
-          <div>
-            <span class="card-tag">Web of Trust · Keyserver PGP</span>
-            <h2>Árbol WoT y Gobernanza</h2>
-            <p>
-              Explora ramas de confianza, verifica rutas entre miembros, participa en Mingas de
-              auditoría y ejerce voz y voto comunitario.
-            </p>
-          </div>
-          <span class="card-cta">Abrir Explorador WoT &rarr;</span>
-        </a>
-      </main>
-
-      <section class="reglas-bar" aria-label="Principios operativos">
-        <div class="regla-item">
-          <strong>0% Comisión a Comercios</strong>
-          <span>100% del trayecto va directo al mensajero; precios reales sin sobrecostos.</span>
+      <!-- 1. PORTADA -->
+      <section id="vista-portada" class="vista-hoja activa" aria-label="Portada de bienvenida">
+        <div class="titulo-hoja">
+          <span>Carta de Bienvenida</span>
+          <span class="sello-estado sello-activo">Ecosistema Abierto</span>
         </div>
-        <div class="regla-item">
-          <strong>Aporte Fijo de $500 COP</strong>
-          <span>50% ($250) para el arca común cooperativa y 50% ($250) para infraestructura abierta.</span>
+        <p class="intro-carta">
+          Esta es la entrada principal a la red <strong>Macondo P2P</strong>. Puedes elegir directamente
+          la terminal que necesitas o recorrer cada pestaña superior para conocer las modalidades,
+          reglas de custodia, estructura de pagos y cómo funciona el Árbol de Confianza de la comunidad.
+        </p>
+
+        <div class="grid-estafetas">
+          <article class="tarjeta-postal cliente">
+            <div>
+              <span class="meta-tag">Habilitada · Terminal Ciudadana</span>
+              <h3>Clientes y Barrio</h3>
+              <p>
+                Envía paquetes punto a punto o solicita encargos tipo Shopper, con rastreo en vivo y
+                confirmación de entrega mediante Llave Token.
+              </p>
+            </div>
+            <div class="acciones-tarjeta">
+              <a class="btn-lacre" href="./pwa-cliente/index.html">Abrir PWA &rarr;</a>
+              <button type="button" class="btn-sepia" data-ir="cliente">Ver guía</button>
+            </div>
+          </article>
+
+          <article class="tarjeta-postal mensajero">
+            <div>
+              <span class="meta-tag">Habilitada · Consola de Ruta</span>
+              <h3>Mensajeros (Runners)</h3>
+              <p>
+                Toma pedidos del pool según tu rango WoT, opera con radar de cobertura offline y conserva
+                el 100% del honorario de tu trayecto.
+              </p>
+            </div>
+            <div class="acciones-tarjeta">
+              <a class="btn-lacre" href="./pwa-mensajero/index2.html">Abrir PWA &rarr;</a>
+              <button type="button" class="btn-sepia" data-ir="mensajero">Ver guía</button>
+            </div>
+          </article>
+
+          <article class="tarjeta-postal negocios">
+            <div>
+              <span class="meta-tag">Próximo Desarrollo · 0% Comisión</span>
+              <h3>Negocios y Tiendas</h3>
+              <p>
+                Despacha domicilios exprés desde tu local hacia clientes cercanos sin sobrecostos ni
+                comisiones sobre tus productos.
+              </p>
+            </div>
+            <div class="acciones-tarjeta">
+              <button type="button" class="btn-sepia" data-ir="negocios">Ver proyección</button>
+              <a class="btn-sepia" href="./pwa-negocios/index.html">Vista previa</a>
+            </div>
+          </article>
+
+          <article class="tarjeta-postal bodega">
+            <div>
+              <span class="meta-tag">Próximo Desarrollo · B2B</span>
+              <h3>Bodegas y Acopio</h3>
+              <p>
+                Importa planillas masivas, zonifica lotes por sector y despacha múltiples puntos bajo
+                el sistema de créditos (1 CR = $500 COP).
+              </p>
+            </div>
+            <div class="acciones-tarjeta">
+              <button type="button" class="btn-sepia" data-ir="bodega">Ver proyección</button>
+              <a class="btn-sepia" href="./pwa-bodega/index.html">Vista previa</a>
+            </div>
+          </article>
+
+          <article class="tarjeta-postal wot">
+            <div>
+              <span class="meta-tag">En Pruebas · Keyserver PGP</span>
+              <h3>Árbol de la Comunidad</h3>
+              <p>
+                Consulta el grafo real del entorno de pruebas, rangos de los mensajeros, firmas de
+                servicio y reglas de gobernanza comunitaria.
+              </p>
+            </div>
+            <div class="acciones-tarjeta">
+              <button type="button" class="btn-lacre" data-ir="arbol">Explorar aquí</button>
+              <a class="btn-sepia" href="./pwa-explorador-wot/index.html">Pantalla completa</a>
+            </div>
+          </article>
         </div>
-        <div class="regla-item">
-          <strong>Gobernanza Semestral</strong>
-          <span>Reputación operativa independiente y token de voto cada 6 meses por cumplimiento.</span>
+
+        <div class="franja-principios">
+          <div>
+            <strong>0% Comisión a Comercios</strong>
+            <span>100% del trayecto va directo al mensajero; precios reales sin sobrecostos.</span>
+          </div>
+          <div>
+            <strong>Aporte Fijo de $500 COP</strong>
+            <span>$250 para el arca común cooperativa y $250 para infraestructura abierta.</span>
+          </div>
+          <div>
+            <strong>Custodia Bilateral PGP</strong>
+            <span>Entrega verificada por geocerca, foto SHA-256, Llave Token y confirmación del receptor.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. CLIENTES -->
+      <section id="vista-cliente" class="vista-hoja" aria-label="Guía de Clientes">
+        <div class="titulo-hoja">
+          <span>Despacho de Clientes y Barrio</span>
+          <span class="sello-estado sello-activo">Sección Habilitada</span>
+        </div>
+        <p class="intro-carta">
+          Diseñada para vecinos y destinatarios que quieren enviar o recibir encargos con la cercanía
+          de un cartero conocido y el respaldo de un recibo criptográfico verificable.
+        </p>
+
+        <div class="grid-secciones">
+          <div class="bloque-detalle">
+            <h3>Modalidades Disponibles</h3>
+            <ul class="lista-postal">
+              <li><strong>• Envío Directo:</strong> Recogida punto a punto de paquetes o documentos con seguimiento en vivo.</li>
+              <li><strong>• Shopper por Tareas:</strong> El mensajero verifica una lista de ítems/encargos en comercio y reporta avances o novedades desde origen.</li>
+              <li><strong>• Pago Flexible:</strong> Efectivo en origen, efectivo en destino o transferencia directa (con soporte para comprobante Voucher).</li>
+            </ul>
+          </div>
+
+          <div class="bloque-detalle">
+            <h3>Estructura y Seguridad</h3>
+            <ul class="lista-postal">
+              <li><strong>• Rol Automático:</strong> Quien emite el envío queda en modo monitoreo; solo el destinatario confirma la recepción física.</li>
+              <li><strong>• Carné Digital PGP:</strong> Opcional para recibir, recomendado para co-firmar entregas y avalar al mensajero.</li>
+              <li><strong>• Llave Token:</strong> Código de cierre único que se entrega al mensajero cuando el paquete llega en mano.</li>
+            </ul>
+          </div>
+
+          <div class="bloque-detalle">
+            <h3>Recompensas y Beneficios</h3>
+            <ul class="lista-postal">
+              <li><strong>• Precio Real de Mostrador:</strong> Sin tarifas ocultas ni comisiones sobre el valor de los productos.</li>
+              <li><strong>• Reputación Comunitaria:</strong> Cada entrega co-firmada construye tu historial en el Árbol de Confianza.</li>
+              <li><strong>• Trazabilidad Propia:</strong> Bitácora local en tu dispositivo con enlaces rápidos para compartir por WhatsApp.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="acciones-tarjeta">
+          <a class="btn-lacre" href="./pwa-cliente/index.html">Ir a la PWA Cliente &rarr;</a>
+          <button type="button" class="btn-sepia" data-ir="portada">&larr; Volver a Portada</button>
+        </div>
+      </section>
+
+      <!-- 3. MENSAJEROS -->
+      <section id="vista-mensajero" class="vista-hoja" aria-label="Guía de Mensajeros">
+        <div class="titulo-hoja">
+          <span>Consola del Cartero (Mensajeros / Runners)</span>
+          <span class="sello-estado sello-activo">Sección Habilitada</span>
+        </div>
+        <p class="intro-carta">
+          El mensajero trabaja con autonomía total, radar de proximidad offline y un sistema de
+          reputación transparente donde la constancia desbloquea encargos de mayor valor.
+        </p>
+
+        <div class="grid-secciones">
+          <div class="bloque-detalle">
+            <h3>Funciones y Herramientas</h3>
+            <ul class="lista-postal">
+              <li><strong>• Radar de 3 Niveles:</strong> Prioriza pedidos cercanos (Verde, Ámbar y Rojo) y filtra automáticamente fuera de cobertura.</li>
+              <li><strong>• Geocerca de Presencia:</strong> Notifica llegada en origen (<code>RECOGIENDO</code>) y destino (<code>LLEGANDO</code>) dentro de 80 metros.</li>
+              <li><strong>• Candado Antifraude:</strong> En cobros por transferencia, bloquea el cierre hasta confirmar saldo real en tu app bancaria.</li>
+            </ul>
+          </div>
+
+          <div class="bloque-detalle">
+            <h3>Estructura de Rangos (Árbol WoT)</h3>
+            <ul class="lista-postal">
+              <li><strong>• Iniciado:</strong> Opera pedidos Exprés / Envío Directo sin requerir padrino.</li>
+              <li><strong>• Mensajero Aprendiz (3 firmas únicas):</strong> Desbloquea la modalidad <strong>Shopper por Tareas</strong>.</li>
+              <li><strong>• Oficial (5 firmas) y Maestro:</strong> Mayor confianza comunitaria, elegibilidad para auditorías y gobernanza.</li>
+            </ul>
+          </div>
+
+          <div class="bloque-detalle">
+            <h3>Recompensas e Ingresos</h3>
+            <ul class="lista-postal">
+              <li><strong>• 100% del Honorario:</strong> Lo que cuesta el trayecto entra íntegro para el mensajero.</li>
+              <li><strong>• Aporte Fijo Transparente:</strong> Solo $500 COP por orden ($250 arca común + $250 infraestructura abierta).</li>
+              <li><strong>• Reputación Propia:</strong> Tu historial PGP y tus firmas <code>SERVICIO_LIMPIO</code> te pertenecen y no se pierden.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="acciones-tarjeta">
+          <a class="btn-lacre" href="./pwa-mensajero/index2.html">Ir a la PWA Mensajero &rarr;</a>
+          <button type="button" class="btn-sepia" data-ir="portada">&larr; Volver a Portada</button>
+        </div>
+      </section>
+
+      <!-- 4. NEGOCIOS -->
+      <section id="vista-negocios" class="vista-hoja" aria-label="Proyección de Negocios">
+        <div class="titulo-hoja">
+          <span>Comercios Aliados y Tiendas de Barrio</span>
+          <span class="sello-estado sello-pronto">En Desarrollo</span>
+        </div>
+        <p class="intro-carta">
+          Próxima terminal dedicada a panaderías, droguerías, tiendas y emprendimientos locales que
+          quieren despachar a sus vecinos sin ceder porcentajes de sus ventas a aplicaciones intermediarias.
+        </p>
+
+        <div class="grid-secciones">
+          <div class="bloque-detalle">
+            <h3>Posibles Funciones</h3>
+            <ul class="lista-postal">
+              <li><strong>• Despacho Exprés 1-Clic:</strong> Publica domicilios directamente al pool cercano con tarifa por distancia real.</li>
+              <li><strong>• Menú / Catálogo Local:</strong> Enlaces directos de pedido sin intermediación en el pago de la mercancía.</li>
+              <li><strong>• Seguimiento de Entrega:</strong> Monitoreo del estado del mensajero desde recogida hasta co-firma del cliente.</li>
+            </ul>
+          </div>
+
+          <div class="bloque-detalle">
+            <h3>Estructura Propuesta</h3>
+            <ul class="lista-postal">
+              <li><strong>• 0% Comisión por Venta:</strong> El cliente paga el precio real de mostrador directamente al negocio.</li>
+              <li><strong>• Integración con Identidad PGP:</strong> Cada comercio tendrá sello verificable para avalar mensajeros habituales.</li>
+              <li><strong>• Soporte de Comprobantes:</strong> Registro de vouchers externos cuando el cliente paga por transferencia anticipada.</li>
+            </ul>
+          </div>
+
+          <div class="bloque-detalle">
+            <h3>Recompensas Esperadas</h3>
+            <ul class="lista-postal">
+              <li><strong>• Fidelización del Barrio:</strong> Menor costo final para el comprador y entregas más rápidas.</li>
+              <li><strong>• Voz en la Red:</strong> Participación en la comunidad local según cumplimiento y buenas prácticas.</li>
+              <li><strong>• Red de Confianza:</strong> Prioridad con mensajeros Aprendiz/Oficial verificados por el Árbol WoT.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="acciones-tarjeta">
+          <a class="btn-sepia" href="./pwa-negocios/index.html">Ver vista preliminar</a>
+          <button type="button" class="btn-sepia" data-ir="portada">&larr; Volver a Portada</button>
+        </div>
+      </section>
+
+      <!-- 5. BODEGA -->
+      <section id="vista-bodega" class="vista-hoja" aria-label="Proyección de Bodega">
+        <div class="titulo-hoja">
+          <span>Bodegas y Centros de Acopio (B2B)</span>
+          <span class="sello-estado sello-pronto">En Desarrollo</span>
+        </div>
+        <p class="intro-carta">
+          Módulo proyectado para distribuidores, talleres y acopios que requieren consolidar varios
+          envíos por zona en una sola operación ordenada.
+        </p>
+
+        <div class="grid-secciones">
+          <div class="bloque-detalle">
+            <h3>Posibles Funciones</h3>
+            <ul class="lista-postal">
+              <li><strong>• Importación de Planillas Masivas:</strong> Carga de múltiples destinos desde archivo CSV o Excel.</li>
+              <li><strong>• Zonificación por Lotes:</strong> Agrupación automática de paradas por sector para optimizar recorridos.</li>
+              <li><strong>• Control de Despacho:</strong> Asignación de rutas a uno o varios mensajeros verificados en paralelo.</li>
+            </ul>
+          </div>
+
+          <div class="bloque-detalle">
+            <h3>Estructura Propuesta</h3>
+            <ul class="lista-postal">
+              <li><strong>• Economía de Créditos:</strong> Operación prepagada y transparente donde <code>1 CR = $500 COP</code>.</li>
+              <li><strong>• Actas Consolidadas:</strong> Evidencia fotográfica SHA-256 y cierre por cada parada del lote.</li>
+              <li><strong>• Prioridad de Rango:</strong> Lotes grandes restringidos a mensajeros con reputación consolidada.</li>
+            </ul>
+          </div>
+
+          <div class="bloque-detalle">
+            <h3>Recompensas Esperadas</h3>
+            <ul class="lista-postal">
+              <li><strong>• Ahorro Logístico:</strong> Consolidación de envíos urbanos reduciendo tiempos muertos.</li>
+              <li><strong>• Historial Auditable:</strong> Respaldo contable y criptográfico de cada distribución completada.</li>
+              <li><strong>• Estabilidad Cooperativa:</strong> Relación directa con mensajeros de confianza del sector.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="acciones-tarjeta">
+          <a class="btn-sepia" href="./pwa-bodega/index.html">Ver vista preliminar</a>
+          <button type="button" class="btn-sepia" data-ir="portada">&larr; Volver a Portada</button>
+        </div>
+      </section>
+
+      <!-- 6. ÁRBOL DE LA COMUNIDAD -->
+      <section id="vista-arbol" class="vista-hoja" aria-label="Árbol de la Comunidad WoT">
+        <div class="titulo-hoja">
+          <span>Árbol de Confianza de la Comunidad (WoT)</span>
+          <span class="sello-estado sello-prueba">Entorno de Pruebas</span>
+        </div>
+        <p class="intro-carta">
+          El Árbol WoT reemplaza las calificaciones opacas por una red verificable de firmas humanas
+          (<strong>Web of Trust / Keyserver PGP</strong>). Aquí se visualiza actualmente el
+          <strong>árbol de prueba</strong> donde ya se validan ascensos, rangos y aristas de servicio.
+        </p>
+
+        <div class="grid-secciones">
+          <div class="bloque-detalle">
+            <h3>¿Cómo crece el Árbol?</h3>
+            <ul class="lista-postal">
+              <li><strong>• Firmas de Servicio:</strong> Cada entrega limpia co-firmada con carné PGP emite una arista verificable.</li>
+              <li><strong>• Padrinazgo y Avales:</strong> Los rangos superiores respaldan la incorporación y progreso de nuevos miembros.</li>
+            </ul>
+          </div>
+          <div class="bloque-detalle">
+            <h3>Gobernanza y Justicia</h3>
+            <ul class="lista-postal">
+              <li><strong>• Mingas de Auditoría:</strong> Revisión comunitaria de incidentes y disputas con evidencia verificable.</li>
+              <li><strong>• Mita Restaurativa:</strong> Mecanismo de reparación y retorno de confianza ante fallos operativos.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="marco-wot-embed">
+          <div class="marco-wot-barra">
+            <span>🌳 Vista en vivo: ./pwa-explorador-wot/index.html (Datos de Prueba)</span>
+            <a class="btn-lacre" href="./pwa-explorador-wot/index.html" target="_blank" rel="noopener">
+              Abrir en pantalla completa &rarr;
+            </a>
+          </div>
+          <iframe
+            src="./pwa-explorador-wot/index.html"
+            title="Explorador del Árbol WoT (Entorno de Pruebas)"
+            loading="lazy"
+          ></iframe>
         </div>
       </section>
     </div>
 
     <footer>
-      Protocolo Macondo P2P &middot; Arquitectura PWA Offline-First &middot; Código Abierto
+      Estafeta Macondo P2P &middot; Arquitectura PWA Local-First &middot; Código Abierto
     </footer>
+
+    <script>
+      (function () {
+        const botonesTab = document.querySelectorAll(".tab-btn[data-vista]");
+        const vistas = document.querySelectorAll(".vista-hoja");
+
+        function activarVista(nombreVista, actualizarHash = true) {
+          const destino = document.getElementById(`vista-${nombreVista}`);
+          if (!destino) return;
+
+          vistas.forEach((v) => v.classList.remove("activa"));
+          destino.classList.add("activa");
+
+          botonesTab.forEach((btn) => {
+            btn.classList.toggle("activo", btn.getAttribute("data-vista") === nombreVista);
+          });
+
+          if (actualizarHash && window.location.hash !== `#${nombreVista}`) {
+            history.replaceState(null, "", `#${nombreVista}`);
+          }
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        botonesTab.forEach((btn) => {
+          btn.addEventListener("click", () => activarVista(btn.getAttribute("data-vista")));
+        });
+
+        document.querySelectorAll("[data-ir]").forEach((btn) => {
+          btn.addEventListener("click", () => activarVista(btn.getAttribute("data-ir")));
+        });
+
+        const hashInicial = window.location.hash.replace("#", "").trim();
+        if (hashInicial && document.getElementById(`vista-${hashInicial}`)) {
+          activarVista(hashInicial, false);
+        }
+      })();
+    </script>
   </body>
 </html>

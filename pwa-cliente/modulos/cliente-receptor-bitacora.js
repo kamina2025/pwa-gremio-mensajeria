@@ -89,7 +89,8 @@ export async function buscarContratoEntrante(idOpcional = null) {
     }
 
     const idNormalizado = rawInput.startsWith("#") ? rawInput.toUpperCase() : `#${rawInput.toUpperCase()}`;
-    const localMatch = obtenerEnviosLocales().find((e) => e.id.toUpperCase() === idNormalizado) || null;
+    const localMatch =
+        obtenerEnviosLocales().find((e) => String(e?.id || "").toUpperCase() === idNormalizado) || null;
     const remotoMatch = await consultarContratoEnFirebase(idNormalizado);
     const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id: idNormalizado } : localMatch;
 
@@ -197,7 +198,8 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     if (!id) return;
 
     const envios = obtenerEnviosLocales();
-    const localMatch = envios.find((e) => e.id.toUpperCase() === id.toUpperCase()) || null;
+    const idBuscado = String(id).toUpperCase();
+    const localMatch = envios.find((e) => String(e?.id || "").toUpperCase() === idBuscado) || null;
     const remotoMatch = await consultarContratoEnFirebase(id);
     const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id } : localMatch;
 

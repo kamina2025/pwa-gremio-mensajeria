@@ -64,10 +64,11 @@ select,
 
 /* ==========================================================================
    ESTILOS BASE REUTILIZABLES (BOTONES & INPUTS BISELADOS)
+   Se excluye .bottom-nav .nav-item para no romper el layout vertical de la barra inferior
    ========================================================================== */
 .btn-cyber-bevel,
 .btn-crypto,
-.nav-item,
+.nav-item:not(.bottom-nav .nav-item),
 input[type="file"]::file-selector-button {
     min-height: 44px;
     background: transparent;
@@ -96,8 +97,8 @@ input[type="file"]::file-selector-button {
 .btn-cyber-bevel:active,
 .btn-crypto:hover,
 .btn-crypto:active,
-.nav-item:hover,
-.nav-item:active,
+.nav-item:not(.bottom-nav .nav-item):hover,
+.nav-item:not(.bottom-nav .nav-item):active,
 input[type="file"]::file-selector-button:hover,
 input[type="file"]::file-selector-button:active {
     background: var(--neon-cyan);

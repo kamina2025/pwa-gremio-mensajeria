@@ -80,9 +80,6 @@ window.iniciarLlamadaAndroid = function (numeroTelefono) {
 };
 
 /**
- * Abre selector o redirige directamente a OpenStreetMap, Waze o esquema nativo geo: con las coordenadas de la parada.
- */
-/**
  * Abre selector o redirige directamente a OpenStreetMap, Waze o esquema nativo geo: (solo móviles).
  */
 export function abrirNavegacionExterna(parada, proveedor = null) {
@@ -169,6 +166,7 @@ export function abrirNavegacionExterna(parada, proveedor = null) {
         if (ev.target === modal) modal.remove();
     };
 }
+
 export function iniciarViajeNavegacionGPS(parada) {
     if (!parada) return;
     if (typeof window.trazarRutaNavegacionInternaGPS === "function") {
@@ -208,7 +206,11 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
 
         if (!Array.isArray(listaPedidos) || listaPedidos.length === 0) return;
 
-        const mapa = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia;
+        const mapa =
+            window.mapaVisorInstancia ||
+            window.mapaMensajero ||
+            window.mapaInstanciaGlobal ||
+            window.mapaInstancia;
         if (!mapa || typeof L === "undefined") {
             console.warn("⚠️ Instancia de Leaflet/OSM no lista.");
             return;

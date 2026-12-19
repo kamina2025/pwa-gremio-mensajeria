@@ -81,8 +81,10 @@ const BASE_RTDB_URL = String(
 // Solo Solicitar Mensajero exige Carné PGP; Negocios Aliados muestra la invitación "Próximamente"
 const VISTAS_EXCLUSIVAS_PGP = new Set(["vista-solicitar"]);
 const notificacionesMostradasCliente = new Set();
+const MAX_NOTIFICACIONES_CACHE = 200;
 let usarCanalRespaldoTransito = false;
 let appInicializada = false;
+let carneListenerRegistrado = false;
 
 function sanitizarClaveFirebaseCliente(id) {
     return String(id || "").trim().replace(/[.#$\[\]\/]/g, "_");
@@ -323,6 +325,10 @@ export async function revisarNotificacionesPedidoCliente() {
             const huella = `${idUpper}_${notif.etapa}_${notif.timestamp}`;
             if (notificacionesMostradasCliente.has(huella)) continue;
 
+            if (notificacionesMostradasCliente.size >= MAX_NOTIFICACIONES_CACHE) {
+                const masAntigua = notificacionesMostradasCliente.values().next().value;
+                notificacionesMostradasCliente.delete(masAntigua);
+            }
             notificacionesMostradasCliente.add(huella);
             const esDestinatario = Boolean(idReceptorActivo) && idReceptorActivo === idUpper;
 
@@ -458,14 +464,17 @@ async function inicializarAppCliente() {
         inicializarMapaVerificacionCliente(() => recalcularSiActivo());
         renderizarMisEnviosUI(navegarVistaApp);
 
-       // Escuchar creación/importación de Carné PGP sin expulsar al usuario al escanear QRs
-        window.addEventListener("macondo:carne-actualizado", (event) => {
-            sincronizarUiSegunIdentidadPGP(false);
-            const origen = event?.detail?.origen || "";
-            if (origen === "CREACION" || origen === "IMPORTACION") {
-                navegarVistaApp("vista-solicitar");
-            }
-        });
+        // Escuchar creación/importación de Carné PGP sin expulsar al usuario al escanear QRs
+        if (!carneListenerRegistrado) {
+            carneListenerRegistrado = true;
+            window.addEventListener("macondo:carne-actualizado", (event) => {
+                sincronizarUiSegunIdentidadPGP(false);
+                const origen = event?.detail?.origen || "";
+                if (origen === "CREACION" || origen === "IMPORTACION") {
+                    navegarVistaApp("vista-solicitar");
+                }
+            });
+        }
 
         sincronizarUiSegunIdentidadPGP(true);
 

@@ -32,7 +32,7 @@
                 autocomplete="off"
                 enterkeyhint="search"
                 placeholder="Filtrar por #SOL, destinatario o token MCD-..."
-                oninput="window.filtrarFinalizadosLocal?.(this.value) ?? window.sincronizarYRenderizarFinalizados?.(this.value)"
+                oninput="if (typeof window.filtrarFinalizadosLocal === 'function') { window.filtrarFinalizadosLocal(this.value); } else { window.sincronizarYRenderizarFinalizados?.(this.value); }"
                 style="flex: 1; min-width: 190px; min-height: 44px; font-size: 16px;"
             />
             <button

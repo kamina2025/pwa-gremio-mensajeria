@@ -335,10 +335,27 @@
             : evidenciaInput;
         if (!ev) return;
 
-        document.getElementById("mcp2p-visor-img-modal")?.remove();
+        const previo = document.getElementById("mcp2p-visor-img-modal");
+        if (previo) {
+            if (previo._objectUrl) {
+                URL.revokeObjectURL(previo._objectUrl);
+                previo._objectUrl = null;
+            }
+            previo.remove();
+        }
+
         const modal = document.createElement("div");
         modal.id = "mcp2p-visor-img-modal";
         modal.className = "mcp2p-visor-backdrop";
+        modal._objectUrl = null;
+
+        const cerrarModal = () => {
+            if (modal._objectUrl) {
+                URL.revokeObjectURL(modal._objectUrl);
+                modal._objectUrl = null;
+            }
+            modal.remove();
+        };
 
         const hashCorto = escaparHTML(String(ev.sha256 || "").slice(0, 18));
         const etapa = escaparHTML(ev.etapa || "EVIDENCIA_P2P");
@@ -359,15 +376,14 @@
         `;
 
         document.body.appendChild(modal);
-        modal.querySelector("#mcp2p-visor-cerrar").onclick = () => modal.remove();
+        modal.querySelector("#mcp2p-visor-cerrar").onclick = cerrarModal;
         modal.onclick = (e) => {
-            if (e.target === modal) modal.remove();
+            if (e.target === modal) cerrarModal();
         };
 
         const estadoEl = modal.querySelector("#mcp2p-visor-estado");
         const contenidoEl = modal.querySelector("#mcp2p-visor-contenido");
 
-        // 1. Intento instantáneo desde cache local de sesión
         if (ev.sha256) {
             const localDataUrl = sessionStorage.getItem(`MACONDO_EVIDENCIA_${ev.sha256.slice(0, 16)}`);
             if (localDataUrl) {
@@ -378,14 +394,18 @@
             }
         }
 
-        // 2. Descarga y verificación por WebTorrent P2P
         if (ev.magnetURI && typeof global.MacondoP2PEvidencia?.descargarYVerificarEvidenciaMagnet === "function") {
             const res = await global.MacondoP2PEvidencia.descargarYVerificarEvidenciaMagnet(
                 ev.magnetURI,
                 ev.sha256 || "",
                 15000
             );
+            if (!modal.isConnected) {
+                if (res?.objectUrl) URL.revokeObjectURL(res.objectUrl);
+                return;
+            }
             if (res?.ok && res.objectUrl) {
+                modal._objectUrl = res.objectUrl;
                 estadoEl.textContent = res.integro
                     ? "✅ Descargada por WebTorrent · Integridad SHA-256 OK"
                     : "⚠️ Descargada por WebTorrent · Hash distinto";
@@ -393,6 +413,7 @@
                 contenidoEl.innerHTML = `<img src="${res.objectUrl}" alt="Evidencia fotográfica" class="mcp2p-visor-img" />`;
                 return;
             }
+            if (res?.objectUrl) URL.revokeObjectURL(res.objectUrl);
             estadoEl.textContent = `⚠️ No se pudo descargar por P2P (${res?.motivo || "sin peers activos"})`;
             estadoEl.style.color = "#ffaa00";
             return;
@@ -435,7 +456,7 @@
                 <div style="margin-top:4px; font-size:0.74rem; color:var(--c-amber);">
                     📸 Evidencia SHA-256: <code>${hashCorto}...</code>${magnet}
                 </div>
-                <button type="button" class="mcp2p-btn-ver-foto" onclick="window.MacondoP2PChatUI.abrirVisorImagen('${escaparHTML(hashKey)}')">
+                <button type="button" class="mcp2p-btn-ver-foto" data-evidencia-hash="${escaparHTML(hashKey)}">
                     👁️ Ver fotografía
                 </button>
             `;
@@ -519,7 +540,7 @@
         contenedorId = "",
         contenedor = "",
         contratoId,
-        rolEnPedido = "CLIENTE", // "MENSAJERO" | "CLIENTE"
+        rolEnPedido = "CLIENTE",
         canalSubClave = "",
         mostrarSelectorSubCanales = null,
         preconectarAmbos = null,
@@ -586,6 +607,13 @@
         const formEl = document.getElementById(`mcp2p-form-${idLimpio}`);
         const inputEl = document.getElementById(`mcp2p-inp-${idLimpio}`);
         const fotoEl = document.getElementById(`mcp2p-foto-${idLimpio}`);
+
+        listaEl?.addEventListener("click", (e) => {
+            const btnFoto = e.target.closest("[data-evidencia-hash]");
+            if (btnFoto) {
+                abrirVisorImagen(btnFoto.dataset.evidenciaHash);
+            }
+        });
 
         const appendMensaje = (msg, subMsg = subClaveNorm) => {
             if (!listaEl || !msg) return;

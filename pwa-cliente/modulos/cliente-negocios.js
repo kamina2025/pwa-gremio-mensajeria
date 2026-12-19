@@ -162,9 +162,13 @@ export async function abrirPedidoNegocio(idNegocio) {
     distanciaNegocioCacheKm = null;
     direccionEvaluadaCache = "";
 
-    document.getElementById("negocio-activo-nombre").textContent = negocio.nombre;
-    document.getElementById("negocio-activo-meta").textContent =
-        `📍 Origen: ${negocio.direccion} · 🛡️ Reputación PGP: ${negocio.reputacionPgp}% (${negocio.fingerprintPgp})`;
+    const elNombre = document.getElementById("negocio-activo-nombre");
+    const elMeta = document.getElementById("negocio-activo-meta");
+    if (elNombre) elNombre.textContent = negocio.nombre;
+    if (elMeta) {
+        elMeta.textContent =
+            `📍 Origen: ${negocio.direccion} · 🛡️ Reputación PGP: ${negocio.reputacionPgp}% (${negocio.fingerprintPgp})`;
+    }
 
     const perfil = obtenerPerfilCiudadano();
     const inpNombre = document.getElementById("neg-cliente-nombre");
@@ -318,9 +322,12 @@ export async function actualizarResumenPedidoNegocio() {
     const liq = calcularLiquidacionTrayecto(distanciaKm, 0);
     const totalGeneral = subtotalProductos + liq.totalClienteCop;
 
-    document.getElementById("neg-resumen-productos").textContent = `$${subtotalProductos.toLocaleString("es-CO")} COP`;
-    document.getElementById("neg-resumen-honorario").textContent = `$${liq.honorarioMensajeroCop.toLocaleString("es-CO")} COP`;
-    document.getElementById("neg-resumen-total").textContent = `$${totalGeneral.toLocaleString("es-CO")} COP`;
+    const elProd = document.getElementById("neg-resumen-productos");
+    const elHon = document.getElementById("neg-resumen-honorario");
+    const elTotal = document.getElementById("neg-resumen-total");
+    if (elProd) elProd.textContent = `$${subtotalProductos.toLocaleString("es-CO")} COP`;
+    if (elHon) elHon.textContent = `$${liq.honorarioMensajeroCop.toLocaleString("es-CO")} COP`;
+    if (elTotal) elTotal.textContent = `$${totalGeneral.toLocaleString("es-CO")} COP`;
 }
 
 export async function capturarGpsNegocio() {
@@ -462,7 +469,13 @@ export async function confirmarPedidoNegocioAliado(onPedidoCreadoCallback) {
             fechaCreacion: new Date().toISOString()
         };
 
-        if (carneCliente && window.MacondoIdentidad?.generarSelloPedidoCliente) {
+        if (window.MacondoHandshakePedido?.firmarContratoPedidoMacondo) {
+            try {
+                payloadPedido = await window.MacondoHandshakePedido.firmarContratoPedidoMacondo(payloadPedido);
+            } catch (err) {
+                console.warn("⚠️ [HANDSHAKE_FIRMA_NEGOCIO]:", err);
+            }
+        } else if (carneCliente && window.MacondoIdentidad?.generarSelloPedidoCliente) {
             try {
                 const selloPgp = await window.MacondoIdentidad.generarSelloPedidoCliente(payloadPedido);
                 payloadPedido.handshakePgp = selloPgp;
@@ -472,31 +485,35 @@ export async function confirmarPedidoNegocioAliado(onPedidoCreadoCallback) {
             }
         }
 
-        if (window.MacondoHandshakePedido?.firmarContratoPedidoMacondo) {
-            try {
-                payloadPedido = await window.MacondoHandshakePedido.firmarContratoPedidoMacondo(payloadPedido);
-            } catch (err) {
-                console.warn("⚠️ [HANDSHAKE_FIRMA_NEGOCIO]:", err);
-            }
-        }
-
-        await guardarPedidoEnPool(payloadPedido, true).catch(() => {});
+        await guardarPedidoEnPool(payloadPedido, true).catch((err) => {
+            console.warn("⚠️ [NEGOCIOS_SYNC_POOL]: Pedido guardado localmente, fallo al publicar en Firebase:", err);
+        });
         if (typeof onPedidoCreadoCallback === "function") onPedidoCreadoCallback();
 
-        document.getElementById("neg-contrato-id").textContent = idContrato;
-        document.getElementById("neg-confirmacion-texto").textContent =
-            `Comanda lista para ${neg.nombre} ($${subtotalProductos.toLocaleString("es-CO")} COP limpios para el local) ` +
-            `+ Envío (${distanciaKm} km · $${liq.honorarioMensajeroCop.toLocaleString("es-CO")} honorarios mensajero + $500 red). ` +
-            `Tu Llave de Recepción es ${tokenCierre}.`;
+        const elId = document.getElementById("neg-contrato-id");
+        const elTexto = document.getElementById("neg-confirmacion-texto");
+        const btnComercio = document.getElementById("btn-wa-comercio-comanda");
+        const btnMensajero = document.getElementById("btn-wa-mensajero-aliado");
 
-        document.getElementById("btn-wa-comercio-comanda").href = construirUrlWhatsAppComercio(
-            neg,
-            payloadPedido,
-            resumenComanda,
-            notaComanda,
-            subtotalProductos
-        );
-        document.getElementById("btn-wa-mensajero-aliado").href = construirUrlWhatsAppMensajero(payloadPedido);
+        if (elId) elId.textContent = idContrato;
+        if (elTexto) {
+            elTexto.textContent =
+                `Comanda lista para ${neg.nombre} ($${subtotalProductos.toLocaleString("es-CO")} COP limpios para el local) ` +
+                `+ Envío (${distanciaKm} km · $${liq.honorarioMensajeroCop.toLocaleString("es-CO")} honorarios mensajero + $500 red). ` +
+                `Tu Llave de Recepción es ${tokenCierre}.`;
+        }
+        if (btnComercio) {
+            btnComercio.href = construirUrlWhatsAppComercio(
+                neg,
+                payloadPedido,
+                resumenComanda,
+                notaComanda,
+                subtotalProductos
+            );
+        }
+        if (btnMensajero) {
+            btnMensajero.href = construirUrlWhatsAppMensajero(payloadPedido);
+        }
 
         const panelConf = document.getElementById("panel-confirmacion-negocio");
         if (panelConf) {

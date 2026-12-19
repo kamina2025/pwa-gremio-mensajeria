@@ -1,7 +1,7 @@
 /**
- * PROTOCOLO MACONDO - SUBSISTEMA DE CONTROLES FLOTANTES, TEMAS Y ENFOQUE
+ * PROTOCOLO MACONDO - SUBSISTEMA DE CONTROLES FLOTANTES, TEMAS Y ENFOQUE (LEAFLET + OSM)
  * Ubicación: pwa-mensajero/modulos/mapa/eventos/mapa-controles.js
- * Arquitectura: Event-Driven / Canvas Controls / Local-First
+ * Arquitectura: Event-Driven / Canvas Controls / Local-First / $0.00 COP
  */
 
 import { recargarMapaCompleto } from "../core/mapa-sincronizacion.js";
@@ -13,37 +13,31 @@ const KEY_PERSISTENCIA_LOCK = "map_interaction_locked";
 const KEY_PERSISTENCIA_TEMA = "macondo_mapa_theme_mode";
 const KEY_ULTIMA_PARADA = "macondo_ultima_parada_id";
 
-const ESTILO_MAPA_NOCHE = [
-    { elementType: "geometry", stylers: [{ color: "#0d1117" }] },
-    { elementType: "labels.text.stroke", stylers: [{ color: "#0d1117" }] },
-    { elementType: "labels.text.fill", stylers: [{ color: "#8b949e" }] },
-    { featureType: "administrative.locality", elementType: "labels.text.fill", stylers: [{ color: "#c9d1d9" }] },
-    { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#00e5ff" }] },
-    { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#0d1f2d" }] },
-    { featureType: "road", elementType: "geometry", stylers: [{ color: "#21262d" }] },
-    { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#30363d" }] },
-    { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#161b22" }] },
-    { featureType: "road.highway", elementType: "geometry.stroke", stylers: [{ color: "#ffb300" }] },
-    { featureType: "water", elementType: "geometry", stylers: [{ color: "#030308" }] },
-    { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#58a6ff" }] }
-];
-
-const ESTILO_MAPA_DIA = [];
-
 function obtenerInstanciaMapaActiva() {
     return (
+        window.mapaVisorInstancia ||
         window.mapaMensajero ||
         window.mapaInstancia ||
-        window.mapaVisorInstancia ||
         window.mapaInstanciaGlobal ||
         null
+    );
+}
+
+function obtenerContenedorMapa(mapa) {
+    if (mapa && typeof mapa.getContainer === "function") {
+        return mapa.getContainer();
+    }
+    return (
+        document.getElementById("mapa-mensajero-view") ||
+        document.getElementById("mapa-fullscreen-container") ||
+        document.getElementById("map")
     );
 }
 
 /**
  * Asigna manualmente una parada como destino activo y autoenfoca la cámara.
  * @param {Object} parada - Objeto de la parada seleccionada
- * @param {google.maps.Map} [mapaInstancia=null]
+ * @param {L.Map} [mapaInstancia=null]
  */
 export function seleccionarParadaDestino(parada, mapaInstancia = null) {
     if (!parada) return;
@@ -64,12 +58,12 @@ export function seleccionarParadaDestino(parada, mapaInstancia = null) {
     }
 
     if (mapa && coords) {
-        mapa.panTo({ lat: coords.lat, lng: coords.lng });
+        mapa.panTo([coords.lat, coords.lng], { animate: true });
 
         const payloadEstado = {
             paradaId: idParada,
             centro: { lat: coords.lat, lng: coords.lng },
-            zoom: mapa.getZoom ? mapa.getZoom() : 16
+            zoom: typeof mapa.getZoom === "function" ? mapa.getZoom() : 16
         };
 
         if (typeof guardarUltimoEstadoNavegacion === "function") {
@@ -102,16 +96,22 @@ export function enfocarUltimaParadaDelGrupo() {
     let ultimaParada = null;
 
     if (Array.isArray(grupos) && grupos.length > 0) {
-        const grupoActivo = grupos.find((g) => Array.isArray(g) && g.some((p) => !p.completada && !p.entregado)) || grupos[0];
+        const grupoActivo =
+            grupos.find((g) => Array.isArray(g) && g.some((p) => !p.completada && !p.entregado)) || grupos[0];
         if (Array.isArray(grupoActivo) && grupoActivo.length > 0) {
             ultimaParada = grupoActivo[grupoActivo.length - 1];
         }
     }
 
     if (!ultimaParada) {
-        const paradasCache = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || [];
+        const paradasCache =
+            window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || window.paradasRutaActiva || [];
         if (Array.isArray(paradasCache) && paradasCache.length > 0) {
-            const idUltima = localStorage.getItem(KEY_ULTIMA_PARADA);
+            let idUltima = null;
+            try {
+                idUltima = localStorage.getItem(KEY_ULTIMA_PARADA);
+            } catch (_) {}
+
             if (idUltima) {
                 ultimaParada = paradasCache.find((p) => String(p.id || p.ssc || "") === String(idUltima)) || null;
             }
@@ -128,9 +128,7 @@ export function enfocarUltimaParadaDelGrupo() {
 
     const coords = obtenerCoordenadasValidasParada(ultimaParada);
     if (coords) {
-        mapa.panTo({ lat: coords.lat, lng: coords.lng });
-        mapa.setZoom(16);
-
+        mapa.setView([coords.lat, coords.lng], 16, { animate: true });
         console.log(`🎯 [MAPA_CONTROLES]: Enfocada parada objetivo: ${ultimaParada.id || ultimaParada.ssc}`);
 
         const payloadEstado = {
@@ -150,7 +148,7 @@ export const mapaControles = {
 
     inicializar(mapa = null) {
         this.mapaInstancia = mapa || obtenerInstanciaMapaActiva();
-        console.log("🎮 [MAPA_CONTROLES]: Inicializando controlador de eventos laterales...");
+        console.log("🎮 [MAPA_CONTROLES]: Inicializando controlador de eventos laterales (Leaflet/OSM)...");
 
         this.registrarEventListeners();
         this.restaurarEstadoBloqueo();
@@ -177,11 +175,10 @@ export const mapaControles = {
 
         asignarClickIdempotente("btn-recenter-gps", (e) => {
             e.preventDefault();
-            const pos = window.posicionActualMensajero;
+            const pos = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero;
             const mapa = this.mapaInstancia || obtenerInstanciaMapaActiva();
-            if (pos && mapa) {
-                mapa.panTo(pos);
-                mapa.setZoom(17);
+            if (pos && mapa && Number.isFinite(Number(pos.lat)) && Number.isFinite(Number(pos.lng))) {
+                mapa.setView([Number(pos.lat), Number(pos.lng)], 17, { animate: true });
                 console.log("🛰️ [MAPA_CONTROLES]: Recentrando cámara en posición GPS actual:", pos);
             }
         });
@@ -249,36 +246,14 @@ export const mapaControles = {
             iconTema.textContent = nuevoTema === "DIA" ? "☀️" : "🌙";
         }
 
-        if (nuevoTema === "DIA") {
-            document.body.classList.add("mapa-tema-dia");
-        } else {
-            document.body.classList.remove("mapa-tema-dia");
+        document.body.classList.toggle("mapa-tema-dia", nuevoTema === "DIA");
+
+        const contenedorMapa = obtenerContenedorMapa(mapa);
+        if (contenedorMapa) {
+            contenedorMapa.classList.toggle("macondo-osm-dark", nuevoTema === "NOCHE");
+            contenedorMapa.style.backgroundColor = nuevoTema === "DIA" ? "#f8fafc" : "#0c080f";
         }
 
-        const contenedorMapa = mapa && typeof mapa.getDiv === "function"
-            ? mapa.getDiv()
-            : document.getElementById("mapa-fullscreen-container");
-
-        const tieneMapId = mapa && (typeof mapa.get === "function" ? mapa.get("mapId") : mapa.mapId);
-
-       if (tieneMapId && contenedorMapa) {
-            const aplicarFiltroTiles = (intentos = 0) => {
-                const capaTiles = contenedorMapa.querySelector(".gm-style > div:first-child > div:first-child");
-                if (capaTiles) {
-                    capaTiles.style.filter = nuevoTema === "DIA"
-                        ? "none"
-                        : "invert(100%) hue-rotate(180deg) contrast(1.15) brightness(0.92)";
-                } else if (intentos < 10) {
-                    setTimeout(() => aplicarFiltroTiles(intentos + 1), 200);
-                }
-            };
-            aplicarFiltroTiles();
-            contenedorMapa.style.backgroundColor = nuevoTema === "DIA" ? "#ffffff" : "#0c080f";
-        } else if (mapa && typeof mapa.setOptions === "function") {
-            mapa.setOptions({
-                styles: nuevoTema === "DIA" ? ESTILO_MAPA_DIA : ESTILO_MAPA_NOCHE
-            });
-        }
         try {
             localStorage.setItem(KEY_PERSISTENCIA_TEMA, nuevoTema.toLowerCase());
         } catch (err) {
@@ -301,8 +276,10 @@ export const mapaControles = {
         const mapa = this.mapaInstancia || obtenerInstanciaMapaActiva();
         if (!mapa || typeof mapa.getZoom !== "function") return;
 
+        const minZoom = typeof mapa.getMinZoom === "function" ? mapa.getMinZoom() : 3;
+        const maxZoom = typeof mapa.getMaxZoom === "function" ? mapa.getMaxZoom() : 19;
         const currentZoom = mapa.getZoom();
-        const nextZoom = Math.max(3, Math.min(21, currentZoom + delta));
+        const nextZoom = Math.max(minZoom, Math.min(maxZoom, currentZoom + delta));
         mapa.setZoom(nextZoom);
     },
 
@@ -322,15 +299,25 @@ export const mapaControles = {
             iconLockState.textContent = nuevoEstado ? "🔒" : "🔓";
         }
 
-        if (mapa && typeof mapa.setOptions === "function") {
-            mapa.setOptions({
-                draggable: !nuevoEstado,
-                scrollwheel: !nuevoEstado,
-                disableDoubleClickZoom: nuevoEstado
+        if (mapa) {
+            const handlers = [
+                mapa.dragging,
+                mapa.scrollWheelZoom,
+                mapa.doubleClickZoom,
+                mapa.touchZoom,
+                mapa.boxZoom,
+                mapa.keyboard
+            ];
+            handlers.forEach((h) => {
+                if (!h) return;
+                if (nuevoEstado && typeof h.disable === "function") h.disable();
+                if (!nuevoEstado && typeof h.enable === "function") h.enable();
             });
         }
 
-        console.log(`🔒 [MAPA_CONTROLES]: Estado de interacción del mapa conmutado a -> ${nuevoEstado ? "BLOQUEADO" : "DESBLOQUEADO"}`);
+        console.log(
+            `🔒 [MAPA_CONTROLES]: Estado de interacción del mapa conmutado a -> ${nuevoEstado ? "BLOQUEADO" : "DESBLOQUEADO"}`
+        );
 
         try {
             localStorage.setItem(KEY_PERSISTENCIA_LOCK, JSON.stringify(nuevoEstado));

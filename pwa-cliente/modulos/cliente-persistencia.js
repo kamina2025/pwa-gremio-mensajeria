@@ -63,6 +63,7 @@ export async function publicarPedidoEnFirebase(pedido) {
     console.log(`✅ [POOL_EMIT_OK]: Contrato ${pedido.id} publicado en /pool_pedidos/${claveSegura}`);
     return true;
 }
+
 export async function consultarContratoEnFirebase(idContrato) {
     if (!idContrato) return null;
     const claveSegura = sanitizarClaveFirebase(idContrato);
@@ -144,7 +145,8 @@ export async function guardarPedidoEnPool(pedido, sincronizarNube = true) {
 
     try {
         const actuales = obtenerEnviosLocales();
-        const idx = actuales.findIndex((p) => p.id.toUpperCase() === pedido.id.toUpperCase());
+        const idBuscado = String(pedido.id).toUpperCase();
+        const idx = actuales.findIndex((p) => String(p?.id || "").toUpperCase() === idBuscado);
 
         if (idx !== -1) {
             const previo = actuales[idx];
@@ -201,12 +203,12 @@ export function guardarPerfilLocal(perfil) {
 
 export function obtenerConfigCiudadano() {
     const clave = STORAGE_KEYS.CONFIG_CIUDADANO || "MACONDO_CONFIG_CIUDADANO";
+    const defaults = { autocompletar: true, pagoDefault: "EFECTIVO_ORIGEN" };
     try {
-        return JSON.parse(
-            localStorage.getItem(clave) || '{"autocompletar":true,"pagoDefault":"EFECTIVO_ORIGEN"}'
-        );
+        const parsed = JSON.parse(localStorage.getItem(clave) || "null");
+        return parsed && typeof parsed === "object" ? { ...defaults, ...parsed } : defaults;
     } catch {
-        return { autocompletar: true, pagoDefault: "EFECTIVO_ORIGEN" };
+        return defaults;
     }
 }
 

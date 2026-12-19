@@ -7,19 +7,19 @@
 
     const DEFAULT_RTDB_URL = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
     let grafoActual = { nodos: {}, aristas_aval: {}, incidentes: {}, gobernanza: {} };
+    let evaluacionesCache = new Map();
     let nodoFocoUrl = "";
+    let nodoSeleccionadoYgg = "";
     let sincronizando = false;
     let yggdrasilZoom = 1;
+    let yggBaseWidth = 600;
+    let yggBaseHeight = 360;
 
     function logWot(nivel, etiqueta, data) {
         const prefix = `[EXPLORADOR_WOT][${etiqueta}]`;
-        if (nivel === "error") {
-            console.error(prefix, data ?? "");
-        } else if (nivel === "warn") {
-            console.warn(prefix, data ?? "");
-        } else {
-            console.log(prefix, data ?? "");
-        }
+        if (nivel === "error") console.error(prefix, data ?? "");
+        else if (nivel === "warn") console.warn(prefix, data ?? "");
+        else console.log(prefix, data ?? "");
     }
 
     function obtenerBaseUrl() {
@@ -50,17 +50,55 @@
             .replace(/'/g, "&#39;");
     }
 
+    function mostrarToast(mensaje, tipo = "info") {
+        let cont = document.getElementById("wot-toast-container");
+        if (!cont) {
+            cont = document.createElement("div");
+            cont.id = "wot-toast-container";
+            cont.className = "toast-wot-container";
+            document.body.appendChild(cont);
+        }
+        const el = document.createElement("div");
+        el.className = `toast-wot toast-${tipo}`;
+        el.textContent = mensaje;
+        cont.appendChild(el);
+        setTimeout(() => el.classList.add("visible"), 10);
+        setTimeout(() => {
+            el.classList.remove("visible");
+            setTimeout(() => el.remove(), 250);
+        }, 3600);
+    }
+
+    function limpiarCacheEvaluaciones() {
+        evaluacionesCache = new Map();
+    }
+
+    function obtenerEvaluacionCacheada(codigo) {
+        const cod = String(codigo || "").trim().toUpperCase();
+        if (!cod) return null;
+        if (evaluacionesCache.has(cod)) return evaluacionesCache.get(cod);
+        const ev = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(cod, grafoActual) || null;
+        evaluacionesCache.set(cod, ev);
+        return ev;
+    }
+
     function cambiarVistaWoT(idVista, btn) {
         document.querySelectorAll(".vista-panel").forEach((p) => p.classList.remove("active"));
         document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
         document.getElementById(idVista)?.classList.add("active");
-        btn?.classList.add("active");
+        if (btn) {
+            btn.classList.add("active");
+        } else {
+            const match = document.querySelector(`.tab-btn[data-vista="${CSS.escape(idVista)}"]`);
+            match?.classList.add("active");
+        }
     }
 
     async function cambiarEntornoWoT(nuevoEntorno) {
         if (typeof global.MacondoWoTKeyserver?.establecerEntornoActivo === "function") {
             global.MacondoWoTKeyserver.establecerEntornoActivo(nuevoEntorno);
         }
+        nodoSeleccionadoYgg = "";
         await refrescarGrafoKeyserver();
     }
 
@@ -75,7 +113,11 @@
         }
         sincronizando = true;
         const btnSync = document.getElementById("btn-sync-wot");
-        if (btnSync) btnSync.disabled = true;
+        const textoOriginal = btnSync?.textContent || "🔄 Sincronizar";
+        if (btnSync) {
+            btnSync.disabled = true;
+            btnSync.textContent = "⏳ Sincronizando...";
+        }
 
         try {
             logWot("log", "SYNC_START", {
@@ -90,6 +132,7 @@
             });
 
             grafoActual = await global.MacondoWoTKeyserver.sincronizarGrafoCompleto(true);
+            limpiarCacheEvaluaciones();
 
             logWot("log", "SYNC_OK", {
                 nodos: Object.keys(grafoActual.nodos || {}).length,
@@ -104,16 +147,20 @@
             renderizarGobernanza();
         } catch (err) {
             logWot("error", "SYNC_FAIL", err);
+            mostrarToast("No se pudo sincronizar con el Keyserver. Mostrando caché local.", "warn");
         } finally {
             sincronizando = false;
-            if (btnSync) btnSync.disabled = false;
+            if (btnSync) {
+                btnSync.disabled = false;
+                btnSync.textContent = textoOriginal;
+            }
         }
     }
 
     function actualizarCabeceraYMetricas() {
         const carne = obtenerMiCarne();
         const miCodigo = (carne?.codigo || carne?.id_firma_nodal || "").trim().toUpperCase();
-        const miEstado = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(miCodigo, grafoActual);
+        const miEstado = obtenerEvaluacionCacheada(miCodigo);
 
         const hdr = document.getElementById("hdr-mi-identidad");
         if (hdr) {
@@ -129,7 +176,7 @@
 
         for (const n of nodosList) {
             if (!n?.codigo) continue;
-            const ev = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(n.codigo, grafoActual);
+            const ev = obtenerEvaluacionCacheada(n.codigo);
             if (ev?.esCertificador) totalCertificadores++;
             if (ev?.mita?.enMita) totalMita++;
         }
@@ -158,9 +205,6 @@
         }
     }
 
-    /**
-     * Construye el mapa de padres -> ahijados a partir de aristas PADRINO, CERTIFICACION, AVAL_ARBOL o invitado_por
-     */
     function construirMapaGenealogico() {
         const nodos = grafoActual.nodos || {};
         const aristas = Object.values(grafoActual.aristas_aval || {});
@@ -196,12 +240,12 @@
     }
 
     function obtenerColorNodoYggdrasil(nodo, ev) {
-        if (ev?.mita?.enMita) return "#ef4444"; // Mita (Rojo)
-        if (nodo?.es_nodo_semilla || ev?.esCertificador) return "#f59e0b"; // Semilla / Certificador (Dorado)
+        if (ev?.mita?.enMita) return "#ef4444";
+        if (nodo?.es_nodo_semilla || ev?.esCertificador) return "#f59e0b";
         const rol = String(nodo?.rol || "").toUpperCase();
-        if (rol === "MENSAJERO") return "#00e5ff"; // Mensajero (Cian)
-        if (rol === "NEGOCIO" || rol === "BODEGA") return "#a855f7"; // Negocio / Bodega (Morado)
-        return "#22c55e"; // Cliente / Ciudadano (Verde)
+        if (rol === "MENSAJERO") return "#00e5ff";
+        if (rol === "NEGOCIO" || rol === "BODEGA") return "#a855f7";
+        return "#22c55e";
     }
 
     function formatearEtiquetaEnlace(tipo) {
@@ -209,6 +253,7 @@
         if (t === "PADRINO") return "✍️ PADRINO";
         if (t === "CERTIFICACION") return "🏅 CERTIF.";
         if (t === "SERVICIO_LIMPIO") return "✓ SERVICIO";
+        if (t === "AVAL_MAESTRO") return "⭐ MAESTRO";
         if (t === "AVAL_ARBOL") return "🌿 AVAL";
         return `✓ ${t.slice(0, 9)}`;
     }
@@ -223,17 +268,56 @@
             <div class="nodo-header">
               <div>
                 <strong>${escaparHtml(nodo.alias || nodo.nombre || "Nodo")}</strong>
-                <span style="font-family:monospace; color:var(--cyan); font-size:0.8rem;">(${escaparHtml(nodo.codigo)})</span>
+                <span class="sub-id">(${escaparHtml(nodo.codigo)})</span>
               </div>
-              <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              <div class="badge-group">
                 <span class="badge badge-ok">${escaparHtml(ev?.etiqueta || nodo.rol)}</span>
                 ${badgeCert}
                 ${badgeMita}
               </div>
             </div>
-            <div style="font-size:0.78rem; color:var(--muted); margin-top:4px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+            <div class="nodo-meta">
               <span>📍 ${escaparHtml(nodo.barrio || "Cali")} · ✅ ${ev?.metricas?.firmasValidas || 0} firmas · ⚖️ ${ev?.metricas?.auditoriasCompletadas || 0} auditorías</span>
-              <button class="btn" style="padding:3px 8px; font-size:0.72rem;" onclick="prepararRutaHacia('${escaparHtml(nodo.codigo)}')">🧭 Ver Ruta</button>
+              <div class="nodo-acciones">
+                <button type="button" class="btn btn-chip" data-action="copiar-codigo" data-codigo="${escaparHtml(nodo.codigo)}">📋 Copiar</button>
+                <button type="button" class="btn btn-chip" data-action="ver-ruta" data-codigo="${escaparHtml(nodo.codigo)}">🧭 Ver Ruta</button>
+              </div>
+            </div>
+          </div>
+        `;
+    }
+
+    function mostrarDetalleNodoYggdrasil(codigo) {
+        const box = document.getElementById("ygg-detalle-box");
+        const nodo = grafoActual.nodos?.[codigo];
+        if (!box || !nodo) return;
+
+        nodoSeleccionadoYgg = codigo;
+        const ev = obtenerEvaluacionCacheada(codigo);
+        const color = obtenerColorNodoYggdrasil(nodo, ev);
+
+        box.style.display = "block";
+        box.innerHTML = `
+          <div class="nodo-item ygg-detalle-card" style="border-color:${color};">
+            <div class="nodo-header">
+              <div>
+                <strong>${escaparHtml(nodo.alias || nodo.nombre || "Nodo")}</strong>
+                <span class="sub-id" style="color:${color};">(${escaparHtml(nodo.codigo)})</span>
+              </div>
+              <button type="button" class="btn btn-chip" data-action="cerrar-detalle-ygg">✕</button>
+            </div>
+            <div class="nodo-meta" style="margin-top:8px;">
+              <span>
+                🏷️ ${escaparHtml(ev?.etiqueta || nodo.rol)} ·
+                📍 ${escaparHtml(nodo.barrio || "Cali")} ·
+                ✅ ${ev?.metricas?.firmasValidas || 0} firmas ·
+                ⚖️ ${ev?.metricas?.auditoriasCompletadas || 0} auditorías
+                ${ev?.mita?.enMita ? ` · <strong style="color:var(--red);">MITA ${ev.mita.diasRestantes}d</strong>` : ""}
+              </span>
+              <div class="nodo-acciones">
+                <button type="button" class="btn btn-chip" data-action="copiar-codigo" data-codigo="${escaparHtml(nodo.codigo)}">📋 Copiar MCN</button>
+                <button type="button" class="btn btn-chip" data-action="ver-ruta" data-codigo="${escaparHtml(nodo.codigo)}">🧭 Trazar Ruta</button>
+              </div>
             </div>
           </div>
         `;
@@ -245,7 +329,7 @@
 
         const nodo = grafoActual.nodos[codigo];
         if (!nodo) return "";
-        const ev = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(codigo, grafoActual);
+        const ev = obtenerEvaluacionCacheada(codigo);
         const hijos = Array.from(hijosPorPadre[codigo] || []);
 
         let hijosHtml = "";
@@ -275,26 +359,29 @@
         return String(nodo.rol || "").toUpperCase() === rolFiltro;
     }
 
+    function aplicarZoomSvg() {
+        const svg = document.getElementById("svg-yggdrasil-grafo");
+        const lbl = document.getElementById("ygg-zoom-lbl");
+        if (svg) {
+            svg.setAttribute("width", String(Math.round(yggBaseWidth * yggdrasilZoom)));
+            svg.setAttribute("height", String(Math.round(yggBaseHeight * yggdrasilZoom)));
+        }
+        if (lbl) {
+            lbl.textContent = `${Math.round(yggdrasilZoom * 100)}%`;
+        }
+    }
+
     function zoomYggdrasil(accion) {
         if (accion === "in") yggdrasilZoom = Math.min(2.2, Number((yggdrasilZoom + 0.2).toFixed(2)));
         else if (accion === "out") yggdrasilZoom = Math.max(0.5, Number((yggdrasilZoom - 0.2).toFixed(2)));
         else yggdrasilZoom = 1;
-
-        const svg = document.getElementById("svg-yggdrasil-grafo");
-        if (svg) {
-            svg.style.transform = `scale(${yggdrasilZoom})`;
-            svg.style.transformOrigin = "center center";
-        }
+        aplicarZoomSvg();
     }
 
-    /**
-     * Renderiza el Grafo Visual Árbol Yggdrasil (SVG) con ramas luminosas y etiquetas de firma
-     */
     function renderizarArbolYggdrasil(cont, textoFiltro, rolFiltro) {
         const nodosMap = grafoActual.nodos || {};
         const { raices, hijosPorPadre, tipoEnlacePorPar } = construirMapaGenealogico();
 
-        // Asignar nivel (0 = raíz en la base, niveles superiores suben hacia la copa)
         const nivelPorNodo = {};
         const ordenPorNivel = {};
         const visitados = new Set();
@@ -326,7 +413,6 @@
             }
         }
 
-        // Incluir nodos desconectados si los hay
         for (const cod of Object.keys(nodosMap)) {
             if (!visitados.has(cod)) {
                 visitados.add(cod);
@@ -340,23 +426,21 @@
         const maxNivel = niveles.length ? Math.max(...niveles) : 0;
         const maxPorFila = Math.max(1, ...niveles.map((nv) => ordenPorNivel[nv].length));
 
-        const width = Math.max(560, maxPorFila * 170 + 120);
+        yggBaseWidth = Math.max(560, maxPorFila * 170 + 120);
         const stepY = 148;
-        const height = Math.max(360, (maxNivel + 1) * stepY + 110);
-        const baseY = height - 80;
+        yggBaseHeight = Math.max(360, (maxNivel + 1) * stepY + 110);
+        const baseY = yggBaseHeight - 80;
 
-        // Calcular coordenadas (x, y) de cada nodo
         const pos = {};
         for (const nv of niveles) {
             const fila = ordenPorNivel[nv];
-            const gapX = width / (fila.length + 1);
+            const gapX = yggBaseWidth / (fila.length + 1);
             const y = baseY - nv * stepY;
             fila.forEach((cod, idx) => {
                 pos[cod] = { x: Math.round(gapX * (idx + 1)), y };
             });
         }
 
-        // Definiciones de gradientes y filtros de brillo
         let defsGradientes = "";
         let ramasSvg = "";
 
@@ -365,13 +449,8 @@
             const p2 = pos[e.destino];
             if (!p1 || !p2) return;
 
-            const n1 = nodosMap[e.origen];
-            const n2 = nodosMap[e.destino];
-            const ev1 = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(e.origen, grafoActual);
-            const ev2 = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(e.destino, grafoActual);
-
-            const c1 = obtenerColorNodoYggdrasil(n1, ev1);
-            const c2 = obtenerColorNodoYggdrasil(n2, ev2);
+            const c1 = obtenerColorNodoYggdrasil(nodosMap[e.origen], obtenerEvaluacionCacheada(e.origen));
+            const c2 = obtenerColorNodoYggdrasil(nodosMap[e.destino], obtenerEvaluacionCacheada(e.destino));
             const gradId = `grad-rama-${i}`;
 
             defsGradientes += `
@@ -381,29 +460,22 @@
               </linearGradient>
             `;
 
-            // Curva Bézier suave desde el borde superior del padre al inferior del hijo
             const yStart = p1.y - 24;
             const yEnd = p2.y + 24;
             const midY = (yStart + yEnd) / 2;
             const d = `M ${p1.x} ${yStart} C ${p1.x} ${midY}, ${p2.x} ${midY}, ${p2.x} ${yEnd}`;
-
             const midX = (p1.x + p2.x) / 2;
             const etiqueta = formatearEtiquetaEnlace(e.tipo);
             const pillWidth = Math.max(78, etiqueta.length * 6.8 + 16);
 
             ramasSvg += `
               <g class="ygg-rama">
-                <!-- Capa 1: Glow difuso -->
                 <path d="${d}" fill="none" stroke="url(#${gradId})" stroke-width="8" stroke-opacity="0.28" stroke-linecap="round" />
-                <!-- Capa 2: Rama principal nítida -->
                 <path d="${d}" fill="none" stroke="url(#${gradId})" stroke-width="2.8" stroke-opacity="0.95" stroke-linecap="round" />
-                <!-- Capa 3: Flujo energético punteado animado -->
                 <path d="${d}" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-opacity="0.7" stroke-dasharray="4 10" stroke-linecap="round">
                   <animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.8s" repeatCount="indefinite" />
                 </path>
-                <!-- Punta de flecha hacia el nodo firmado -->
                 <polygon points="${p2.x},${yEnd - 1} ${p2.x - 5},${yEnd + 8} ${p2.x + 5},${yEnd + 8}" fill="${c2}" />
-                <!-- Píldora con tipo de firma/aval -->
                 <g transform="translate(${midX}, ${midY})">
                   <rect x="${-pillWidth / 2}" y="-11" width="${pillWidth}" height="22" rx="11"
                         fill="#0b0914" fill-opacity="0.92" stroke="url(#${gradId})" stroke-width="1.4" />
@@ -414,7 +486,6 @@
             `;
         });
 
-        // Raíces decorativas bajo los nodos base
         let raicesDecoSvg = "";
         for (const cod of ordenPorNivel[0] || []) {
             const p = pos[cod];
@@ -426,23 +497,30 @@
             `;
         }
 
-        // Nodos circulares
         let nodosSvg = "";
         for (const cod of Object.keys(pos)) {
             const nodo = nodosMap[cod];
             const p = pos[cod];
-            const ev = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(cod, grafoActual);
+            const ev = obtenerEvaluacionCacheada(cod);
             const color = obtenerColorNodoYggdrasil(nodo, ev);
             const coincide = cumpleFiltrosNodo(nodo, ev, textoFiltro, rolFiltro);
             const opacidad = coincide ? 1 : 0.25;
             const alias = String(nodo.alias || nodo.nombre || cod).slice(0, 14);
-            const icono = nodo.es_nodo_semilla || ev?.esCertificador ? "🌱" : String(nodo.rol || "").toUpperCase() === "MENSAJERO" ? "🛵" : "👤";
+            const icono =
+                nodo.es_nodo_semilla || ev?.esCertificador
+                    ? "🌱"
+                    : String(nodo.rol || "").toUpperCase() === "MENSAJERO"
+                    ? "🛵"
+                    : "👤";
+            const haloMita = ev?.mita?.enMita
+                ? `<circle r="31" fill="none" stroke="#ef4444" class="ygg-halo-mita" />`
+                : `<circle r="30" fill="${color}" fill-opacity="0.14" />`;
 
             nodosSvg += `
               <g class="ygg-nodo" transform="translate(${p.x}, ${p.y})" opacity="${opacidad}"
-                 style="cursor:pointer;" onclick="prepararRutaHacia('${escaparHtml(cod)}')">
-                <circle r="30" fill="${color}" fill-opacity="0.14" />
-                <circle r="22" fill="#090710" stroke="${color}" stroke-width="2.6" />
+                 data-action="seleccionar-nodo-ygg" data-codigo="${escaparHtml(cod)}">
+                ${haloMita}
+                <circle class="ygg-core" r="22" fill="#090710" stroke="${color}" stroke-width="2.6" />
                 <text x="0" y="5" text-anchor="middle" font-size="14">${icono}</text>
                 <text x="0" y="38" text-anchor="middle" fill="#ffffff" font-size="11.5" font-weight="700">${escaparHtml(alias)}</text>
                 <text x="0" y="51" text-anchor="middle" fill="${color}" font-size="9" font-family="ui-monospace, SFMono-Regular, monospace">${escaparHtml(cod)}</text>
@@ -450,76 +528,60 @@
             `;
         }
 
-        // Tarjeta resumen del nodo propio o raíz debajo del lienzo
         const tarjetasHtml = Object.keys(nodosMap)
             .map((cod) => {
                 const n = nodosMap[cod];
-                const ev = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(cod, grafoActual);
+                const ev = obtenerEvaluacionCacheada(cod);
                 if (!cumpleFiltrosNodo(n, ev, textoFiltro, rolFiltro)) return "";
                 return renderizarTarjetaNodo(n, ev);
             })
             .join("");
 
         cont.innerHTML = `
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px; font-size:0.78rem; color:var(--muted);">
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <div class="ygg-toolbar">
+            <div class="ygg-leyenda">
               <span>🟡 Semilla / Certificador</span>
               <span>🔵 Mensajero</span>
               <span>🟢 Cliente</span>
               <span>🟣 Negocio / Bodega</span>
               <span>🔴 Mita</span>
             </div>
-            <div style="display:flex; gap:6px;">
-              <button class="btn" style="padding:3px 9px;" onclick="zoomYggdrasil('out')">−</button>
-              <button class="btn" style="padding:3px 9px;" onclick="zoomYggdrasil('reset')">↻</button>
-              <button class="btn" style="padding:3px 9px;" onclick="zoomYggdrasil('in')">+</button>
+            <div class="ygg-zoom-controls">
+              <button type="button" class="btn btn-chip" data-action="zoom-ygg" data-zoom="out">−</button>
+              <span id="ygg-zoom-lbl" class="ygg-zoom-lbl">${Math.round(yggdrasilZoom * 100)}%</span>
+              <button type="button" class="btn btn-chip" data-action="zoom-ygg" data-zoom="reset">↻</button>
+              <button type="button" class="btn btn-chip" data-action="zoom-ygg" data-zoom="in">+</button>
             </div>
           </div>
-          <div style="background:radial-gradient(circle at 50% 60%, #171226 0%, #07050c 72%); border:1px solid #2b2342; border-radius:12px; overflow:auto; max-height:520px; margin-bottom:14px;">
-            <svg id="svg-yggdrasil-grafo" viewBox="0 0 ${width} ${height}" width="100%" height="${height}"
-                 style="display:block; min-width:${Math.min(width, 460)}px; transition:transform 0.2s ease; transform:scale(${yggdrasilZoom}); transform-origin:center center;">
+          <div class="ygg-viewport">
+            <svg id="svg-yggdrasil-grafo" class="ygg-svg"
+                 viewBox="0 0 ${yggBaseWidth} ${yggBaseHeight}"
+                 width="${Math.round(yggBaseWidth * yggdrasilZoom)}"
+                 height="${Math.round(yggBaseHeight * yggdrasilZoom)}">
               <defs>${defsGradientes}</defs>
-              <!-- Línea de suelo simbólica -->
-              <line x1="20" y1="${baseY + 26}" x2="${width - 20}" y2="${baseY + 26}" stroke="#334155" stroke-dasharray="6 6" stroke-opacity="0.5" />
+              <line x1="20" y1="${baseY + 26}" x2="${yggBaseWidth - 20}" y2="${baseY + 26}" stroke="#334155" stroke-dasharray="6 6" stroke-opacity="0.5" />
               ${raicesDecoSvg}
               ${ramasSvg}
               ${nodosSvg}
             </svg>
           </div>
-          <div>${tarjetasHtml}</div>
+          <div id="ygg-detalle-box" class="ygg-detalle-box"></div>
+          <div style="margin-top:12px;">${tarjetasHtml}</div>
         `;
 
-        logWot("log", "YGGDRASIL_SVG_OK", {
-            width,
-            height,
-            nodosDibujados: Object.keys(pos).length,
-            enlacesDibujados: enlaces.length
-        });
+        if (nodoSeleccionadoYgg && nodosMap[nodoSeleccionadoYgg]) {
+            mostrarDetalleNodoYggdrasil(nodoSeleccionadoYgg);
+        }
     }
 
     function renderizarExploradorArbol() {
         const cont = document.getElementById("contenedor-arbol-comunidad");
-        if (!cont) {
-            logWot(
-                "error",
-                "DOM_MISSING",
-                'No existe #contenedor-arbol-comunidad en index.html. Verifica que <section id="vista-arbol"> esté presente.'
-            );
-            return;
-        }
+        if (!cont) return;
 
         const texto = (document.getElementById("filtro-texto")?.value || "").trim().toLowerCase();
         const rolFiltro = document.getElementById("filtro-rol")?.value || "TODOS";
         const modo = document.getElementById("modo-vista-arbol")?.value || "YGGDRASIL";
         const nodos = Object.values(grafoActual.nodos || {});
-
-        logWot("log", "RENDER_ARBOL", {
-            modo,
-            rolFiltro,
-            texto,
-            totalNodos: nodos.length,
-            totalAristas: Object.keys(grafoActual.aristas_aval || {}).length
-        });
 
         if (!nodos.length) {
             cont.innerHTML = `<p style="color:var(--muted); text-align:center;">Aún no hay nodos sincronizados en el Keyserver (<strong>${escaparHtml(obtenerRaizKeyserver())}</strong>). Pulsa <strong>Sincronizar</strong> para publicar tu nodo.</p>`;
@@ -527,28 +589,14 @@
         }
 
         if (modo === "YGGDRASIL") {
-            const { raices, hijosPorPadre } = construirMapaGenealogico();
-            logWot("log", "YGGDRASIL_MAPA", {
-                raices,
-                enlacesPadreHijo: Object.fromEntries(
-                    Object.entries(hijosPorPadre).map(([k, v]) => [k, Array.from(v)])
-                )
-            });
             renderizarArbolYggdrasil(cont, texto, rolFiltro);
             return;
         }
 
         if (modo === "DIRECTORIO") {
-            const filtrados = nodos.filter((n) => {
-                const ev = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(n.codigo, grafoActual);
-                return cumpleFiltrosNodo(n, ev, texto, rolFiltro);
-            });
+            const filtrados = nodos.filter((n) => cumpleFiltrosNodo(n, obtenerEvaluacionCacheada(n.codigo), texto, rolFiltro));
             cont.innerHTML = filtrados.length
-                ? filtrados
-                      .map((n) =>
-                          renderizarTarjetaNodo(n, global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(n.codigo, grafoActual))
-                      )
-                      .join("")
+                ? filtrados.map((n) => renderizarTarjetaNodo(n, obtenerEvaluacionCacheada(n.codigo))).join("")
                 : `<p style="color:var(--muted);">No hay miembros que coincidan con ese filtro.</p>`;
             return;
         }
@@ -570,14 +618,10 @@
     function prepararRutaHacia(codigoDestino) {
         const destInput = document.getElementById("ruta-destino");
         if (destInput) destInput.value = codigoDestino;
-        const btnTab = document.querySelectorAll(".tab-btn")[1];
-        cambiarVistaWoT("vista-ruta", btnTab);
+        cambiarVistaWoT("vista-ruta");
         calcularYMostrarRuta();
     }
 
-    /**
-     * Búsqueda en anchura (BFS) del camino más corto de confianza entre origen y destino
-     */
     function calcularYMostrarRuta() {
         const origen = (document.getElementById("ruta-origen")?.value || "").trim().toUpperCase();
         const destino = (document.getElementById("ruta-destino")?.value || "").trim().toUpperCase();
@@ -636,7 +680,7 @@
             .map((p, idx) => {
                 const alias = grafoActual.nodos[p.nodo]?.alias || p.nodo;
                 const flecha = idx > 0 ? `<span style="color:var(--green); font-size:0.78rem;">──[${escaparHtml(p.tipo)}]──▶</span>` : "";
-                return `${flecha}<div class="ruta-paso"><strong>${escaparHtml(alias)}</strong><br><span style="font-family:monospace; font-size:0.75rem; color:var(--cyan);">${escaparHtml(p.nodo)}</span></div>`;
+                return `${flecha}<div class="ruta-paso"><strong>${escaparHtml(alias)}</strong><br><span class="sub-id" style="color:var(--cyan);">${escaparHtml(p.nodo)}</span></div>`;
             })
             .join("");
 
@@ -646,9 +690,6 @@
         `;
     }
 
-    /**
-     * Renderiza incidentes abiertos para Minga de Auditoría (Jurado 2 de 3)
-     */
     function renderizarCasosAuditoria() {
         const cont = document.getElementById("lista-casos-auditoria");
         if (!cont) return;
@@ -672,7 +713,7 @@
                 const permisoAud = global.MacondoWoTGuard?.puedeAuditarCasoMinga(inc);
 
                 const btnEvidencia = inc.magnet_evidencia
-                    ? `<button class="btn" onclick="abrirEvidenciaAuditor('${escaparHtml(inc.magnet_evidencia)}', '${escaparHtml(inc.hash_evidencia || "")}')">🧲 Descargar Prueba WebTorrent</button>`
+                    ? `<button type="button" class="btn" data-action="abrir-evidencia" data-magnet="${escaparHtml(inc.magnet_evidencia)}" data-hash="${escaparHtml(inc.hash_evidencia || "")}">🧲 Descargar Prueba WebTorrent</button>`
                     : `<span class="badge">Hash: ${escaparHtml((inc.hash_evidencia || "Sin archivo").slice(0, 16))}...</span>`;
 
                 let accionesHtml = `<span class="badge badge-ok">Dictamen cerrado: ${escaparHtml(inc.estado)}</span>`;
@@ -683,8 +724,8 @@
                         accionesHtml = `<span style="font-size:0.78rem; color:var(--amber);">🔒 ${escaparHtml(permisoAud?.motivo || "No habilitado")}</span>`;
                     } else {
                         accionesHtml = `
-                          <button class="btn btn-red" onclick="emitirDictamenAuditoria('${escaparHtml(inc.id)}', 'CONFIRMADO')">⚠️ Confirmar Falta (Activa Mita)</button>
-                          <button class="btn btn-green" onclick="emitirDictamenAuditoria('${escaparHtml(inc.id)}', 'EXONERADO')">✅ Exonerar Imputado</button>
+                          <button type="button" class="btn btn-red" data-action="dictamen-auditoria" data-id="${escaparHtml(inc.id)}" data-veredicto="CONFIRMADO">⚠️ Confirmar Falta (Activa Mita)</button>
+                          <button type="button" class="btn btn-green" data-action="dictamen-auditoria" data-id="${escaparHtml(inc.id)}" data-veredicto="EXONERADO">✅ Exonerar Imputado</button>
                         `;
                     }
                 }
@@ -710,13 +751,19 @@
     }
 
     async function abrirEvidenciaAuditor(magnetURI, sha256) {
-        if (!global.MacondoP2PEvidencia) return alert("Módulo WebTorrent no disponible.");
+        if (!global.MacondoP2PEvidencia) return mostrarToast("Módulo WebTorrent no disponible.", "warn");
+        mostrarToast("Buscando peers P2P para descargar evidencia...", "info");
         const res = await global.MacondoP2PEvidencia.descargarYVerificarEvidenciaMagnet(magnetURI, sha256);
         if (!res.ok) {
-            alert(`No se pudo descargar desde peers P2P: ${res.motivo}`);
+            mostrarToast(`No se pudo descargar desde peers P2P: ${res.motivo}`, "error");
             return;
         }
-        window.open(res.objectUrl, "_blank");
+        window.open(res.objectUrl, "_blank", "noopener");
+        setTimeout(() => URL.revokeObjectURL(res.objectUrl), 60000);
+        mostrarToast(
+            res.integro ? "Evidencia descargada y verificada (SHA-256 OK)." : "Alerta: el hash SHA-256 no coincide.",
+            res.integro ? "ok" : "warn"
+        );
     }
 
     async function emitirDictamenAuditoria(idIncidente, veredicto) {
@@ -724,7 +771,7 @@
 
         const carne = obtenerMiCarne();
         const miCodigo = (carne?.codigo || carne?.id_firma_nodal || "").trim().toUpperCase();
-        if (!miCodigo) return alert("Activa tu Carné PGP primero.");
+        if (!miCodigo) return mostrarToast("Activa tu Carné PGP primero.", "warn");
 
         const justificacion = prompt(`Escribe breve justificación técnica de tu dictamen (${veredicto}, máx. 240 caracteres):`);
         if (!justificacion || !justificacion.trim()) return;
@@ -753,7 +800,7 @@
                 }
             );
             if (!resDict.ok) {
-                throw new Error(`Firebase rechazó el dictamen (HTTP ${resDict.status}). Verifica que no hayas votado antes en este caso.`);
+                throw new Error(`Firebase rechazó el dictamen (HTTP ${resDict.status}).`);
             }
 
             const inc = grafoActual.incidentes?.[idIncidente] || {};
@@ -764,51 +811,42 @@
 
             if (cConfirm >= 2 || cExon >= 2) {
                 const estadoFinal = cConfirm >= 2 ? "CONFIRMADO" : "EXONERADO";
-                const patchInc = {
-                    id: inc.id || idIncidente,
-                    imputado: inc.imputado || "DESCONOCIDO",
-                    estado: estadoFinal,
-                    resuelto_ts: Date.now()
-                };
-                const resInc = await fetch(`${base}/${raiz}/incidentes/${encodeURIComponent(idIncidente)}.json`, {
+                await fetch(`${base}/${raiz}/incidentes/${encodeURIComponent(idIncidente)}.json`, {
                     method: "PATCH",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(patchInc)
+                    body: JSON.stringify({
+                        id: inc.id || idIncidente,
+                        imputado: inc.imputado || "DESCONOCIDO",
+                        estado: estadoFinal,
+                        resuelto_ts: Date.now()
+                    })
                 });
-                if (!resInc.ok) {
-                    logWot("warn", "INCIDENTE_CIERRE", `No se pudo actualizar cierre del incidente: HTTP ${resInc.status}`);
-                }
             }
 
             const nodoActual = grafoActual.nodos?.[miCodigo] || {};
             const nuevoTotalAud = Number(nodoActual.auditorias_completadas || 0) + 1;
-            const resNodo = await fetch(`${base}/${raiz}/nodos/${encodeURIComponent(miCodigo)}.json`, {
+            await fetch(`${base}/${raiz}/nodos/${encodeURIComponent(miCodigo)}.json`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ auditorias_completadas: nuevoTotalAud })
             });
-            if (!resNodo.ok) {
-                logWot("warn", "AUDITORIA_COUNT", `No se pudo actualizar auditorias_completadas: HTTP ${resNodo.status}`);
-            }
 
-            alert(
+            mostrarToast(
                 nuevoTotalAud === 10
-                    ? "🏅 ¡Felicitaciones! Completaste 10 auditorías de Minga y ascendiste automáticamente a CERTIFICADOR."
-                    : `✅ Dictamen registrado como Minga de Auditoría (${nuevoTotalAud}/10 para Certificador).`
+                    ? "🏅 ¡Felicitaciones! Ascendiste automáticamente a CERTIFICADOR (10 auditorías)."
+                    : `Dictamen registrado (${nuevoTotalAud}/10 para Certificador).`,
+                "ok"
             );
             await refrescarGrafoKeyserver();
         } catch (err) {
-            alert(`❌ Error al registrar dictamen: ${err.message}`);
+            mostrarToast(`Error al registrar dictamen: ${err.message}`, "error");
         }
     }
 
-    /**
-     * Gobernanza: Voz (comentar) y Voto (aprobar/rechazar) según permisos del árbol
-     */
     function renderizarGobernanza() {
         const carne = obtenerMiCarne();
         const miCodigo = (carne?.codigo || carne?.id_firma_nodal || "").trim().toUpperCase();
-        const est = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(miCodigo, grafoActual);
+        const est = obtenerEvaluacionCacheada(miCodigo);
         const permisos = est?.permisos || [];
 
         const tieneVoz = permisos.some((p) => p.startsWith("VOZ_"));
@@ -845,8 +883,8 @@
 
                 const controlesVoto =
                     tieneVoto && !yaVoto
-                        ? `<button class="btn btn-green" onclick="votarPropuesta('${escaparHtml(p.id)}', 'SI')">👍 Votar SÍ</button>
-                           <button class="btn btn-red" onclick="votarPropuesta('${escaparHtml(p.id)}', 'NO')">👎 Votar NO</button>`
+                        ? `<button type="button" class="btn btn-green" data-action="votar-propuesta" data-id="${escaparHtml(p.id)}" data-opcion="SI">👍 Votar SÍ</button>
+                           <button type="button" class="btn btn-red" data-action="votar-propuesta" data-id="${escaparHtml(p.id)}" data-opcion="NO">👎 Votar NO</button>`
                         : yaVoto
                         ? `<span class="badge badge-ok">✅ Voto registrado</span>`
                         : "";
@@ -874,11 +912,12 @@
         const titulo = (document.getElementById("prop-titulo")?.value || "").trim().slice(0, 140);
         const detalle = (document.getElementById("prop-detalle")?.value || "").trim().slice(0, 1000);
 
-        if (!miCodigo || !titulo || !detalle) return alert("Completa título y detalle.");
+        if (!miCodigo || !titulo || !detalle) return mostrarToast("Completa título y detalle.", "warn");
 
-        const est = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(miCodigo, grafoActual);
-        const tieneVoto = (est?.permisos || []).some((p) => p.startsWith("VOTO_"));
-        if (!tieneVoto) return alert("Tu rango actual no tiene permiso para publicar propuestas de votación.");
+        const est = obtenerEvaluacionCacheada(miCodigo);
+        if (!(est?.permisos || []).some((p) => p.startsWith("VOTO_"))) {
+            return mostrarToast("Tu rango actual no tiene permiso para publicar propuestas.", "warn");
+        }
 
         const id = `PROP_${Date.now()}`;
         const raiz = obtenerRaizKeyserver();
@@ -895,9 +934,10 @@
             const inpDet = document.getElementById("prop-detalle");
             if (inpTit) inpTit.value = "";
             if (inpDet) inpDet.value = "";
+            mostrarToast("Propuesta publicada en la asamblea.", "ok");
             await refrescarGrafoKeyserver();
         } catch (err) {
-            alert(`❌ No se pudo publicar la propuesta: ${err.message}`);
+            mostrarToast(`No se pudo publicar la propuesta: ${err.message}`, "error");
         }
     }
 
@@ -905,11 +945,12 @@
         if (opcion !== "SI" && opcion !== "NO") return;
         const carne = obtenerMiCarne();
         const miCodigo = (carne?.codigo || carne?.id_firma_nodal || "").trim().toUpperCase();
-        if (!miCodigo) return alert("Activa tu Carné PGP primero.");
+        if (!miCodigo) return mostrarToast("Activa tu Carné PGP primero.", "warn");
 
-        const est = global.MacondoWoTKeyserver?.evaluarNodoEnGrafo(miCodigo, grafoActual);
-        const tieneVoto = (est?.permisos || []).some((p) => p.startsWith("VOTO_"));
-        if (!tieneVoto) return alert("Tu rango actual no habilita el voto en asamblea.");
+        const est = obtenerEvaluacionCacheada(miCodigo);
+        if (!(est?.permisos || []).some((p) => p.startsWith("VOTO_"))) {
+            return mostrarToast("Tu rango actual no habilita el voto en asamblea.", "warn");
+        }
 
         const raiz = obtenerRaizKeyserver();
         try {
@@ -921,22 +962,48 @@
                     body: JSON.stringify({ votante: miCodigo, opcion, ts: Date.now() })
                 }
             );
-            if (!res.ok) throw new Error(`HTTP ${res.status} (es posible que ya hayas votado esta propuesta)`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            mostrarToast(`Voto (${opcion}) registrado correctamente.`, "ok");
             await refrescarGrafoKeyserver();
         } catch (err) {
-            alert(`❌ No se pudo registrar el voto: ${err.message}`);
+            mostrarToast(`No se pudo registrar el voto: ${err.message}`, "error");
         }
     }
 
-    // Inicialización al cargar la PWA
-    window.addEventListener("DOMContentLoaded", async () => {
-        logWot("log", "INIT", {
-            url: window.location.href,
-            tieneKeyserver: Boolean(global.MacondoWoTKeyserver),
-            tieneContenedorArbol: Boolean(document.getElementById("contenedor-arbol-comunidad")),
-            tieneFiltroTexto: Boolean(document.getElementById("filtro-texto")),
-            tieneModoVista: Boolean(document.getElementById("modo-vista-arbol"))
+    function vincularDelegacionEventos() {
+        document.addEventListener("click", (e) => {
+            const target = e.target.closest("[data-action]");
+            if (!target) return;
+            const action = target.dataset.action;
+
+            if (action === "ver-ruta") {
+                prepararRutaHacia(target.dataset.codigo);
+            } else if (action === "copiar-codigo") {
+                const cod = target.dataset.codigo || "";
+                navigator.clipboard?.writeText(cod).then(
+                    () => mostrarToast(`Código ${cod} copiado.`, "ok"),
+                    () => mostrarToast(`Código: ${cod}`, "info")
+                );
+            } else if (action === "seleccionar-nodo-ygg") {
+                mostrarDetalleNodoYggdrasil(target.dataset.codigo);
+            } else if (action === "cerrar-detalle-ygg") {
+                nodoSeleccionadoYgg = "";
+                const box = document.getElementById("ygg-detalle-box");
+                if (box) box.style.display = "none";
+            } else if (action === "zoom-ygg") {
+                zoomYggdrasil(target.dataset.zoom);
+            } else if (action === "abrir-evidencia") {
+                abrirEvidenciaAuditor(target.dataset.magnet, target.dataset.hash);
+            } else if (action === "dictamen-auditoria") {
+                emitirDictamenAuditoria(target.dataset.id, target.dataset.veredicto);
+            } else if (action === "votar-propuesta") {
+                votarPropuesta(target.dataset.id, target.dataset.opcion);
+            }
         });
+    }
+
+    window.addEventListener("DOMContentLoaded", async () => {
+        vincularDelegacionEventos();
 
         if ("serviceWorker" in navigator) {
             navigator.serviceWorker
@@ -953,18 +1020,15 @@
         const params = new URLSearchParams(window.location.search);
         nodoFocoUrl = (params.get("nodo") || "").trim().toUpperCase();
         const inpFiltro = document.getElementById("filtro-texto");
-        if (nodoFocoUrl && inpFiltro) {
-            inpFiltro.value = nodoFocoUrl;
-        }
+        if (nodoFocoUrl && inpFiltro) inpFiltro.value = nodoFocoUrl;
 
         grafoActual = global.MacondoWoTKeyserver?.leerGrafoCache() || grafoActual;
-        logWot("log", "CACHE_INICIAL", {
-            nodos: Object.keys(grafoActual.nodos || {}).length,
-            aristas: Object.keys(grafoActual.aristas_aval || {}).length
-        });
+        limpiarCacheEvaluaciones();
 
         actualizarCabeceraYMetricas();
         renderizarExploradorArbol();
+        renderizarCasosAuditoria();
+        renderizarGobernanza();
         await refrescarGrafoKeyserver();
     });
 

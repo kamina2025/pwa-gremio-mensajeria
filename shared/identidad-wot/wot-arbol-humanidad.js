@@ -114,9 +114,16 @@ export async function emitirAvalConfianza({
     // Sincronización con el Keyserver WoT en Firebase RTDB
     let syncKeyserver = { ok: false, motivo: "KEYSERVER_NO_CARGADO" };
     if (typeof window !== "undefined" && window.MacondoWoTKeyserver?.publicarAristaFirmada) {
+        const estadoEmisor = window.MacondoWoTKeyserver.obtenerEstadoPropioEvaluado?.() || null;
+        const esEmisorMaestro = estadoEmisor?.nivelId === "MAESTRO";
+
         const tipoArista =
             tipoAristaKeyserver ||
-            (esQrVerificado && nivelConocimiento === "RESPALDO_PLENO" ? "PADRINO" : "AVAL_MAESTRO");
+            (esQrVerificado && nivelConocimiento === "RESPALDO_PLENO"
+                ? "PADRINO"
+                : esEmisorMaestro
+                    ? "AVAL_MAESTRO"
+                    : "AVAL_ARBOL");
 
         try {
             syncKeyserver = await window.MacondoWoTKeyserver.publicarAristaFirmada({

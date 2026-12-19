@@ -24,6 +24,12 @@ Options -Indexes
     Require all denied
 </FilesMatch>
 
+# Cabeceras de seguridad básicas
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
 # Cabeceras CORS y control de caché para endpoints PHP
 <FilesMatch "^(api|save_pool)\.php$">
     <IfModule mod_headers.c>

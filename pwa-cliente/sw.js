@@ -4,7 +4,7 @@
  * Estrategia: App Shell Precache + WoT Keyserver + P2P Evidencia + Bypass Firebase RTDB
  */
 const CACHE_PREFIX = "macondo-cliente-solar-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.0.5`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.0.7`;
 const PRECACHE_TIMEOUT_MS = 18000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -199,7 +199,7 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.match(event.request, { ignoreSearch: esOrigenLocal }).then((cachedResponse) => {
-     const fetchPromise = fetch(event.request)
+      const fetchPromise = fetch(event.request)
         .then((networkResponse) => {
           if (
             networkResponse &&

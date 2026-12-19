@@ -8,6 +8,18 @@ import { ETIQUETAS_MOTIVO_SHOPPER, normalizarListaTareasShopper } from "./recept
 
 let chatMontadoActual = null; // { contratoId, subClave }
 let secuenciaRenderEvidencia = 0;
+let ultimoObjectUrlEvidencia = null;
+
+function liberarObjectUrlEvidencia() {
+    if (ultimoObjectUrlEvidencia && typeof URL.revokeObjectURL === "function") {
+        try {
+            URL.revokeObjectURL(ultimoObjectUrlEvidencia);
+        } catch {
+            // Ignorar URL previamente liberada
+        }
+    }
+    ultimoObjectUrlEvidencia = null;
+}
 
 function obtenerOCrearContenedor(id, ancla, marginTop = "10px") {
     if (!ancla) return null;
@@ -94,6 +106,7 @@ export async function renderizarEvidenciaP2PEnReceptor(contrato) {
     const tokenRender = ++secuenciaRenderEvidencia;
     const evRecogida = contrato?.evidencias?.recogida;
     if (!evRecogida) {
+        liberarObjectUrlEvidencia();
         contenedor.innerHTML = "";
         return;
     }
@@ -101,6 +114,7 @@ export async function renderizarEvidenciaP2PEnReceptor(contrato) {
     const hashCorto = escaparHTML(String(evRecogida.hashSha256 || "").slice(0, 24));
 
     if (!evRecogida.magnetURI) {
+        liberarObjectUrlEvidencia();
         contenedor.innerHTML = `
             <div class="banner-solarpunk">
                 <div class="banner-icono" aria-hidden="true">📸</div>
@@ -135,6 +149,12 @@ export async function renderizarEvidenciaP2PEnReceptor(contrato) {
         if (tokenRender !== secuenciaRenderEvidencia) return;
 
         if (res?.ok && res?.objectUrl) {
+            if (ultimoObjectUrlEvidencia && ultimoObjectUrlEvidencia !== res.objectUrl) {
+                liberarObjectUrlEvidencia();
+            }
+            if (String(res.objectUrl).startsWith("blob:")) {
+                ultimoObjectUrlEvidencia = res.objectUrl;
+            }
             contenedor.innerHTML = `
                 <div class="banner-solarpunk">
                     <div class="banner-icono" aria-hidden="true">📸</div>
@@ -144,6 +164,7 @@ export async function renderizarEvidenciaP2PEnReceptor(contrato) {
                     </div>
                 </div>`;
         } else {
+            liberarObjectUrlEvidencia();
             const motivoSeguro = escaparHTML(res?.motivo || "En espera de pares P2P");
             contenedor.innerHTML = `
                 <div class="banner-solarpunk">
@@ -156,6 +177,7 @@ export async function renderizarEvidenciaP2PEnReceptor(contrato) {
         }
     } catch {
         if (tokenRender !== secuenciaRenderEvidencia) return;
+        liberarObjectUrlEvidencia();
         contenedor.innerHTML = `
             <div class="banner-solarpunk">
                 <div class="banner-icono" aria-hidden="true">⏳</div>

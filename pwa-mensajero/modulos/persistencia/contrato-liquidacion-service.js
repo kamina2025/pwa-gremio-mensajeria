@@ -59,13 +59,16 @@ function normalizarCodigoMcn(valor) {
 }
 
 /**
- * Verifica si el destinatario ya confirmó la recepción física del pedido.
+ * Verifica si el destinatario ya confirmó la recepción física del pedido
+ * (compatible con esquema plano legado y esquema canónico cierre/tiempos).
  */
 function estaConfirmadoPorDestinatario(contrato) {
     if (!contrato || typeof contrato !== "object") return false;
     return Boolean(
         contrato.confirmadoPorDestinatario === true ||
+            contrato.cierre?.confirmadoPorDestinatario === true ||
             contrato.fechaConfirmacionDestinatario ||
+            contrato.tiempos?.confirmacionDestinatarioMs ||
             contrato.actaRecepcionDestinatario?.confirmadoPor ||
             contrato.actaRecepcion?.confirmadoPor
     );
@@ -83,26 +86,32 @@ async function hidratarConfirmacionRemotaTransito(claveFirebase, contratoBase) {
         if (!remoto || typeof remoto !== "object") return contratoBase;
 
         const actaRemota = remoto.actaRecepcionDestinatario || remoto.actaRecepcion || null;
+        const emisorCodigoRemoto = normalizarCodigoMcn(
+            remoto.actores?.emisorCodigo || remoto.emisorCodigoMcn || contratoBase?.emisorCodigoMcn
+        );
         const destinatarioCodigoRemoto = normalizarCodigoMcn(
-            remoto.destinatarioCodigoMcn ||
+            remoto.actores?.destinatarioCodigo ||
+                remoto.destinatarioCodigoMcn ||
                 remoto.receptorCodigoMcn ||
                 actaRemota?.destinatarioCodigoMcn ||
                 actaRemota?.confirmadoPor ||
                 contratoBase?.destinatarioCodigoMcn
         );
+        const confirmadoRemoto = estaConfirmadoPorDestinatario(remoto);
+        const fechaConfirmacionRemota =
+            remoto.fechaConfirmacionDestinatario ||
+            (remoto.tiempos?.confirmacionDestinatarioMs
+                ? new Date(Number(remoto.tiempos.confirmacionDestinatarioMs)).toISOString()
+                : "");
 
         return {
             ...contratoBase,
-            ...(remoto.emisorCodigoMcn && !contratoBase.emisorCodigoMcn
-                ? { emisorCodigoMcn: remoto.emisorCodigoMcn }
-                : {}),
+            ...(emisorCodigoRemoto ? { emisorCodigoMcn: emisorCodigoRemoto } : {}),
             ...(destinatarioCodigoRemoto ? { destinatarioCodigoMcn: destinatarioCodigoRemoto } : {}),
-            ...(remoto.confirmadoPorDestinatario !== undefined
-                ? { confirmadoPorDestinatario: remoto.confirmadoPorDestinatario }
-                : {}),
-            ...(remoto.fechaConfirmacionDestinatario
-                ? { fechaConfirmacionDestinatario: remoto.fechaConfirmacionDestinatario }
-                : {}),
+            ...(confirmadoRemoto ? { confirmadoPorDestinatario: true } : {}),
+            ...(fechaConfirmacionRemota ? { fechaConfirmacionDestinatario: fechaConfirmacionRemota } : {}),
+            ...(remoto.cierre ? { cierre: { ...(contratoBase.cierre || {}), ...remoto.cierre } } : {}),
+            ...(remoto.tiempos ? { tiempos: { ...(contratoBase.tiempos || {}), ...remoto.tiempos } } : {}),
             ...(remoto.actaRecepcion ? { actaRecepcion: remoto.actaRecepcion } : {}),
             ...(remoto.actaRecepcionDestinatario
                 ? { actaRecepcionDestinatario: remoto.actaRecepcionDestinatario }
@@ -132,9 +141,11 @@ async function publicarAristasServicioLimpioDesdeMensajero(contratoFinalizado, e
     }
 
     const candidatos = new Set([
+        normalizarCodigoMcn(contratoFinalizado?.actores?.emisorCodigo),
         normalizarCodigoMcn(contratoFinalizado?.emisorCodigoMcn),
         normalizarCodigoMcn(contratoFinalizado?.handshakePgp?.emisor_codigo),
         normalizarCodigoMcn(contratoFinalizado?.clienteCodigo),
+        normalizarCodigoMcn(contratoFinalizado?.actores?.destinatarioCodigo),
         normalizarCodigoMcn(contratoFinalizado?.destinatarioCodigoMcn),
         normalizarCodigoMcn(contratoFinalizado?.receptorCodigoMcn),
         normalizarCodigoMcn(contratoFinalizado?.actaRecepcion?.destinatarioCodigoMcn),
@@ -154,6 +165,7 @@ async function publicarAristasServicioLimpioDesdeMensajero(contratoFinalizado, e
     const hashEvidencia = String(
         evidenciaPrevalidada?.hashSha256 ||
             contratoFinalizado?.testigoOpticoEntrega?.hashSha256 ||
+            contratoFinalizado?.evidencias?.entrega?.hashSha256 ||
             ""
     );
 
@@ -352,9 +364,9 @@ export async function ejecutarCierreContratoUnificado({
                       tokenCierreValidado: evidenciaPrevalidada.tokenValidado || contratoHidratado.tokenCierre || "",
                       testigoOpticoEntrega: {
                           hashSha256: evidenciaPrevalidada.hashSha256 || null,
+                          magnetURI: evidenciaPrevalidada.magnetURI || "",
                           capturadaEn: evidenciaPrevalidada.capturadaEn || ahoraIso
                       },
-                      fotoEntregaBase64: evidenciaPrevalidada.fotoBase64 || null,
                       gpsEntrega: evidenciaPrevalidada.gpsEntrega || gpsCierre,
                       verificacionTransferenciaBancaria: Boolean(
                           evidenciaPrevalidada.verificacionTransferenciaBancaria
@@ -388,9 +400,11 @@ export async function ejecutarCierreContratoUnificado({
         // 3. Registrar ingreso en Libro Contable
         registrarIngresoEnLibroContable(contratoFinalizado);
 
-        // 4. Archivado idempotente en Firebase
+        // 4. Archivado idempotente en Firebase (sin Base64)
         try {
-            await archivarContratoFinalizadoIdempotente(claveFirebase, contratoFinalizado);
+            const payloadNube = { ...contratoFinalizado };
+            delete payloadNube.fotoEntregaBase64;
+            await archivarContratoFinalizadoIdempotente(claveFirebase, payloadNube);
             if (!evidenciaPrevalidada) {
                 alert(
                     `>>> REDENCIÓN EXITOSA:\n\nContrato ${baseId} validado y archivado en Firebase.\nHonorario liberado: $${Math.round(contratoFinalizado.liquidacion.honorario_mensajero_cop).toLocaleString("es-CO")} COP.`

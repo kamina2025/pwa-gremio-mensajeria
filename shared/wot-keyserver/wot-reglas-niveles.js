@@ -164,8 +164,8 @@
             const firmasMaestros = contarFirmasUnicas(
                 aristasEntrantes,
                 (a) =>
-                    a.tipo === "AVAL_MAESTRO" ||
-                    ((a.tipo === "AVAL_ARBOL" || a.tipo === "AVAL_CONFIANZA_WOT") && a.nivel_origen === "MAESTRO")
+                    a.nivel_origen === "MAESTRO" &&
+                    (a.tipo === "AVAL_MAESTRO" || a.tipo === "AVAL_ARBOL" || a.tipo === "AVAL_CONFIANZA_WOT")
             );
 
             let idxBase = 0;

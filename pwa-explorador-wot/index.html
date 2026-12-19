@@ -25,14 +25,11 @@
             }
             body {
                 margin: 0;
-                font-family:
-                    system-ui,
-                    -apple-system,
-                    sans-serif;
+                font-family: system-ui, -apple-system, sans-serif;
                 background: var(--bg);
                 color: var(--text);
                 line-height: 1.45;
-                padding-bottom: 40px;
+                padding-bottom: 48px;
             }
             header {
                 background: linear-gradient(180deg, #181224 0%, var(--bg) 100%);
@@ -41,6 +38,7 @@
                 position: sticky;
                 top: 0;
                 z-index: 20;
+                backdrop-filter: blur(8px);
             }
             .top-row {
                 display: flex;
@@ -80,6 +78,7 @@
                 font-weight: 600;
                 cursor: pointer;
                 white-space: nowrap;
+                transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
             }
             .tab-btn.active {
                 border-color: var(--cyan);
@@ -163,6 +162,10 @@
                 align-items: center;
                 gap: 6px;
             }
+            .btn-chip {
+                padding: 4px 9px;
+                font-size: 0.74rem;
+            }
             .btn:disabled {
                 opacity: 0.5;
                 cursor: not-allowed;
@@ -191,6 +194,11 @@
                 font-family: monospace;
                 border: 1px solid var(--border);
             }
+            .badge-group {
+                display: flex;
+                gap: 5px;
+                flex-wrap: wrap;
+            }
             .badge-cert {
                 border-color: var(--amber);
                 color: var(--amber);
@@ -198,6 +206,10 @@
             .badge-mita {
                 border-color: var(--red);
                 color: var(--red);
+            }
+            .badge-amber {
+                border-color: var(--amber);
+                color: var(--amber);
             }
             .badge-ok {
                 border-color: var(--green);
@@ -226,6 +238,21 @@
                 flex-wrap: wrap;
                 gap: 6px;
             }
+            .nodo-meta {
+                font-size: 0.78rem;
+                color: var(--muted);
+                margin-top: 6px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 6px;
+            }
+            .nodo-acciones {
+                display: flex;
+                gap: 6px;
+                flex-wrap: wrap;
+            }
             .ruta-cadena {
                 display: flex;
                 flex-wrap: wrap;
@@ -251,11 +278,25 @@
                 font-size: 0.78rem;
                 color: var(--muted);
             }
+            .ygg-zoom-controls {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .ygg-zoom-lbl {
+                font-family: monospace;
+                font-size: 0.75rem;
+                color: var(--cyan);
+                min-width: 38px;
+                text-align: center;
+            }
             .ygg-viewport {
                 width: 100%;
                 overflow: auto;
-                background: radial-gradient(ellipse at 50% 88%, rgba(255, 179, 0, 0.12) 0%, rgba(11, 9, 16, 0) 52%),
-                    radial-gradient(ellipse at 50% 30%, rgba(0, 229, 255, 0.08) 0%, rgba(11, 9, 16, 0) 60%), #09070e;
+                background:
+                    radial-gradient(ellipse at 50% 88%, rgba(255, 179, 0, 0.12) 0%, rgba(11, 9, 16, 0) 52%),
+                    radial-gradient(ellipse at 50% 30%, rgba(0, 229, 255, 0.08) 0%, rgba(11, 9, 16, 0) 60%),
+                    #09070e;
                 border: 1px solid var(--border);
                 border-radius: 12px;
                 min-height: 360px;
@@ -264,14 +305,7 @@
             }
             .ygg-svg {
                 display: inline-block;
-                transition:
-                    width 0.2s ease,
-                    height 0.2s ease;
-            }
-            .ygg-rama {
-                fill: none;
-                stroke-linecap: round;
-                transition: opacity 0.2s ease;
+                transition: width 0.2s ease, height 0.2s ease;
             }
             .ygg-nodo {
                 cursor: pointer;
@@ -298,12 +332,51 @@
                 margin-top: 10px;
                 display: none;
             }
+            .ygg-detalle-card {
+                box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+            }
             .ygg-leyenda {
                 display: flex;
                 flex-wrap: wrap;
                 gap: 10px;
                 font-size: 0.74rem;
                 color: var(--muted);
+            }
+            /* --- TOASTS --- */
+            .toast-wot-container {
+                position: fixed;
+                bottom: 16px;
+                right: 16px;
+                z-index: 100050;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+                max-width: min(92vw, 340px);
+            }
+            .toast-wot {
+                background: #131020;
+                border: 1px solid var(--cyan);
+                color: var(--text);
+                padding: 10px 14px;
+                border-radius: 10px;
+                font-size: 0.82rem;
+                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+                opacity: 0;
+                transform: translateY(8px);
+                transition: opacity 0.2s ease, transform 0.2s ease;
+            }
+            .toast-wot.visible {
+                opacity: 1;
+                transform: translateY(0);
+            }
+            .toast-ok {
+                border-color: var(--green);
+            }
+            .toast-warn {
+                border-color: var(--amber);
+            }
+            .toast-error {
+                border-color: var(--red);
             }
         </style>
     </head>
@@ -322,25 +395,24 @@
                         <option value="PRODUCCION">🟢 RED REAL (Producción)</option>
                         <option value="PRUEBA">🧪 ENTORNO PRUEBAS (Sandbox)</option>
                     </select>
-                    <button class="btn btn-green" id="btn-sync-wot" onclick="refrescarGrafoKeyserver()">
+                    <button type="button" class="btn btn-green" id="btn-sync-wot" onclick="refrescarGrafoKeyserver()">
                         🔄 Sincronizar
                     </button>
-                    <button class="btn" onclick="history.length > 1 ? history.back() : location.href='../index.html'">
+                    <button type="button" class="btn" onclick="history.length > 1 ? history.back() : location.href='../index.html'">
                         ⬅ Volver
                     </button>
                 </div>
             </div>
 
             <nav class="nav-tabs">
-                <button class="tab-btn active" onclick="cambiarVistaWoT('vista-arbol', this)">🌳 Árbol y Ramas</button>
-                <button class="tab-btn" onclick="cambiarVistaWoT('vista-ruta', this)">🧭 Ruta de Confianza</button>
-                <button class="tab-btn" onclick="cambiarVistaWoT('vista-auditorias', this)">⚖️ Minga Auditorías</button>
-                <button class="tab-btn" onclick="cambiarVistaWoT('vista-gobernanza', this)">🗳️ Gobernanza</button>
+                <button type="button" class="tab-btn active" data-vista="vista-arbol" onclick="cambiarVistaWoT('vista-arbol', this)">🌳 Árbol y Ramas</button>
+                <button type="button" class="tab-btn" data-vista="vista-ruta" onclick="cambiarVistaWoT('vista-ruta', this)">🧭 Ruta de Confianza</button>
+                <button type="button" class="tab-btn" data-vista="vista-auditorias" onclick="cambiarVistaWoT('vista-auditorias', this)">⚖️ Minga Auditorías</button>
+                <button type="button" class="tab-btn" data-vista="vista-gobernanza" onclick="cambiarVistaWoT('vista-gobernanza', this)">🗳️ Gobernanza</button>
             </nav>
         </header>
 
         <main>
-            <!-- MÉTRICAS GLOBALES DEL KEYSERVER -->
             <section class="stats-grid">
                 <div class="stat-box">
                     <div class="stat-val" id="stat-total-nodos">0</div>
@@ -360,7 +432,6 @@
                 </div>
             </section>
 
-           <!-- 1. EXPLORADOR DE RAMAS GENEALÓGICAS Y FILTROS -->
             <section id="vista-arbol" class="vista-panel active">
                 <div class="card">
                     <div class="filtros-bar">
@@ -389,51 +460,28 @@
                 </div>
             </section>
 
-            <!-- 2. BUSCADOR DE RUTA DE CONFIANZA ENTRE DOS NODOS -->
             <section id="vista-ruta" class="vista-panel">
                 <div class="card">
                     <h3 style="margin-top: 0; color: var(--cyan)">🧭 Verificar Ruta de Confianza entre Dos Miembros</h3>
                     <p style="font-size: 0.85rem; color: var(--muted)">
-                        Descubre quién apadrina o respalda a una contraparte antes de negociar precios, entregar
-                        paquetes o aceptar carga.
+                        Descubre quién apadrina o respalda a una contraparte antes de negociar precios, entregar paquetes o aceptar carga.
                     </p>
                     <div class="filtros-bar">
-                        <input
-                            type="text"
-                            id="ruta-origen"
-                            maxlength="32"
-                            placeholder="Código Origen (MCN-XXXX)"
-                            style="flex: 1" />
-                        <input
-                            type="text"
-                            id="ruta-destino"
-                            maxlength="32"
-                            placeholder="Código Destino (MCN-XXXX)"
-                            style="flex: 1" />
-                        <button class="btn" onclick="calcularYMostrarRuta()">🔍 Trazar Ruta</button>
+                        <input type="text" id="ruta-origen" maxlength="32" placeholder="Código Origen (MCN-XXXX)" style="flex: 1" />
+                        <input type="text" id="ruta-destino" maxlength="32" placeholder="Código Destino (MCN-XXXX)" style="flex: 1" />
+                        <button type="button" class="btn" onclick="calcularYMostrarRuta()">🔍 Trazar Ruta</button>
                     </div>
                     <div id="resultado-ruta-confianza"></div>
                 </div>
             </section>
 
-            <!-- 3. TABLERO ABIERTO DE MINGA DE AUDITORÍAS -->
             <section id="vista-auditorias" class="vista-panel">
                 <div class="card">
-                    <div
-                        style="
-                            display: flex;
-                            justify-content: space-between;
-                            align-items: center;
-                            flex-wrap: wrap;
-                            gap: 8px;
-                        ">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px">
                         <div>
-                            <h3 style="margin: 0; color: var(--amber)">
-                                ⚖️ Minga de Auditoría y Resolución de Conflictos
-                            </h3>
+                            <h3 style="margin: 0; color: var(--amber)">⚖️ Minga de Auditoría y Resolución de Conflictos</h3>
                             <p style="margin: 4px 0 0; font-size: 0.82rem; color: var(--muted)">
-                                Jurado abierto de 3 Auditores independientes (consenso 2 de 3). Al completar
-                                <strong>10 auditorías válidas</strong> asciendes a <strong>Certificador</strong>.
+                                Jurado abierto de 3 Auditores independientes (consenso 2 de 3). Al completar <strong>10 auditorías válidas</strong> asciendes a <strong>Certificador</strong>.
                             </p>
                         </div>
                         <span class="badge badge-ok" id="badge-mis-auditorias">Mis auditorías: 0 / 10</span>
@@ -442,43 +490,22 @@
                 <div id="lista-casos-auditoria"></div>
             </section>
 
-            <!-- 4. GOBERNANZA COMUNITARIA (VOZ Y VOTO SEGÚN RANGO) -->
             <section id="vista-gobernanza" class="vista-panel">
                 <div class="card">
                     <h3 style="margin-top: 0; color: var(--purple)">🗳️ Asamblea Digital: Voz y Voto del Gremio</h3>
                     <p style="font-size: 0.82rem; color: var(--muted)" id="info-permiso-gobernanza">
                         Verificando tus atribuciones de voz y voto en el Keyserver...
                     </p>
-                    <div
-                        id="form-nueva-propuesta-box"
-                        style="
-                            display: none;
-                            margin-top: 10px;
-                            border-top: 1px dashed var(--border);
-                            padding-top: 10px;
-                        ">
-                        <input
-                            type="text"
-                            id="prop-titulo"
-                            maxlength="140"
-                            placeholder="Título de la propuesta (máx. 140 caracteres)..."
-                            style="width: 100%; margin-bottom: 8px" />
-                        <textarea
-                            id="prop-detalle"
-                            rows="3"
-                            maxlength="1000"
-                            placeholder="Describe la propuesta para la comunidad (máx. 1000 caracteres)..."
-                            style="width: 100%; margin-bottom: 8px"></textarea>
-                        <button class="btn btn-green" onclick="publicarPropuestaGobernanza()">
-                            📢 Publicar Propuesta Firmada
-                        </button>
+                    <div id="form-nueva-propuesta-box" style="display: none; margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 10px">
+                        <input type="text" id="prop-titulo" maxlength="140" placeholder="Título de la propuesta (máx. 140 caracteres)..." style="width: 100%; margin-bottom: 8px" />
+                        <textarea id="prop-detalle" rows="3" maxlength="1000" placeholder="Describe la propuesta para la comunidad (máx. 1000 caracteres)..." style="width: 100%; margin-bottom: 8px"></textarea>
+                        <button type="button" class="btn btn-green" onclick="publicarPropuestaGobernanza()">📢 Publicar Propuesta Firmada</button>
                     </div>
                 </div>
                 <div id="lista-propuestas-gobernanza"></div>
             </section>
         </main>
 
-        <!-- MOTORES COMPARTIDOS MACONDO -->
         <script src="../shared/wot-keyserver/wot-reglas-niveles.js"></script>
         <script src="../shared/wot-keyserver/wot-firebase-sync.js"></script>
         <script src="../shared/wot-keyserver/wot-permisos-guard.js"></script>

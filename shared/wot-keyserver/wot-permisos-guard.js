@@ -91,7 +91,12 @@
      */
     function puedeAuditarCasoMinga(incidente = {}) {
         const estado = obtenerEstadoEvaluadoActual();
-        const carne = JSON.parse(localStorage.getItem("MACONDO_MI_CEDULA") || "null");
+        let carne = null;
+        try {
+            carne = JSON.parse(localStorage.getItem("MACONDO_MI_CEDULA") || "null");
+        } catch {
+            carne = null;
+        }
         const miCodigo = carne?.codigo || carne?.id_firma_nodal;
 
         if (!estado || !miCodigo) {

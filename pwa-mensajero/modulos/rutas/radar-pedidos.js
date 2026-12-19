@@ -45,6 +45,15 @@ const RADIO_MAXIMO_VISIBLE_KM = 6.0;
 const pedidosYaNotificadosForzoso = new Set();
 let capasAnillosRadarLeaflet = [];
 
+function escaparHTMLSeguro(valor) {
+    return String(valor ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
 /**
  * Discrimina registros clasificados como RUTA (bodegas, negocios multi-parada o carga masiva).
  * Solo pasan servicios compatibles con el entorno actual (Shopper y Exprés / P2P).
@@ -509,6 +518,10 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
 
     const idLimpio = normalizarIdClaveRadar(pedido?.id || pedido?.contratoId || "SOL-NUEVO");
     const idConNumeral = `#${idLimpio}`;
+    const idSeguro = escaparHTMLSeguro(idConNumeral);
+    const origenSeguro = escaparHTMLSeguro(direccionOrigen);
+    const destinoSeguro = escaparHTMLSeguro(direccionDestino);
+
     const precioFormateado = new Intl.NumberFormat("es-CO", {
         style: "currency",
         currency: "COP",
@@ -525,7 +538,7 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
                 <span class="nf-badge" style="background: ${nivelRadar.color}; color: #05070a;">
                     📡 ${nivelRadar.etiqueta} (~${nivelRadar.tiempoAproxMin} MIN)
                 </span>
-                <span class="nf-id">${idConNumeral}</span>
+                <span class="nf-id">${idSeguro}</span>
             </div>
 
             <div class="nf-precio-hero">
@@ -551,11 +564,11 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
             <div class="nf-direcciones">
                 <div class="nf-dir-item">
                     <span class="nf-dir-tag origen">RECOGIDA</span>
-                    <p>${direccionOrigen}</p>
+                    <p>${origenSeguro}</p>
                 </div>
                 <div class="nf-dir-item">
                     <span class="nf-dir-tag destino">ENTREGA</span>
-                    <p>${direccionDestino}</p>
+                    <p>${destinoSeguro}</p>
                 </div>
             </div>
 

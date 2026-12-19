@@ -19,8 +19,9 @@ const dbStore = new IndexedStore();
 
 async function obtenerColeccionSegura(nombreAlmacen) {
   try {
-    if (typeof obtenerParadasGuardadas === "function") {
-      const res = await obtenerParadasGuardadas(nombreAlmacen);
+    // Solo usar obtenerParadasGuardadas() cuando se solicita explícitamente la colección de paradas
+    if (nombreAlmacen === "paradas_rutas" && typeof obtenerParadasGuardadas === "function") {
+      const res = await obtenerParadasGuardadas();
       if (Array.isArray(res) && res.length > 0) return res;
     }
 
@@ -53,9 +54,16 @@ async function obtenerColeccionSegura(nombreAlmacen) {
 }
 
 async function asegurarDependenciasPDF() {
-  const cargarScript = (url) =>
+  const cargarScriptUnico = (url, id) =>
     new Promise((resolve, reject) => {
+      const existente = document.getElementById(id);
+      if (existente) {
+        existente.addEventListener("load", resolve, { once: true });
+        existente.addEventListener("error", () => reject(new Error(`Error cargando ${url}`)), { once: true });
+        return;
+      }
       const script = document.createElement("script");
+      script.id = id;
       script.src = url;
       script.onload = resolve;
       script.onerror = () => reject(new Error(`No se pudo cargar la librería desde ${url}`));
@@ -64,10 +72,16 @@ async function asegurarDependenciasPDF() {
 
   try {
     if (typeof window.html2canvas === "undefined") {
-      await cargarScript("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js");
+      await cargarScriptUnico(
+        "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js",
+        "cdn-html2canvas-macondo"
+      );
     }
     if (typeof window.jspdf === "undefined" && typeof window.jsPDF === "undefined") {
-      await cargarScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
+      await cargarScriptUnico(
+        "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js",
+        "cdn-jspdf-macondo"
+      );
     }
   } catch (err) {
     console.warn("⚠️ [PDF_SYNC]: Fallo en descarga de CDN de PDF. Se recurrirá a impresión nativa.", err);
@@ -293,7 +307,8 @@ export async function exportarYRespaldarPlanillaPDF(idPlanilla, planillaDirecta 
       tipoContrato === TIPOS_CONTRATO.RUTA_BODEGA &&
       typeof obtenerRutaZonificada === "function"
     ) {
-      paradasBase = obtenerRutaZonificada() || [];
+      const rutaFallback = await obtenerRutaZonificada();
+      paradasBase = Array.isArray(rutaFallback) ? rutaFallback : [];
     }
 
     let printArea = document.getElementById("pdf-export-container");

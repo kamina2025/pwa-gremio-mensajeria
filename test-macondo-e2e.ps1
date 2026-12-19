@@ -1,27 +1,24 @@
-﻿# ==============================================================================
+# ==============================================================================
 # PROTOCOLO MACONDO - SUITE DE VERIFICACION E2E (BACKEND PHP + MODULOS PWA)
 # Ubicacion: Raiz / test-macondo-e2e.ps1
 # ==============================================================================
 
 param(
     [string]$BaseUrl = "http://localhost/pwa-gremio-mensajeria",
-    [string]$RutaProyecto = $PSScriptRoot
+    [string]$RutaProyecto =$PSScriptRoot
 )
 
-if ([string]::IsNullOrWhiteSpace($RutaProyecto)) {
-    $RutaProyecto = (Get-Location).Path
+if ([string]::IsNullOrWhiteSpace($RutaProyecto)) {$RutaProyecto = (Get-Location).Path
 }
 
 $ErrorActionPreference = "Stop"
 $TotalPruebas = 0
-$PruebasExitosas = 0
-$PruebasFallidas = 0
+$PruebasExitosas = 0$PruebasFallidas = 0
 
 function Registrar-Resultado {
     param([string]$Nombre, [bool]$Exito, [string]$Detalle = "")
     $script:TotalPruebas++
-    if ($Exito) {
-        $script:PruebasExitosas++
+    if ($Exito) {$script:PruebasExitosas++
         Write-Host "[PASS] $Nombre" -ForegroundColor Green
         if ($Detalle) { Write-Host "       -> $Detalle" -ForegroundColor DarkGray }
     } else {
@@ -43,18 +40,18 @@ Write-Host ""
 # ------------------------------------------------------------------------------
 try {
     $respOptSave = Invoke-WebRequest -Uri "$BaseUrl/save_pool.php" -Method Options -UseBasicParsing
-    $okSave = ($respOptSave.StatusCode -eq 204 -or $respOptSave.StatusCode -eq 200)
+    $okSave = ($respOptSave.StatusCode -eq 204 -or$respOptSave.StatusCode -eq 200)
     Registrar-Resultado "1A. CORS Preflight (OPTIONS) en save_pool.php" $okSave "HTTP $($respOptSave.StatusCode)"
 } catch {
-    Registrar-Resultado "1A. CORS Preflight (OPTIONS) en save_pool.php" $false $_.Exception.Message
+    Registrar-Resultado "1A. CORS Preflight (OPTIONS) en save_pool.php" $false$_.Exception.Message
 }
 
 try {
     $respOptApi = Invoke-WebRequest -Uri "$BaseUrl/api.php" -Method Options -UseBasicParsing
-    $okApi = ($respOptApi.StatusCode -eq 204 -or $respOptApi.StatusCode -eq 200)
+    $okApi = ($respOptApi.StatusCode -eq 204 -or$respOptApi.StatusCode -eq 200)
     Registrar-Resultado "1B. CORS Preflight (OPTIONS) en api.php" $okApi "HTTP $($respOptApi.StatusCode)"
 } catch {
-    Registrar-Resultado "1B. CORS Preflight (OPTIONS) en api.php" $false $_.Exception.Message
+    Registrar-Resultado "1B. CORS Preflight (OPTIONS) en api.php" $false$_.Exception.Message
 }
 
 # ------------------------------------------------------------------------------
@@ -73,20 +70,19 @@ try {
     Registrar-Resultado "2A. Bloqueo de destino no autorizado en save_pool.php" $okBloqueo "Rechazado correctamente con HTTP $statusCode"
 }
 
-$archivoCedulas = Join-Path $RutaProyecto "cedulas_registro.json"
-$backupCedulas = if (Test-Path $archivoCedulas) { Get-Content $archivoCedulas -Raw } else { $null }
+$archivoCedulas = Join-Path$RutaProyecto "backent\cedulas_registro.json"
+$backupCedulas = if (Test-Path$archivoCedulas) { Get-Content $archivoCedulas -Raw } else {$null }
 
 try {
     $headersCedula = @{ "X-Target-File" = "cedulas_registro.json" }
     $payloadCedula = '{"TEST_MCN_001":{"nombre":"Bodega Test","estado":"ACTIVA"}}'
-    $respCedula = Invoke-RestMethod -Uri "$BaseUrl/save_pool.php" -Method Post -Headers $headersCedula -ContentType "application/json" -Body $payloadCedula
-    $okCedula = ($respCedula.status -eq "SINCRONIZADO_OK" -and $respCedula.archivo -eq "cedulas_registro.json")
-    Registrar-Resultado "2B. Escritura multi-archivo (cedulas_registro.json) en save_pool.php" $okCedula "Bytes escritos: $($respCedula.bytes)"
+    $respCedula = Invoke-RestMethod -Uri "$BaseUrl/save_pool.php" -Method Post -Headers $headersCedula -ContentType "application/json" -Body $payloadCedula$okCedula = ($respCedula.status -eq "SINCRONIZADO_OK" -and $respCedula.archivo -eq "backent/cedulas_registro.json")
+    Registrar-Resultado "2B. Escritura multi-archivo (backent/cedulas_registro.json) en save_pool.php" $okCedula "Bytes escritos: $($respCedula.bytes)"
 } catch {
-    Registrar-Resultado "2B. Escritura multi-archivo (cedulas_registro.json) en save_pool.php" $false $_.Exception.Message
+    Registrar-Resultado "2B. Escritura multi-archivo (backent/cedulas_registro.json) en save_pool.php" $false$_.Exception.Message
 } finally {
-    if ($null -ne $backupCedulas) {
-        Set-Content -Path $archivoCedulas -Value $backupCedulas -NoNewline
+    if ($null -ne$backupCedulas) {
+        Set-Content -Path $archivoCedulas -Value$backupCedulas -NoNewline
     } elseif (Test-Path $archivoCedulas) {
         Remove-Item $archivoCedulas -Force
     }
@@ -97,8 +93,8 @@ try {
 # ------------------------------------------------------------------------------
 $idPrueba = "TEST-SSC-998877"
 $nombreUtf8 = "Mar" + [char]0x00ED + "a Jos" + [char]0x00E9 + " Pe" + [char]0x00F1 + "a"
-$archivoTransito = Join-Path $RutaProyecto "transito_pedidos.json"
-$backupTransito = if (Test-Path $archivoTransito) { Get-Content $archivoTransito -Raw } else { $null }
+$archivoTransito = Join-Path$RutaProyecto "backent\transito_pedidos.json"
+$backupTransito = if (Test-Path$archivoTransito) { Get-Content $archivoTransito -Raw } else {$null }
 
 try {
     $bodyCrear = @{
@@ -116,8 +112,7 @@ try {
     Registrar-Resultado "3A. Ingestion de parada en api.php (actualizar_parada)" ($respCrear.status -eq "success") "ID registrado: $($respCrear.parada.id)"
 
     $respLeer = Invoke-RestMethod -Uri "$BaseUrl/api.php?action=obtener_paradas" -Method Get
-    $paradaEncontrada = $respLeer.data | Where-Object { $_.id -eq $idPrueba }
-    $okLeer = ($null -ne $paradaEncontrada -and $paradaEncontrada.destinatario -eq $nombreUtf8)
+    $paradaEncontrada = $respLeer.data \vert{} Where-Object {$_.id -eq $idPrueba }$okLeer = ($null -ne$paradaEncontrada -and $paradaEncontrada.destinatario -eq$nombreUtf8)
     Registrar-Resultado "3B. Lectura y preservacion UTF-8 (obtener_paradas)" $okLeer "Destinatario: $($paradaEncontrada.destinatario)"
 
     $bodyMutar = @{
@@ -131,10 +126,10 @@ try {
     $respBorrar = Invoke-RestMethod -Uri "$BaseUrl/api.php?action=eliminar_parada&id=$idPrueba" -Method Delete
     Registrar-Resultado "3D. Limpieza de parada (eliminar_parada)" ($respBorrar.status -eq "success") $respBorrar.message
 } catch {
-    Registrar-Resultado "3. Flujo CRUD de paradas en api.php" $false $_.Exception.Message
+    Registrar-Resultado "3. Flujo CRUD de paradas en api.php" $false$_.Exception.Message
 } finally {
-    if ($null -ne $backupTransito) {
-        Set-Content -Path $archivoTransito -Value $backupTransito -NoNewline
+    if ($null -ne$backupTransito) {
+        Set-Content -Path $archivoTransito -Value$backupTransito -NoNewline
     }
 }
 
@@ -149,32 +144,28 @@ try {
         )
     } | ConvertTo-Json -Depth 4 -Compress
 
-    $respIA = Invoke-RestMethod -Uri "$BaseUrl/api.php?action=optimizar_ia_cloud" -Method Post -ContentType "application/json" -Body $bodyIA
-    $okIA = ($respIA.status -eq "success" -and $respIA.lote_optimizado.Count -eq 2)
+    $respIA = Invoke-RestMethod -Uri "$BaseUrl/api.php?action=optimizar_ia_cloud" -Method Post -ContentType "application/json" -Body $bodyIA$okIA = ($respIA.status -eq "success" -and $respIA.lote_optimizado.Count -eq 2)
     $modoIA = if ($respIA.modelo) { "Cloud ($($respIA.modelo))" } else { "Fallback ($($respIA.nodo))" }
     Registrar-Resultado "4. Motor de enrutamiento IA / Fallback (optimizar_ia_cloud)" $okIA "Modo activo: $modoIA"
 } catch {
-    Registrar-Resultado "4. Motor de enrutamiento IA / Fallback (optimizar_ia_cloud)" $false $_.Exception.Message
+    Registrar-Resultado "4. Motor de enrutamiento IA / Fallback (optimizar_ia_cloud)" $false$_.Exception.Message
 }
 
 # ------------------------------------------------------------------------------
 # PRUEBA 5: VERIFICACION DE FIRMAS REFACTORIZADAS EN MODULOS JS LOCALES
 # ------------------------------------------------------------------------------
 $verificacionesJS = @(
-    @{ Archivo = "pwa-mensajero\modulos\importer\normalizador.js"; Patron = "\(\?:#\|PNT-\)\+"; Desc = "Regex segura de prefijos SSC en normalizador.js" },
+    @{ Archivo = "pwa-mensajero\modulos\importer\normalizador.js"; Patron = "\(\?:#\Vert{}PNT-\)\+"; Desc = "Regex segura de prefijos SSC en normalizador.js" },
     @{ Archivo = "pwa-mensajero\modulos\importer\parser-payload.js"; Patron = "guardarActualSiValido"; Desc = "Soporte multi-parada en parser-payload.js" },
     @{ Archivo = "pwa-mensajero\modulos\mapa\zonificacion\estandar-zonas.js"; Patron = '"OCCIDENTE"\s*:\s*"OESTE"'; Desc = "Alias regional OCCIDENTE->OESTE en estandar-zonas.js" },
     @{ Archivo = "pwa-mensajero\modulos\image-processor.js"; Patron = "willReadFrequently:\s*true"; Desc = "Optimizacion Canvas CPU en image-processor.js" },
     @{ Archivo = "pwa-mensajero\modulos\db\indexed-store.js"; Patron = "request\.onblocked"; Desc = "Manejo de bloqueos multi-pestana en indexed-store.js" },
-    @{ Archivo = "pwa-mensajero\modulos\mensajero-persistencia.js"; Patron = 'ENDPOINT_POOL\s*=\s*"\.\./pool_pedidos\.json"'; Desc = "Ruta corregida de pool_pedidos.json en mensajero-persistencia.js" }
+    @{ Archivo = "pwa-mensajero\modulos\mensajero-persistencia.js"; Patron = 'ENDPOINT_POOL\s*=\s*"\.\./(?:backent/)?pool_pedidos\.json"'; Desc = "Ruta de pool_pedidos.json en mensajero-persistencia.js" }
 )
 
-foreach ($v in $verificacionesJS) {
-    $rutaCompleta = Join-Path $RutaProyecto $v.Archivo
-    if (Test-Path $rutaCompleta) {
-        $contenido = Get-Content $rutaCompleta -Raw
-        $coincide = $contenido -match $v.Patron
-        Registrar-Resultado "5. Codigo aplicado: $($v.Desc)" $coincide $v.Archivo
+foreach ($v in $verificacionesJS) {$rutaCompleta = Join-Path $RutaProyecto$v.Archivo
+    if (Test-Path $rutaCompleta) {$contenido = Get-Content $rutaCompleta -Raw$coincide = $contenido -match$v.Patron
+        Registrar-Resultado "5. Codigo aplicado: $($v.Desc)" $coincide$v.Archivo
     } else {
         Registrar-Resultado "5. Codigo aplicado: $($v.Desc)" $false "Archivo no encontrado: $rutaCompleta"
     }

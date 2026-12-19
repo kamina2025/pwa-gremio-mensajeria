@@ -51,15 +51,15 @@
     transform: scale(0.97);
 }
 
-/* Tarjeta Flotante Detalle de Parada */
+/* Tarjeta Flotante Detalle de Parada (despejada sobre el stepper HUD activo) */
 .cyber-stop-card {
     position: absolute;
-    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(146px + env(safe-area-inset-bottom, 0px));
     left: 50%;
     transform: translate3d(-50%, 0, 0);
     width: calc(100% - 24px);
     max-width: 440px;
-    max-height: 46dvh;
+    max-height: 44dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
     margin: 0;
@@ -132,8 +132,8 @@
 }
 
 .cyber-card-close {
-    min-width: 40px;
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -196,7 +196,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 42px;
+    min-height: 44px;
     background: rgba(128, 128, 128, 0.08);
     border: 1px solid var(--border-subtle, rgba(0, 229, 255, 0.3));
     border-radius: 6px;

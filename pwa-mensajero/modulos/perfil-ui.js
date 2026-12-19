@@ -5,6 +5,8 @@
 
 import { obtenerPerfilLocal, guardarPerfilLocal } from "./procesamiento-datos/perfil-db.js";
 
+let guardandoPerfil = false;
+
 function obtenerCarneConductor() {
     try {
         return JSON.parse(localStorage.getItem("MACONDO_MI_CEDULA") || "null");
@@ -37,10 +39,6 @@ function normalizarCamposCarne(carne, nombre = "", telefono = "") {
     };
 }
 
-/**
- * Asegura que el nodo tenga llaves ECDSA P-256 y SPKI completa para firmar QRs offline.
- * Prioriza el motor compartido window.MacondoIdentidad para mantener compatibilidad JWK/SPKI.
- */
 async function asegurarIdentidadNodalConductor(nombre = "", telefono = "") {
     let carne = obtenerCarneConductor();
     const privActual = localStorage.getItem("MACONDO_PRIV_KEY");
@@ -51,7 +49,6 @@ async function asegurarIdentidadNodalConductor(nombre = "", telefono = "") {
         return normalizado;
     }
 
-    // Delegar al módulo compartido WoT si está cargado en el entorno
     if (window.MacondoIdentidad?.crearCarneDigitalMacondo) {
         const creado = await window.MacondoIdentidad.crearCarneDigitalMacondo({
             nombre: nombre || carne?.alias || carne?.nombre || "Runner Macondo",
@@ -63,7 +60,6 @@ async function asegurarIdentidadNodalConductor(nombre = "", telefono = "") {
         return normalizado;
     }
 
-    // Fallback autónomo WebCrypto ECDSA P-256
     if (window.crypto?.subtle) {
         const par = await window.crypto.subtle.generateKey(
             { name: "ECDSA", namedCurve: "P-256" },
@@ -105,10 +101,6 @@ async function asegurarIdentidadNodalConductor(nombre = "", telefono = "") {
     return carne;
 }
 
-/**
- * Convierte archivos a DataURL comprimiendo imágenes vía Canvas para evitar QuotaExceededError
- * en localStorage/IndexedDB y limitando PDFs a 2.5 MB.
- */
 function archivoABase64Optimizado(file) {
     return new Promise((resolve, reject) => {
         if (!file) {
@@ -146,6 +138,10 @@ function archivoABase64Optimizado(file) {
                 canvas.width = width;
                 canvas.height = height;
                 const ctx = canvas.getContext("2d");
+                if (!ctx) {
+                    resolve(dataUrl);
+                    return;
+                }
                 ctx.drawImage(img, 0, 0, width, height);
                 resolve(canvas.toDataURL("image/jpeg", 0.72));
             };
@@ -179,9 +175,6 @@ function renderizarBadgeVigencia(badgeId, fechaStr) {
     }
 }
 
-/**
- * Carga e inyecta los datos guardados en el formulario y monta el Carné Digital + QR.
- */
 export async function cargarPerfilUI() {
     const perfil = (await obtenerPerfilLocal()) || {};
     const carne = await asegurarIdentidadNodalConductor(perfil.nombre, perfil.telefono);
@@ -216,18 +209,31 @@ function mostrarVistaPrevia(elementId, base64) {
     const contenedor = document.getElementById(elementId);
     if (!contenedor || typeof base64 !== "string" || !base64) return;
 
-    if (base64.startsWith("data:image")) {
-        contenedor.innerHTML = `<img src="${base64}" alt="Documento cargado" class="img-preview-cyber" style="max-height:110px; border-radius:4px; margin-top:6px; border:1px solid var(--neon-cyan, #00e5ff);" />`;
+    contenedor.textContent = "";
+
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(base64)) {
+        const img = document.createElement("img");
+        img.src = base64;
+        img.alt = "Documento cargado";
+        img.className = "img-preview-cyber";
+        img.style.cssText = "max-height:110px; border-radius:4px; margin-top:6px; border:1px solid var(--neon-cyan, #00e5ff);";
+        contenedor.appendChild(img);
     } else {
-        contenedor.innerHTML = `<span class="badge badge-success" style="display:inline-block; margin-top:6px; color:var(--neon-green, #00ff66);">📄 Documento PDF Cargado</span>`;
+        const span = document.createElement("span");
+        span.className = "badge badge-success";
+        span.style.cssText = "display:inline-block; margin-top:6px; color:var(--neon-green, #00ff66);";
+        span.textContent = "📄 Documento PDF Cargado";
+        contenedor.appendChild(span);
     }
 }
 
-/**
- * Maneja el evento de guardado del formulario de perfil y sincroniza con el Carné Digital.
- */
 export async function manejarGuardarPerfil(e) {
     if (e) e.preventDefault();
+    if (guardandoPerfil) return;
+    guardandoPerfil = true;
+
+    const btnSubmit = e?.target?.querySelector?.('button[type="submit"], input[type="submit"]') || null;
+    if (btnSubmit) btnSubmit.disabled = true;
 
     try {
         const perfilExistente = (await obtenerPerfilLocal()) || {};
@@ -295,8 +301,13 @@ export async function manejarGuardarPerfil(e) {
             });
             window.cerrarAvisoProceso?.(id, 3000);
         }
+    } finally {
+        guardandoPerfil = false;
+        if (btnSubmit) btnSubmit.disabled = false;
     }
 }
 
-window.cargarPerfilUI = cargarPerfilUI;
-window.manejarGuardarPerfil = manejarGuardarPerfil;
+if (typeof window !== "undefined") {
+    window.cargarPerfilUI = cargarPerfilUI;
+    window.manejarGuardarPerfil = manejarGuardarPerfil;
+}

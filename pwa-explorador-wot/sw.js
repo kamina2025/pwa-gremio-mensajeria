@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "macondo-explorador-wot-";
-const CACHE_NAME = `${CACHE_PREFIX}v2.0.1`;
+const CACHE_NAME = `${CACHE_PREFIX}v2.1.0`;
 const ASSETS_PRECACHE = [
   "./",
   "./index.html",
@@ -50,10 +50,18 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (!url.protocol.startsWith("http")) return;
 
-  // Firebase RTDB siempre intenta red primero y cae a caché si no hay señal
+  // Firebase RTDB: network-first con guardado dinámico para fallback offline real
   if (url.hostname.includes("firebaseio.com") || url.hostname.includes("firebasedatabase.app")) {
     event.respondWith(
-      fetch(event.request, { cache: "no-store" }).catch(() => caches.match(event.request))
+      fetch(event.request, { cache: "no-store" })
+        .then((resp) => {
+          if (resp && resp.status === 200) {
+            const clone = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          }
+          return resp;
+        })
+        .catch(() => caches.match(event.request))
     );
     return;
   }

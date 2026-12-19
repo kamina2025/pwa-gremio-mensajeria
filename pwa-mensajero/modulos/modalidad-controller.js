@@ -15,39 +15,39 @@ export function verificarModalidadInicial() {
 
 export function abrirSelectorModalidades() {
     console.log("🔀 [MODALIDAD]: Solicitando cambio de rol/modalidad operativa...");
-    if (typeof window.alternarVistaPestaña === "function") {
+    if (typeof window !== "undefined" && typeof window.alternarVistaPestaña === "function") {
         window.alternarVistaPestaña("pestana-selector-modalidad", true);
     }
 }
 
 export function seleccionarModalidadOperativa(modo) {
-    console.log(`🎯 [MODALIDAD]: Modalidad seleccionada -> [${modo.toUpperCase()}]`);
-    localStorage.setItem("modalidad_activa", modo);
+    const modoNormalizado = String(modo || "mensajero").trim().toLowerCase();
+    console.log(`🎯 [MODALIDAD]: Modalidad seleccionada -> [${modoNormalizado.toUpperCase()}]`);
+    localStorage.setItem("modalidad_activa", modoNormalizado);
 
-    if (typeof window.renderizarMenuPorModalidad === "function") {
+    if (typeof window !== "undefined" && typeof window.renderizarMenuPorModalidad === "function") {
         window.renderizarMenuPorModalidad();
     }
 
-    document.dispatchEvent(new CustomEvent("modalidadCambiada", { detail: { modo } }));
+    document.dispatchEvent(new CustomEvent("modalidadCambiada", { detail: { modo: modoNormalizado } }));
 
-    switch (modo) {
-        case "mensajero":
-            window.alternarVistaPestaña("pestana-ruta-activa", true);
-            break;
-        case "restaurante":
-            window.alternarVistaPestaña("pestana-en-pool", true);
-            break;
-        case "cliente":
-            window.location.href = "../pwa-cliente/index.html";
-            break;
-        case "bodega":
-            window.alternarVistaPestaña("pestana-ruta-crear", true);
-            break;
-        default:
-            window.alternarVistaPestaña("pestana-ruta-activa", true);
-            break;
+    if (modoNormalizado === "cliente") {
+        window.location.href = "../pwa-cliente/index.html";
+        return;
+    }
+
+    const vistaDestino = {
+        mensajero: "pestana-ruta-activa",
+        restaurante: "pestana-en-pool",
+        bodega: "pestana-ruta-crear"
+    }[modoNormalizado] || "pestana-ruta-activa";
+
+    if (typeof window !== "undefined" && typeof window.alternarVistaPestaña === "function") {
+        window.alternarVistaPestaña(vistaDestino, true);
     }
 }
 
-window.abrirSelectorModalidades = abrirSelectorModalidades;
-window.seleccionarModalidadOperativa = seleccionarModalidadOperativa;
+if (typeof window !== "undefined") {
+    window.abrirSelectorModalidades = abrirSelectorModalidades;
+    window.seleccionarModalidadOperativa = seleccionarModalidadOperativa;
+}

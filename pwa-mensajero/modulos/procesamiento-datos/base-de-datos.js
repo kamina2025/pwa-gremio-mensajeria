@@ -9,7 +9,7 @@ import { procesarTextoHeuristico } from "./heuristico.js";
 function preprocesarImagenCanvas(archivoImagen) {
     return new Promise((resolve) => {
         if (archivoImagen instanceof HTMLCanvasElement) {
-            archivoImagen.toBlob((blob) => resolve(blob), "image/jpeg", 0.9);
+            archivoImagen.toBlob((blob) => resolve(blob || archivoImagen), "image/jpeg", 0.9);
             return;
         }
 
@@ -131,7 +131,7 @@ async function realizarOcrEnPaginasPdf(pdfDoc) {
 }
 
 export async function convertirPdfATextoLocal(archivoPdf) {
-    const pdfLib = window.pdfjsLib || window['pdfjs-dist/build/pdf'];
+    const pdfLib = window.pdfjsLib || window["pdfjs-dist/build/pdf"];
     if (!pdfLib) {
         throw new Error("La librería PDF.js no está disponible en el ámbito global para procesar PDFs sin IA.");
     }
@@ -166,7 +166,7 @@ export async function convertirPdfATextoLocal(archivoPdf) {
             if (!item || typeof item.str !== "string") return;
 
             const str = item.str;
-            const currentY = (item.transform && item.transform.length >= 6) ? item.transform[5] : null;
+            const currentY = item.transform && item.transform.length >= 6 ? item.transform[5] : null;
 
             if (currentY !== null && lastY !== null && Math.abs(currentY - lastY) > 4) {
                 pageText += "\n";
@@ -179,7 +179,7 @@ export async function convertirPdfATextoLocal(archivoPdf) {
         });
 
         if (pageText.trim().length === 0 && textContent.items.length > 0) {
-            pageText = textContent.items.map(it => it.str || "").join(" ");
+            pageText = textContent.items.map((it) => it.str || "").join(" ");
         }
 
         textoCompleto += pageText + "\n";
@@ -212,7 +212,7 @@ function procesarWorkbookExcel(arrayBuffer) {
 
     filasJson.forEach((fila, idx) => {
         const filaLimpia = {};
-        Object.keys(fila).forEach(key => {
+        Object.keys(fila).forEach((key) => {
             const keyNorm = key.toString().trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
             filaLimpia[keyNorm] = String(fila[key] || "").trim();
         });
@@ -265,15 +265,16 @@ export async function procesarArchivoTextoCSV(archivo) {
 
     try {
         let paradas = [];
-        const nombreLower = archivo.name.toLowerCase();
+        const nombreLower = (archivo.name || "").toLowerCase();
 
-        const esHojaCalculoOCsv = nombreLower.endsWith(".xlsx") ||
+        const esExcelBinario =
+            nombreLower.endsWith(".xlsx") ||
             nombreLower.endsWith(".xls") ||
-            nombreLower.endsWith(".csv") ||
             archivo.type.includes("spreadsheetml") ||
-            archivo.type.includes("excel") ||
-            archivo.type === "text/csv";
+            archivo.type.includes("excel");
 
+        const esCsv = nombreLower.endsWith(".csv") || archivo.type === "text/csv";
+        const esHojaCalculoOCsv = esExcelBinario || esCsv;
         const esPdf = nombreLower.endsWith(".pdf") || archivo.type === "application/pdf";
         const esImagen = archivo.type.startsWith("image/");
 
@@ -281,6 +282,8 @@ export async function procesarArchivoTextoCSV(archivo) {
             console.log(">>> [PROCESADOR_BD_XLSX]: Invocando parser SheetJS (XLSX/CSV)...");
             const buffer = await archivo.arrayBuffer();
             paradas = procesarWorkbookExcel(buffer);
+        } else if (esExcelBinario && typeof XLSX === "undefined") {
+            throw new Error("SheetJS (XLSX) no está cargado; no se puede leer un archivo binario .xlsx/.xls como texto plano.");
         } else if (esPdf) {
             console.log(">>> [PROCESADOR_BD_PDF]: PDF detectado en MODO 3. Decodificando con PDF.js local...");
             const textoPdf = await convertirPdfATextoLocal(archivo);

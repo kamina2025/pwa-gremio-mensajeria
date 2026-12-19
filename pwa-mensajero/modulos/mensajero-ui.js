@@ -12,12 +12,6 @@ import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "./mapa/zoni
 // SECCIÓN 1: INMUNIZACIÓN ESTÁTICA, PRECARGA Y GESTIÓN DE MODALES UI
 // =========================================================================
 
-/**
- * Sanitiza y limita el tamaño de textos de las paradas provenientes de IA o APIs externas.
- * @param {string} val
- * @param {number} maxLen
- * @returns {string}
- */
 function sanitizarTextoInmune(val, maxLen = 150) {
     if (!val) return "";
     const str = String(val).trim();
@@ -30,23 +24,14 @@ function sanitizarTextoInmune(val, maxLen = 150) {
     return str;
 }
 
-/**
- * Normaliza un identificador de parada eliminando prefijos (#, PNT-, etc.).
- * @param {string|number} id
- * @returns {string}
- */
 function normalizarIdParada(id) {
     if (!id) return "";
     return String(id)
-        .replace(/^[#PNT-]+/i, "")
+        .trim()
+        .replace(/^(?:#|PNT-)+/i, "")
         .trim();
 }
 
-/**
- * Búsqueda exhaustiva de elementos input/textarea/select dentro del modal de gestión manual.
- * @param {Array<string>} claves
- * @returns {HTMLElement|null}
- */
 function obtenerElementoInputMulti(claves) {
     const modalEl =
         document.getElementById("modal-gestion-parada") ||
@@ -79,10 +64,6 @@ function obtenerElementoInputMulti(claves) {
     return null;
 }
 
-/**
- * Precarga de forma resiliente los valores de la parada en el modal de gestión manual.
- * @param {Object|string} paradaOId
- */
 export function precargarFormularioParadaUI(paradaOId) {
     if (!paradaOId) return;
 
@@ -96,7 +77,7 @@ export function precargarFormularioParadaUI(paradaOId) {
     }
 
     if (!parada || typeof parada !== "object") {
-        console.warn(`⚠️ [MENSAJERO_UI]: No se pudo localizar el objeto de la parada para precargar:`, paradaOId);
+        console.warn("⚠️ [MENSAJERO_UI]: No se pudo localizar el objeto de la parada para precargar:", paradaOId);
         return;
     }
 
@@ -158,9 +139,6 @@ export function precargarFormularioParadaUI(paradaOId) {
     }
 }
 
-/**
- * Limpia los campos del formulario modal y restablece MODO CREACIÓN.
- */
 export function limpiarFormularioParadaUI() {
     console.log("🧹 [MENSAJERO_UI]: Restableciendo formulario modal a modo creación.");
     const modalEl =
@@ -190,9 +168,6 @@ export function limpiarFormularioParadaUI() {
     clearMulti(["input-parada-zona", "input-zona", "zona"]);
 }
 
-/**
- * Extrae los valores del modal y actualiza/crea la parada en IndexedDB y RAMs.
- */
 export async function guardarParadaManualUI() {
     console.log("💾 [MENSAJERO_UI]: Procesando guardado de parada desde ventana modal...");
 
@@ -259,10 +234,6 @@ export async function guardarParadaManualUI() {
     );
 
     if (esModoEdicion && idxExistente !== -1) {
-        console.log(
-            `✏️️ [MENSAJERO_UI]: Actualizando parada ID '${todasLasParadas[idxExistente].id}' en índice [${idxExistente}]`
-        );
-
         const objetivo = todasLasParadas[idxExistente];
         if (clienteVal) {
             objetivo.destinatario = clienteVal;
@@ -302,9 +273,6 @@ export async function guardarParadaManualUI() {
         }
     } else {
         const nuevoId = idInput || `PNT-${Math.floor(1000 + Math.random() * 9000)}`;
-        console.log(`➕ [MENSAJERO_UI]: Creando nueva parada sanitizada con ID '${nuevoId}' en Zona: ${zonaVal}`);
-
-        // Contar cuántas paradas existen actualmente en esa zona para asignar consecutivoZona
         const paradasMismaZona = todasLasParadas.filter(
             (p) => estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zonaVal
         );
@@ -338,7 +306,6 @@ export async function guardarParadaManualUI() {
         todasLasParadas.push(nuevaParada);
     }
 
-    // Recalcular orden y consecutivos generales y por zona
     if (typeof window.procesarNumeracionConsecutivaPorZona === "function") {
         todasLasParadas = await window.procesarNumeracionConsecutivaPorZona(todasLasParadas);
     } else {
@@ -353,8 +320,9 @@ export async function guardarParadaManualUI() {
 }
 
 (function inmunizarModalesUIGlobales() {
+    if (typeof window === "undefined") return;
+
     window.mostrarModalImportarRutaUI = function () {
-        console.log("🖥️ [UI_MODAL]: Abriendo modal de importación de ruta.");
         const modal = document.getElementById("modal-importar-ruta");
         if (modal) {
             if (typeof modal.showModal === "function") {
@@ -362,13 +330,10 @@ export async function guardarParadaManualUI() {
             } else {
                 modal.style.display = "block";
             }
-        } else {
-            console.warn("⚠️ [UI_MODAL]: Elemento #modal-importar-ruta no disponible en el DOM.");
         }
     };
 
     window.cerrarModalImportarRutaUI = function () {
-        console.log("🖥️ [UI_MODAL]: Cerrando modal de importación de ruta.");
         const modal = document.getElementById("modal-importar-ruta");
         if (modal) {
             if (typeof modal.close === "function") {
@@ -380,17 +345,13 @@ export async function guardarParadaManualUI() {
     };
 
     window.ejecutarImportacionYRutaUI = async function () {
-        console.log("⚡ [UI_MODAL]: Ejecutando importación manual de ruta.");
         if (typeof window.procesarCargaManualEnlace === "function") {
             await window.procesarCargaManualEnlace();
-        } else {
-            console.warn("⚠️ [UI_MODAL]: La función 'procesarCargaManualEnlace' no está definida globalmente.");
         }
         window.cerrarModalImportarRutaUI();
     };
 
     window.mostrarModalGestionParadaUI = function (datosParada = null) {
-        console.log("✏️ [UI_MODAL]: Abriendo modal de gestión/creación de parada.");
         const modal =
             document.getElementById("modal-gestion-parada") ||
             document.getElementById("modal-formulario-parada") ||
@@ -410,13 +371,10 @@ export async function guardarParadaManualUI() {
                 modal.classList.add("active", "show");
                 modal.classList.remove("is-hidden", "hidden");
             }
-        } else {
-            console.warn("⚠️ [UI_MODAL]: Elemento modal de gestión de parada no disponible en el DOM.");
         }
     };
 
     window.cerrarModalGestionParadaUI = function () {
-        console.log("✏️ [UI_MODAL]: Cerrando modal de gestión de parada.");
         limpiarFormularioParadaUI();
         const modal =
             document.getElementById("modal-gestion-parada") ||
@@ -433,7 +391,6 @@ export async function guardarParadaManualUI() {
     };
 
     window.guardarYcerrarParadaManualUI = async function () {
-        console.log("💾 [UI_MODAL]: Guardando parada desde ventana modal.");
         await guardarParadaManualUI();
         window.cerrarModalGestionParadaUI();
     };
@@ -443,8 +400,6 @@ export async function guardarParadaManualUI() {
     window.guardarParadaManualUI = guardarParadaManualUI;
     window.abrirModalEditarParada = window.mostrarModalGestionParadaUI;
     window.prepararEdicionParadaUI = window.mostrarModalGestionParadaUI;
-
-    console.log("🟢 [MENSAJERO_UI]: Modales de UI e interfaces emergentes vinculados a window correctamente.");
 })();
 
 // =========================================================================
@@ -452,11 +407,8 @@ export async function guardarParadaManualUI() {
 // =========================================================================
 
 let actualizarPuntosEnMapaFn = null;
-let enfocarZonaEnMapaFn = null;
-let PALETA_ZONAS_REF = { GENERAL: { color: "#00e5ff", label: "GENERAL" } };
 let dbStore = null;
 let renderizarTarjetaActivaUIFn = null;
-let vincularDragDropUIFn = null;
 let ejecutarZonificacionAutomaticaUIFn = null;
 let moverParadaSecuenciaUIFn = null;
 
@@ -468,32 +420,21 @@ function compararIdsParada(idA, idB) {
 }
 
 async function cargarModulosDependientes() {
-    console.log("🔄 [MENSAJERO_UI]: Iniciando carga asíncrona de dependencias modulares...");
     try {
         const mapaVisor = await import("./mapa/mapa-visor.js").catch(() => ({}));
         actualizarPuntosEnMapaFn = mapaVisor.actualizarPuntosEnMapa || null;
-        enfocarZonaEnMapaFn = mapaVisor.enfocarZonaEnMapa || null;
-
-        const zonif = await import("./mapa/zonificacion/mensajero-zonificacion.js").catch(() => ({}));
-        PALETA_ZONAS_REF = zonif.PALETA_ZONAS || window.PALETA_ZONAS || PALETA_ZONAS_REF;
 
         const storeMod = await import("./db/indexed-store.js").catch(() => ({}));
         if (storeMod.IndexedStore) {
             dbStore = new storeMod.IndexedStore();
-            console.log("💾 [MENSAJERO_UI]: Instancia de IndexedStore lista.");
         }
 
         const uiTarjeta = await import("./ui/ui-tarjeta-activa.js").catch(() => ({}));
         renderizarTarjetaActivaUIFn = uiTarjeta.renderizarTarjetaActivaUI || null;
 
-        const dndMod = await import("./ui/ui-dnd-persistencia.js").catch(() => ({}));
-        vincularDragDropUIFn = dndMod.vincularDragDropUI || null;
-
         const zonifMaint = await import("./ui/ui-zonificacion-mantenimiento.js").catch(() => ({}));
         ejecutarZonificacionAutomaticaUIFn = zonifMaint.ejecutarZonificacionAutomaticaUI || null;
         moverParadaSecuenciaUIFn = zonifMaint.moverParadaSecuenciaUI || null;
-
-        console.log("✅ [MENSAJERO_UI]: Módulos dependientes cargados e integrados correctamente.");
     } catch (e) {
         console.warn("⚠️ [MENSAJERO_UI]: Carga diferida de módulos requerida:", e);
     }
@@ -503,7 +444,7 @@ cargarModulosDependientes();
 
 function resolverFn(fnModulo, nombreGlobal) {
     if (typeof fnModulo === "function") return fnModulo;
-    if (typeof window[nombreGlobal] === "function") return window[nombreGlobal];
+    if (typeof window !== "undefined" && typeof window[nombreGlobal] === "function") return window[nombreGlobal];
     return null;
 }
 
@@ -524,10 +465,12 @@ function sincronizarMemoriasGlobales(listaActualizada) {
     });
 
     paradasMemoriaLocal = [...sanitizada];
-    window.__CACHE_PARADAS_MACONDO__ = [...paradasMemoriaLocal];
-    window.paradasMemoriaLocal = [...paradasMemoriaLocal];
-    window.paradasRutaActiva = [...paradasMemoriaLocal];
-    window.pedidosGlobales = [...paradasMemoriaLocal];
+    if (typeof window !== "undefined") {
+        window.__CACHE_PARADAS_MACONDO__ = [...paradasMemoriaLocal];
+        window.paradasMemoriaLocal = [...paradasMemoriaLocal];
+        window.paradasRutaActiva = [...paradasMemoriaLocal];
+        window.pedidosGlobales = [...paradasMemoriaLocal];
+    }
 
     try {
         localStorage.setItem("ruta_zonificada", JSON.stringify(paradasMemoriaLocal));
@@ -540,9 +483,8 @@ export function emitirHaptico(pattern = 30) {
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         try {
             navigator.vibrate(pattern);
-            console.log(`📳 [HAPTIC]: Vibración háptica emitida (${JSON.stringify(pattern)}ms)`);
         } catch (e) {
-            console.warn("⚠️ [HAPTIC]: Vibración no soportada o denegada por navegador:", e);
+            console.warn("⚠️ [HAPTIC]: Vibración no soportada o denegada:", e);
         }
     }
 }
@@ -564,21 +506,16 @@ function notificarMapaConDebounce(listaPedidos, indiceActivo) {
 }
 
 export async function renderizarConsolaOperaciones(listaPedidos, indiceActivo = 0, llamadasRealizadas = 0) {
-    console.group("🖥️ [MENSAJERO_UI]: Renderizando Consola de Operaciones");
-
     sincronizarMemoriasGlobales(listaPedidos);
-    console.log(`📊 Paradas totales recibidas: ${paradasMemoriaLocal.length} | Ítem Activo: Índice ${indiceActivo}`);
 
     const contenedorActivo = document.getElementById("contenedor-tarjeta-activa");
     const txtTotal = document.getElementById("txt-total-paradas");
 
     if (txtTotal) txtTotal.innerText = `${paradasMemoriaLocal.length} PARADAS`;
 
-    console.log("🗺️ [MENSAJERO_UI]: Notificando al visor de mapa para actualizar waypoints...");
     notificarMapaConDebounce(paradasMemoriaLocal, indiceActivo);
 
     if (paradasMemoriaLocal.length === 0) {
-        console.warn("⚠️ [MENSAJERO_UI]: La lista de pedidos está vacía. Mostrando estado [SIN_RUTA].");
         const fnTarjetaActiva = resolverFn(renderizarTarjetaActivaUIFn, "renderizarTarjetaActivaUI");
         if (contenedorActivo && fnTarjetaActiva) {
             fnTarjetaActiva(contenedorActivo, null, 0, 0);
@@ -588,7 +525,6 @@ export async function renderizarConsolaOperaciones(listaPedidos, indiceActivo = 
         if (fnAcordeon) {
             await fnAcordeon([]);
         }
-        console.groupEnd();
         return;
     }
 
@@ -596,30 +532,20 @@ export async function renderizarConsolaOperaciones(listaPedidos, indiceActivo = 
 
     const fnTarjetaActiva = resolverFn(renderizarTarjetaActivaUIFn, "renderizarTarjetaActivaUI");
     if (contenedorActivo && fnTarjetaActiva) {
-        console.log(`🎯 [MENSAJERO_UI]: Renderizando Tarjeta Activa -> ID: ${pedido.id || pedido.ssc || "N/A"}`);
         fnTarjetaActiva(contenedorActivo, pedido, indiceActivo, llamadasRealizadas);
-    } else if (!contenedorActivo) {
-        console.log(
-            "ℹ️ [MENSAJERO_UI]: Vista Activa sin `#contenedor-tarjeta-activa`. Omitiendo renderizado de tarjeta estática."
-        );
     }
 
-    console.log("📋 [MENSAJERO_UI]: Delegando construcción de acordeones a 'rutas-ui-acordeon.js'...");
     const fnAcordeon = resolverFn(renderizarParadasZonificadasUI, "renderizarParadasZonificadasUI");
     if (fnAcordeon) {
         await fnAcordeon(paradasMemoriaLocal);
     }
-
-    console.log("✅ [MENSAJERO_UI]: Consola de operaciones renderizada exitosamente.");
-    console.groupEnd();
 }
+
 export function refrescarConsolaOperaciones() {
-    console.log("🔄 [MENSAJERO_UI]: Refrescando consola con datos en memoria local...");
     renderizarConsolaOperaciones(paradasMemoriaLocal, 0, 0);
 }
 
 export async function ejecutarZonificacionAutomatica() {
-    console.log("⚡ [MENSAJERO_UI]: Solicitando zonificación automática...");
     emitirHaptico(30);
     const zonifFn = resolverFn(ejecutarZonificacionAutomaticaUIFn, "ejecutarZonificacionAutomaticaUI");
     if (typeof zonifFn === "function") {
@@ -628,26 +554,19 @@ export async function ejecutarZonificacionAutomatica() {
         if (typeof guardarRutaZonificada === "function") {
             await guardarRutaZonificada(resultado);
         }
-        console.log("✅ [MENSAJERO_UI]: Zonificación automática completada y persistida.");
-    } else {
-        console.warn("⚠️ [MENSAJERO_UI]: Función 'ejecutarZonificacionAutomatica' no disponible.");
     }
 }
 
 export async function moverParadaSecuencia(idParada, delta) {
-    console.log(`↕ [MENSAJERO_UI]: Moviendo secuencia de parada ID '${idParada}' (delta: ${delta})...`);
     emitirHaptico(20);
     const moverFn = resolverFn(moverParadaSecuenciaUIFn, "moverParadaSecuenciaUI");
     if (typeof moverFn === "function") {
         await moverFn(paradasMemoriaLocal, idParada, delta, (p) => renderizarConsolaOperaciones(p, 0, 0));
-    } else {
-        console.warn("⚠️ [MENSAJERO_UI]: Función 'moverParadaSecuencia' no disponible.");
     }
 }
 
 export function activarEdicionParadaUI(e, idx) {
     if (e && typeof e.preventDefault === "function") e.preventDefault();
-    console.log(`✏️ [MENSAJERO_UI]: Activando modo edición en interfaz para índice -> ${idx}`);
     emitirHaptico(20);
     const lectura = document.getElementById(`vista-lectura-${idx}`);
     const edicion = document.getElementById(`vista-edicion-${idx}`);
@@ -657,7 +576,6 @@ export function activarEdicionParadaUI(e, idx) {
 
 export function cancelarEdicionParadaUI(e, idx) {
     if (e && typeof e.preventDefault === "function") e.preventDefault();
-    console.log(`↩️️ [MENSAJERO_UI]: Cancelando edición para índice -> ${idx}`);
     emitirHaptico(20);
     const lectura = document.getElementById(`vista-lectura-${idx}`);
     const edicion = document.getElementById(`vista-edicion-${idx}`);
@@ -667,7 +585,6 @@ export function cancelarEdicionParadaUI(e, idx) {
 
 export async function guardarEdicionParadaUI(e, idx) {
     if (e && typeof e.preventDefault === "function") e.preventDefault();
-    console.log(`💾 [MENSAJERO_UI]: Guardando edición realizada en índice -> ${idx}`);
     emitirHaptico(40);
 
     if (paradasMemoriaLocal[idx]) {
@@ -702,30 +619,22 @@ export async function guardarEdicionParadaUI(e, idx) {
         paradasMemoriaLocal[idx].zonaKey = zonaCanonica;
         paradasMemoriaLocal[idx].updated_at = new Date().toISOString();
 
-        console.log(
-            `📝 [MENSAJERO_UI]: Datos actualizados -> ${paradasMemoriaLocal[idx].destinatario} | ${paradasMemoriaLocal[idx].direccion} | Zona: ${zonaCanonica}`
-        );
-
         if (dbStore && typeof dbStore.actualizarParada === "function") {
             try {
-                console.log("💾 [MENSAJERO_UI]: Persistiendo cambios en IndexedDB...");
                 await dbStore.actualizarParada(paradasMemoriaLocal[idx]);
             } catch (err) {
                 console.warn("⚠️ [MENSAJERO_UI]: Error guardando en IndexedDB:", err);
             }
         }
 
-        if (typeof window.procesarNumeracionConsecutivaPorZona === "function") {
+        if (typeof window !== "undefined" && typeof window.procesarNumeracionConsecutivaPorZona === "function") {
             paradasMemoriaLocal = await window.procesarNumeracionConsecutivaPorZona(paradasMemoriaLocal);
         } else if (typeof guardarRutaZonificada === "function") {
             await guardarRutaZonificada(paradasMemoriaLocal);
         }
 
         sincronizarMemoriasGlobales(paradasMemoriaLocal);
-        console.log("✅ [MENSAJERO_UI]: Cambios guardados en LocalStorage/IndexedDB/RAM. Refrescando UI...");
         renderizarConsolaOperaciones(paradasMemoriaLocal, 0, 0);
-    } else {
-        console.error(`❌ [MENSAJERO_UI]: No se encontró la parada en memoria para el índice -> ${idx}`);
     }
 }
 
@@ -737,11 +646,9 @@ export async function eliminarParadaUI(e, idxOId) {
         target = e;
     }
 
-    console.log(`🗑️️ [MENSAJERO_UI]: Solicitud para eliminar parada -> ${target}`);
     emitirHaptico([50, 30, 50]);
 
     if (typeof window !== "undefined" && window.confirm && !confirm("¿Desea eliminar esta parada de la ruta?")) {
-        console.log("❌ [MENSAJERO_UI]: Eliminación cancelada por el usuario.");
         return;
     }
 
@@ -761,14 +668,7 @@ export async function eliminarParadaUI(e, idxOId) {
         });
     }
 
-    if (paradaRemovida) {
-        console.log("🗑️ [MENSAJERO_UI]: Parada removida de memoria local:", paradaRemovida);
-    } else {
-        console.warn(`⚠️ [MENSAJERO_UI]: No se pudo encontrar la parada con identificador: ${target}`);
-    }
-
-    console.log("🔢 [MENSAJERO_UI]: Re-secuenciando paradas restantes...");
-    if (typeof window.procesarNumeracionConsecutivaPorZona === "function") {
+    if (typeof window !== "undefined" && typeof window.procesarNumeracionConsecutivaPorZona === "function") {
         paradasRestantes = await window.procesarNumeracionConsecutivaPorZona(paradasRestantes);
     } else {
         paradasRestantes.forEach((p, idx) => {
@@ -781,31 +681,29 @@ export async function eliminarParadaUI(e, idxOId) {
 
     try {
         if (paradaRemovida && paradaRemovida.id && dbStore && typeof dbStore.eliminarParada === "function") {
-            console.log(`💾 [MENSAJERO_UI]: Purgando registro ID '${paradaRemovida.id}' de IndexedDB...`);
             await dbStore.eliminarParada(paradaRemovida.id, "paradas_rutas");
             await dbStore.eliminarParada(paradaRemovida.id, "rutas_zonificadas").catch(() => {});
         }
 
         if (typeof guardarRutaZonificada === "function") {
             await guardarRutaZonificada(paradasRestantes);
-            console.log("💾 [MENSAJERO_UI]: Snapshot reducida persistida en IndexedDB.");
         }
     } catch (err) {
         console.warn("⚠️ [MENSAJERO_UI]: Error actualizando la persistencia local:", err);
     }
 
     sincronizarMemoriasGlobales(paradasRestantes);
-    console.log("✅ [MENSAJERO_UI]: Parada eliminada y consola refrescada.");
     await renderizarConsolaOperaciones(paradasRestantes, 0, 0);
 }
 
-// Bindings globales estáticos en el objeto window
-window.renderizarConsolaOperaciones = renderizarConsolaOperaciones;
-window.refrescarConsolaOperaciones = refrescarConsolaOperaciones;
-window.refrescarConsolaOperacionesUI = refrescarConsolaOperaciones;
-window.ejecutarZonificacionAutomatica = ejecutarZonificacionAutomatica;
-window.moverParadaSecuencia = moverParadaSecuencia;
-window.activarEdicionParadaUI = activarEdicionParadaUI;
-window.cancelarEdicionParadaUI = cancelarEdicionParadaUI;
-window.guardarEdicionParadaUI = guardarEdicionParadaUI;
-window.eliminarParadaUI = eliminarParadaUI;
+if (typeof window !== "undefined") {
+    window.renderizarConsolaOperaciones = renderizarConsolaOperaciones;
+    window.refrescarConsolaOperaciones = refrescarConsolaOperaciones;
+    window.refrescarConsolaOperacionesUI = refrescarConsolaOperaciones;
+    window.ejecutarZonificacionAutomatica = ejecutarZonificacionAutomatica;
+    window.moverParadaSecuencia = moverParadaSecuencia;
+    window.activarEdicionParadaUI = activarEdicionParadaUI;
+    window.cancelarEdicionParadaUI = cancelarEdicionParadaUI;
+    window.guardarEdicionParadaUI = guardarEdicionParadaUI;
+    window.eliminarParadaUI = eliminarParadaUI;
+}

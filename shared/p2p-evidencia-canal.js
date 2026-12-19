@@ -31,6 +31,13 @@
             .replace(/[.#$/[\]]/g, "_");
     }
 
+    function normalizarSha256(hash) {
+        return String(hash || "")
+            .trim()
+            .replace(/^SHA256:/i, "")
+            .toLowerCase();
+    }
+
     function obtenerCodigoLocal() {
         try {
             const c = JSON.parse(localStorage.getItem("MACONDO_MI_CEDULA") || "null");
@@ -247,7 +254,8 @@
                         return finalizar({ ok: false, motivo: err?.message || "ERROR_BLOB" }, torrent, esTemporal);
                     }
                     const sha256Real = await calcularSha256Archivo(blob);
-                    const integro = !sha256Esperado || sha256Real === sha256Esperado;
+                    const esperadoNorm = normalizarSha256(sha256Esperado);
+                    const integro = !esperadoNorm || normalizarSha256(sha256Real) === esperadoNorm;
                     finalizar(
                         {
                             ok: integro,
@@ -300,8 +308,8 @@
      */
     async function iniciarCanalChatP2P({
         contratoId,
-        rolEnPedido = "MENSAJERO", // "MENSAJERO" (crea offer) | "CLIENTE" (responde answer)
-        canalSubClave = "", // opcional para separar subcanales (ej. "remitente" o "destinatario")
+        rolEnPedido = "MENSAJERO",
+        canalSubClave = "",
         onMensajeRecibido = null,
         onEstadoCambio = null
     }) {
@@ -311,7 +319,6 @@
         const subClaveNorm = String(canalSubClave || "").trim().toLowerCase();
         const claveMapa = subClaveNorm ? `${clave}__${subClaveNorm}` : clave;
 
-        // Cierre interno sin DELETE remoto para evitar carreras con el nuevo offer/answer
         cerrarCanalChatP2P(contratoId, false, subClaveNorm);
 
         const pc = new RTCPeerConnection({
@@ -435,7 +442,6 @@
                 })
             );
 
-            // Si el chat embebido de la tarjeta está visible, ir a él; si el usuario está en el Mapa u otra vista, abrir drawer flotante
             const chatEmbebido =
                 document.getElementById("contenedor-chat-p2p-mensajero") ||
                 document.querySelector(".mcp2p-chat");

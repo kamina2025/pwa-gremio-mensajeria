@@ -113,8 +113,8 @@
 }
 
 .cyber-scan-btn {
-    min-width: 40px;
-    min-height: 38px;
+    min-width: 44px;
+    min-height: 44px;
     background: rgba(0, 229, 255, 0.12);
     border: 1px solid var(--neon-cyan, #00e5ff);
     color: var(--neon-cyan, #00e5ff);
@@ -142,8 +142,8 @@
 
 .cyber-btn-clear,
 .cyber-search-clear {
-    min-width: 40px;
-    min-height: 40px;
+    min-width: 44px;
+    min-height: 44px;
     background: transparent;
     border: none;
     color: var(--neon-magenta, #ff3366);

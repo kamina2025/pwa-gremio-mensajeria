@@ -3,6 +3,7 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/receptor/receptor-dominio.js
  */
 
+import { STORAGE_KEYS } from "../cliente-config.js";
 import { obtenerCarnePGPLocal } from "../cliente-rol-guard.js";
 
 export const ETIQUETAS_MOTIVO_SHOPPER = {
@@ -60,9 +61,10 @@ export function extraerHashEvidenciaEntrega(contrato) {
 
 export function obtenerIdentidadLocalCiudadano() {
     const carne = obtenerCarnePGPLocal();
+    const clavePerfil = STORAGE_KEYS.PERFIL_CIUDADANO || "macondo_cliente_perfil";
     let perfil = {};
     try {
-        perfil = JSON.parse(localStorage.getItem("macondo_cliente_perfil") || "{}");
+        perfil = JSON.parse(localStorage.getItem(clavePerfil) || "{}");
     } catch {
         perfil = {};
     }

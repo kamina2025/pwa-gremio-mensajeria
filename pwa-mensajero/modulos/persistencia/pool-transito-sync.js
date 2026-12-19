@@ -18,10 +18,7 @@ import {
     normalizarContratoMacondo,
     convertirContratoAParadasRuta
 } from "./contrato-normalizador.js";
-import {
-    guardarRutaZonificada,
-    obtenerParadasGuardadas
-} from "./ruta-local-store.js";
+import { guardarRutaZonificada, obtenerParadasGuardadas } from "./ruta-local-store.js";
 import {
     obtenerClaveContratoFirebase,
     obtenerGpsMensajeroActual,
@@ -69,14 +66,12 @@ function esServicioRutaNoImplementado(lote) {
     if (!lote || typeof lote !== "object") return false;
     if (lote.esRuta === true || lote.tipoRuta === true) return true;
 
-    const camposTexto = [
-        lote.tipoServicio,
-        lote.modalidad,
-        lote.subModalidad,
-        lote.categoria,
-        lote.origenTipo
-    ]
-        .map((v) => String(v || "").trim().toUpperCase())
+    const camposTexto = [lote.tipoServicio, lote.modalidad, lote.subModalidad, lote.categoria, lote.origenTipo]
+        .map((v) =>
+            String(v || "")
+                .trim()
+                .toUpperCase()
+        )
         .filter(Boolean);
 
     if (
@@ -92,7 +87,9 @@ function esServicioRutaNoImplementado(lote) {
         return true;
     }
 
-    const idUpper = String(lote.id || lote.contratoId || "").trim().toUpperCase();
+    const idUpper = String(lote.id || lote.contratoId || "")
+        .trim()
+        .toUpperCase();
     return /^#?(RUT|RUTA|BOD)-/.test(idUpper);
 }
 
@@ -102,7 +99,9 @@ function esServicioRutaNoImplementado(lote) {
 
 function esPedidoShopper(lote) {
     if (!lote || typeof lote !== "object") return false;
-    const subMod = String(lote.subModalidad || lote.modalidad || "").trim().toUpperCase();
+    const subMod = String(lote.subModalidad || lote.modalidad || "")
+        .trim()
+        .toUpperCase();
     const tareas = lote.shopper?.tareas;
     const tieneTareas = Array.isArray(tareas)
         ? tareas.length > 0
@@ -120,7 +119,9 @@ function obtenerEstadoWoTMensajero(codigoMcn = "") {
     const ks = typeof window !== "undefined" ? window.MacondoWoTKeyserver : null;
     if (!ks) return null;
 
-    const codigo = String(codigoMcn || "").trim().toUpperCase();
+    const codigo = String(codigoMcn || "")
+        .trim()
+        .toUpperCase();
     try {
         if (typeof ks.evaluarNodoEnGrafo === "function" && codigo) {
             const evaluado = ks.evaluarNodoEnGrafo(codigo);
@@ -139,9 +140,7 @@ function registrarBloqueoUnaVez(lote, nivel, motivo, origen) {
     const claveLog = `${lote?.id || "SIN_ID"}:${nivel}:${motivo}`;
     if (!pedidosBloqueadosLogueados.has(claveLog)) {
         pedidosBloqueadosLogueados.add(claveLog);
-        console.warn(
-            `⛔ [GUARDA_SHOPPER]: Pedido ${lote?.id || "(sin id)"} bloqueado por ${origen} -> ${motivo}`
-        );
+        console.warn(`⛔ [GUARDA_SHOPPER]: Pedido ${lote?.id || "(sin id)"} bloqueado por ${origen} -> ${motivo}`);
     }
 }
 
@@ -156,7 +155,9 @@ function evaluarElegibilidadModalidad(lote, codigoCustodio = "") {
             const check = guard.puedeMensajeroTomarContrato(lote);
             if (check && check.permitido === false) {
                 const estado = obtenerEstadoWoTMensajero(codigoCustodio);
-                const nivel = String(estado?.nivelId || "INICIADO").trim().toUpperCase();
+                const nivel = String(estado?.nivelId || "INICIADO")
+                    .trim()
+                    .toUpperCase();
                 const motivo = check.motivo || "BLOQUEADO_WOT_GUARD";
                 registrarBloqueoUnaVez(lote, nivel, motivo, "MacondoWoTGuard");
                 return { permitido: false, nivel, motivo };
@@ -164,7 +165,9 @@ function evaluarElegibilidadModalidad(lote, codigoCustodio = "") {
             if (check && check.permitido === true) {
                 return {
                     permitido: true,
-                    nivel: String(check.rangoActual || "AUTORIZADO").trim().toUpperCase(),
+                    nivel: String(check.rangoActual || "AUTORIZADO")
+                        .trim()
+                        .toUpperCase(),
                     motivo: "SHOPPER_AUTORIZADO"
                 };
             }
@@ -174,10 +177,10 @@ function evaluarElegibilidadModalidad(lote, codigoCustodio = "") {
     }
 
     const estado = obtenerEstadoWoTMensajero(codigoCustodio);
-    const nivel = String(estado?.nivelId || "INICIADO").trim().toUpperCase();
-    const tienePermisoShopper = Array.isArray(estado?.permisos)
-        ? estado.permisos.includes("MODO_SHOPPER")
-        : false;
+    const nivel = String(estado?.nivelId || "INICIADO")
+        .trim()
+        .toUpperCase();
+    const tienePermisoShopper = Array.isArray(estado?.permisos) ? estado.permisos.includes("MODO_SHOPPER") : false;
 
     if (!estado || !tienePermisoShopper) {
         const motivo = estado?.mita?.enMita
@@ -226,16 +229,16 @@ export async function sincronizarYRenderizarPool() {
 
         const gpsMensajero = await obtenerGpsMensajeroActual();
         const custodio = obtenerIdentidadCustodioActivo();
-        const codigoCustodio = String(custodio?.codigo || "").trim().toUpperCase();
+        const codigoCustodio = String(custodio?.codigo || "")
+            .trim()
+            .toUpperCase();
 
         const entradas = Object.entries(poolRaw || {});
         const candidatosBase = entradas
             .map(([key, raw]) => (raw && typeof raw === "object" ? normalizarContratoMacondo(raw, key) : null))
             .filter(
                 (lote) =>
-                    lote &&
-                    !esServicioRutaNoImplementado(lote) &&
-                    (lote.estado === "POOL_DISPONIBLE" || !lote.estado)
+                    lote && !esServicioRutaNoImplementado(lote) && (lote.estado === "POOL_DISPONIBLE" || !lote.estado)
             );
 
         const candidatosElegibles = [];
@@ -269,9 +272,7 @@ export async function sincronizarYRenderizarPool() {
 
         const listaParaRender = [
             ...disponibles,
-            ...candidatosBloqueados.sort(
-                (a, b) => new Date(b.fechaCreacion || 0) - new Date(a.fechaCreacion || 0)
-            )
+            ...candidatosBloqueados.sort((a, b) => new Date(b.fechaCreacion || 0) - new Date(a.fechaCreacion || 0))
         ];
 
         actualizarBadgesEstadoPool(sincronizadoEnVivo, disponibles.length);
@@ -352,7 +353,9 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
 
     const claveFirebase = obtenerClaveContratoFirebase(normalizado.id);
     const custodio = obtenerIdentidadCustodioActivo();
-    const codigoCustodio = String(custodio.codigo || "").trim().toUpperCase();
+    const codigoCustodio = String(custodio.codigo || "")
+        .trim()
+        .toUpperCase();
 
     const chequeoModalidad = evaluarElegibilidadModalidad(normalizado, codigoCustodio);
     if (!chequeoModalidad.permitido) {
@@ -369,13 +372,18 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
         try {
             const enPoolRemoto = await leerRegistroFirebase(NODO_POOL, claveFirebase);
             if (!enPoolRemoto) {
-                console.warn(`⚠️ [CUSTODIA_CONFLICTO]: El contrato ${normalizado.id} ya no está disponible en /pool_pedidos.`);
+                console.warn(
+                    `⚠️ [CUSTODIA_CONFLICTO]: El contrato ${normalizado.id} ya no está disponible en /pool_pedidos.`
+                );
                 alert(`⚠️ El pedido ${normalizado.id} acaba de ser tomado por otro compañero de la red.`);
                 await sincronizarYRenderizarPool();
                 return false;
             }
         } catch (errCheck) {
-            console.warn("⚠️ [CUSTODIA_CHECK]: No se pudo verificar disponibilidad previa en nube, continuando Local-First:", errCheck);
+            console.warn(
+                "⚠️ [CUSTODIA_CHECK]: No se pudo verificar disponibilidad previa en nube, continuando Local-First:",
+                errCheck
+            );
         }
     }
 
@@ -402,7 +410,9 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
     window.limpiarNotificacionForzosoPedido?.(normalizado.id);
 
     if (!estaOnline) {
-        console.log(`📴 [OFFLINE_CUSTODY]: Contrato ${normalizado.id} asignado en modo offline por ${custodio.etiqueta}.`);
+        console.log(
+            `📴 [OFFLINE_CUSTODY]: Contrato ${normalizado.id} asignado en modo offline por ${custodio.etiqueta}.`
+        );
         await inyectarContratoEnRutaActiva(loteEnTransito);
         sincronizarYRenderizarPool();
         sincronizarYRenderizarTransito();
@@ -413,7 +423,9 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
         await guardarRegistroFirebase(NODO_TRANSITO, claveFirebase, loteEnTransito);
         await eliminarRegistroFirebase(NODO_POOL, claveFirebase);
 
-        console.log(`>>> [FIREBASE_IO]: Contrato ${normalizado.id} migrado de Pool a Tránsito por ${custodio.etiqueta}.`);
+        console.log(
+            `>>> [FIREBASE_IO]: Contrato ${normalizado.id} migrado de Pool a Tránsito por ${custodio.etiqueta}.`
+        );
         await inyectarContratoEnRutaActiva(loteEnTransito);
         sincronizarYRenderizarPool();
         sincronizarYRenderizarTransito();
@@ -429,9 +441,14 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
 
 export async function alternarTareaShopperEnParada(idParada, indiceTarea, completada) {
     const ruta = await obtenerParadasGuardadas();
-    const idBuscado = String(idParada || "").trim().replace(/^#+/, "");
+    const idBuscado = String(idParada || "")
+        .trim()
+        .replace(/^#+/, "");
     const idx = ruta.findIndex(
-        (p) => String(p.id || p.ssc || "").trim().replace(/^#+/, "") === idBuscado
+        (p) =>
+            String(p.id || p.ssc || "")
+                .trim()
+                .replace(/^#+/, "") === idBuscado
     );
     if (idx === -1) return false;
 
@@ -480,9 +497,14 @@ export async function alternarTareaShopperEnParada(idParada, indiceTarea, comple
 
 export async function actualizarEstadoPedido(idPedido, nuevoEstado, metadataExtra = {}) {
     const ruta = await obtenerParadasGuardadas();
-    const idBuscado = String(idPedido || "").trim().replace(/^#+/, "");
+    const idBuscado = String(idPedido || "")
+        .trim()
+        .replace(/^#+/, "");
     const index = ruta.findIndex(
-        (p) => String(p.id || p.ssc || "").trim().replace(/^#+/, "") === idBuscado
+        (p) =>
+            String(p.id || p.ssc || "")
+                .trim()
+                .replace(/^#+/, "") === idBuscado
     );
     if (index === -1) return ruta;
 
@@ -633,7 +655,9 @@ export async function completarRedencionContrato(contratoId, omitirPromptSiPreva
         const remotoActual = await leerRegistroFirebase(NODO_TRANSITO, claveFirebase).catch(() => null);
         const confirmado = Boolean(
             remotoActual?.confirmadoPorDestinatario === true ||
+                remotoActual?.cierre?.confirmadoPorDestinatario === true ||
                 remotoActual?.fechaConfirmacionDestinatario ||
+                remotoActual?.tiempos?.confirmacionDestinatarioMs ||
                 remotoActual?.actaRecepcionDestinatario?.confirmadoPor ||
                 remotoActual?.actaRecepcion?.confirmadoPor
         );
@@ -678,9 +702,7 @@ export async function completarRedencionContrato(contratoId, omitirPromptSiPreva
     anclarPosicionGpsDeCierre(gpsCierre);
 
     const paradasActuales = await obtenerParadasGuardadas();
-    const paradasRestantes = paradasActuales.filter(
-        (p) => normalizarIdContratoBase(p.contratoId || p.id) !== baseId
-    );
+    const paradasRestantes = paradasActuales.filter((p) => normalizarIdContratoBase(p.contratoId || p.id) !== baseId);
     await guardarRutaZonificada(paradasRestantes);
 
     window.__CACHE_PARADAS_MACONDO__ = structuredClone(paradasRestantes);

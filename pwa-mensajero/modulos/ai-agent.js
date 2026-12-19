@@ -4,9 +4,53 @@
  * Arquitectura: Edge AI Local (Gemini Nano) -> Cloud Nodal Proxy (Gemini API) -> Trinchera Heurística
  */
 
+function reconstruirLoteDesdeRespuesta(loteOptimizado, datosRutaRaw) {
+    if (!Array.isArray(loteOptimizado) || loteOptimizado.length === 0) return null;
+
+    const indicesUsados = new Set();
+    const resultado = [];
+
+    for (const item of loteOptimizado) {
+        if (!item || typeof item !== "object") continue;
+
+        let original = null;
+        if (Number.isInteger(item._idx) && item._idx >= 0 && item._idx < datosRutaRaw.length) {
+            if (!indicesUsados.has(item._idx)) {
+                original = datosRutaRaw[item._idx];
+                indicesUsados.add(item._idx);
+            }
+        }
+
+        if (!original && item.ssc && String(item.ssc).trim() !== "") {
+            const idxPorSsc = datosRutaRaw.findIndex(
+                (r, idx) => !indicesUsados.has(idx) && String(r.ssc || "").trim() === String(item.ssc).trim()
+            );
+            if (idxPorSsc !== -1) {
+                original = datosRutaRaw[idxPorSsc];
+                indicesUsados.add(idxPorSsc);
+            }
+        }
+
+        if (original) {
+            resultado.push(original);
+        }
+    }
+
+    // Si el modelo omitió alguna parada, se anexan al final sin perder datos
+    if (resultado.length < datosRutaRaw.length) {
+        datosRutaRaw.forEach((parada, idx) => {
+            if (!indicesUsados.has(idx)) {
+                resultado.push(parada);
+            }
+        });
+    }
+
+    return resultado.length === datosRutaRaw.length ? resultado : null;
+}
+
 /**
  * Optimiza la secuencia de la ruta de entregas reduciendo los tokens del payload.
- * 
+ *
  * @param {Array<Object>} datosRutaRaw - Arreglo de paradas con los datos de las tirillas médicas.
  * @returns {Promise<Array<Object>>} Arreglo de paradas optimizado secuencialmente.
  */
@@ -18,7 +62,6 @@ export async function procesarCargaConAI(datosRutaRaw) {
         return datosRutaRaw;
     }
 
-    // Proyección ligera de datos para reducir el consumo de tokens en Gemini
     const payloadMinificado = datosRutaRaw.map((p, idx) => ({
         _idx: idx,
         ssc: p.ssc || "",
@@ -26,13 +69,13 @@ export async function procesarCargaConAI(datosRutaRaw) {
         origen: p.puntoOrigen || ""
     }));
 
-    // --- PRIORIDAD 1: INTENTAR EDGE AI LOCAL NATIVO (Gemini Nano) ---
+    // --- PRIORIDAD 1: EDGE AI LOCAL NATIVO (Gemini Nano) ---
     const windowAI = typeof window !== "undefined" ? (window.ai?.languageModel || window.ai) : null;
 
     if (windowAI) {
         try {
             console.log(">>> [AI_LOCAL]: Intentando procesar ruta en chip local con Gemini Nano...");
-            
+
             let session;
             if (window.ai.languageModel && typeof window.ai.languageModel.create === "function") {
                 session = await window.ai.languageModel.create();
@@ -50,11 +93,11 @@ export async function procesarCargaConAI(datosRutaRaw) {
                 respuestaTexto = respuestaTexto.replace(/```json/gi, "").replace(/```/g, "").trim();
 
                 const indicesOptimizados = JSON.parse(respuestaTexto);
+                const loteReconstruido = reconstruirLoteDesdeRespuesta(indicesOptimizados, datosRutaRaw);
 
-                if (Array.isArray(indicesOptimizados) && indicesOptimizados.length === datosRutaRaw.length) {
+                if (loteReconstruido) {
                     console.log(">>> [AI_LOCAL_OK]: Secuencia de ruta optimizada localmente con éxito.");
-                    // Mapear los datos completos basados en la respuesta devuelta por el modelo
-                    return indicesOptimizados.map(item => datosRutaRaw[item._idx] || item);
+                    return loteReconstruido;
                 }
             }
         } catch (e) {
@@ -65,12 +108,15 @@ export async function procesarCargaConAI(datosRutaRaw) {
     // --- PRIORIDAD 2: ENLACE SATELITAL / CLOUD (Vía Backend REST API PHP) ---
     try {
         console.log(">>> [AI_CLOUD]: Conectando con Google Gemini API REST vía Nodal Proxy...");
-        
-        const targetUrl = (window.ENDPOINT_API_PHP || '../api.php') + '?action=optimizar_ia_cloud';
+
+        const baseUrl = typeof window !== "undefined" && window.ENDPOINT_API_PHP
+            ? window.ENDPOINT_API_PHP
+            : "../api.php";
+        const targetUrl = `${baseUrl}?action=optimizar_ia_cloud`;
 
         const res = await fetch(targetUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ lote: payloadMinificado })
         });
 
@@ -79,18 +125,16 @@ export async function procesarCargaConAI(datosRutaRaw) {
         }
 
         const data = await res.json();
-        
-        if (data.status === 'success' && Array.isArray(data.lote_optimizado)) {
-            console.log(">>> [AI_CLOUD_OK]: Vector de optimización satelital recibido exitosamente.");
-            
-            // Reconstruir el lote completo a partir de la minificación devuelta
-            return data.lote_optimizado.map(item => {
-                const original = datosRutaRaw.find(r => String(r.ssc) === String(item.ssc));
-                return original ? { ...original, ...item } : item;
-            });
-        } else {
-            throw new Error(data.message || 'Respuesta Cloud no estructurada');
+
+        if (data.status === "success" && Array.isArray(data.lote_optimizado)) {
+            const loteReconstruido = reconstruirLoteDesdeRespuesta(data.lote_optimizado, datosRutaRaw);
+            if (loteReconstruido) {
+                console.log(">>> [AI_CLOUD_OK]: Vector de optimización satelital recibido exitosamente.");
+                return loteReconstruido;
+            }
+            throw new Error("Respuesta Cloud inconsistente al reconstruir el lote");
         }
+        throw new Error(data.message || "Respuesta Cloud no estructurada");
     } catch (err) {
         console.warn(">>> [AI_CLOUD_FAIL]: Enlace satelital no disponible. Conmutando a Trinchera.", err);
     }
@@ -102,21 +146,20 @@ export async function procesarCargaConAI(datosRutaRaw) {
 
 /**
  * MOTOR DE RESPALDO: Ordenamiento lineal determinista por SSC / ID de Parada
- * 
+ *
  * @param {Array<Object>} lote - Arreglo de paradas a ordenar.
  * @returns {Array<Object>} Arreglo ordenado por heurística local.
  */
 export function ejecutarHeuristicaTrinchera(lote) {
     if (!Array.isArray(lote) || lote.length <= 1) return lote;
-    
+
     return [...lote].sort((a, b) => {
         const idA = String(a.ssc || a.id_pedido || a.id || "");
         const idB = String(b.ssc || b.id_pedido || b.id || "");
-        return idA.localeCompare(idB, undefined, { numeric: true, sensitivity: 'base' });
+        return idA.localeCompare(idB, undefined, { numeric: true, sensitivity: "base" });
     });
 }
 
-// Vinculación explícita al scope global de window para llamados dinámicos en PWA
 if (typeof window !== "undefined") {
     window.procesarCargaConAI = procesarCargaConAI;
     window.ejecutarHeuristicaTrinchera = ejecutarHeuristicaTrinchera;

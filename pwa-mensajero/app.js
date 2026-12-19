@@ -5,9 +5,16 @@
  */
 
 let swRegistrationActivo = null;
+let recargandoPorSW = false;
 
 // --- 1. REGISTRO DE SERVICE WORKER CON CONTROL DE ACTUALIZACIONES ---
 if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (recargandoPorSW) return;
+        recargandoPorSW = true;
+        window.location.reload();
+    });
+
     window.addEventListener("load", async () => {
         try {
             const reg = await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
@@ -37,7 +44,6 @@ window.aplicarActualizacionSW = function () {
     const waiting = swRegistrationActivo?.waiting;
     if (waiting) {
         waiting.postMessage({ type: "SKIP_WAITING" });
-        window.location.reload();
     }
 };
 

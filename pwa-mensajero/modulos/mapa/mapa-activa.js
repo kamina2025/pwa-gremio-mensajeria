@@ -11,6 +11,17 @@ import { obtenerCoordenadasValidasParada } from "./utils/mapa-coordenadas.js";
 let trazadoRutaPolyline = null;
 const listenerClicRegistradoEnMapa = new WeakSet();
 
+function obtenerMapaLeafletActivo() {
+    if (typeof window === "undefined") return null;
+    return (
+        window.mapaVisorInstancia ||
+        window.mapaMensajero ||
+        window.mapaInstanciaGlobal ||
+        window.mapaInstancia ||
+        null
+    );
+}
+
 function notificarMapaUI(mensaje, tipo = "info") {
     if (typeof window.mostrarAvisoProceso === "function") {
         window.mostrarAvisoProceso(mensaje, tipo);
@@ -56,7 +67,7 @@ async function resolverDireccionInversa(lat, lng) {
 }
 
 export function registrarEventosClicMapa(callbackNuevaParada = null) {
-    const mapaInstancia = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia;
+    const mapaInstancia = obtenerMapaLeafletActivo();
 
     if (!mapaInstancia || typeof mapaInstancia.on !== "function") {
         console.warn("⚠️ [MAPA_EVENTOS]: Instancia Leaflet no detectada para vincular clics.");
@@ -80,7 +91,11 @@ export function registrarEventosClicMapa(callbackNuevaParada = null) {
                     : "Cliente Nuevo";
 
             if (destinatario && destinatario.trim() !== "") {
-                const zonaActiva = estandarizarZonaCanonica(localStorage.getItem("zona_activa_operacion") || "GENERAL");
+                let zonaRaw = "GENERAL";
+                try {
+                    zonaRaw = localStorage.getItem("zona_activa_operacion") || "GENERAL";
+                } catch (_) {}
+                const zonaActiva = estandarizarZonaCanonica(zonaRaw);
                 const nuevaParada = {
                     id: "PARADA_" + Date.now(),
                     ssc: "NEW-" + Math.floor(1000 + Math.random() * 9000),
@@ -125,7 +140,7 @@ export function registrarEventosClicMapa(callbackNuevaParada = null) {
 }
 
 export function actualizarTrazadoMapa(zonaFilter = null, listaParadas = []) {
-    const mapaInstancia = window.mapaMensajero || window.mapaInstanciaGlobal || window.mapaInstancia;
+    const mapaInstancia = obtenerMapaLeafletActivo();
     if (!mapaInstancia || typeof L === "undefined") return;
 
     const targetZona = zonaFilter ? estandarizarZonaCanonica(zonaFilter) : null;
@@ -178,6 +193,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const urlParams = new URLSearchParams(window.location.search);
     const zonaParam = urlParams.get("zona");
     if (zonaParam) {
-        localStorage.setItem("zona_activa_operacion", estandarizarZonaCanonica(zonaParam));
+        try {
+            localStorage.setItem("zona_activa_operacion", estandarizarZonaCanonica(zonaParam));
+        } catch (_) {}
     }
 });

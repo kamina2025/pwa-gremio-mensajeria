@@ -43,6 +43,12 @@ let ultimoRequestOverpassMs = 0;
 let colaOverpass = Promise.resolve();
 const promesasEnVuelo = new Map();
 
+function normalizarTipoVia(viaRaw) {
+    const buscada = String(viaRaw || "").trim().toLowerCase().replace(/\s+/g, " ");
+    const encontrada = VIAS_COLOMBIA.find((v) => v.value.toLowerCase() === buscada);
+    return encontrada ? encontrada.value : String(viaRaw || "").trim();
+}
+
 function leerCacheGeo() {
     try {
         return JSON.parse(localStorage.getItem(CACHE_GEO_KEY)) || {};
@@ -271,8 +277,9 @@ export function sincronizarValorEnConstructor(inputDestinoId, textoDireccion) {
     const matchVial = sinBarrio.match(
         /^(Carrera|Calle|Avenida Calle|Avenida Carrera|Avenida|Transversal|Diagonal|Autopista|Circular)\s+([0-9]+[a-zA-Z0-9\s]*?)(?:\s*#\s*([0-9]+[a-zA-Z0-9\s]*?))?(?:\s*-\s*([0-9]+))?$/i
     );
-if (matchVial) {
-        const viaTipo = matchVial[1].trim();
+
+    if (matchVial) {
+        const viaTipo = normalizarTipoVia(matchVial[1]);
         const viaNum = limpiarTokenVial(matchVial[2]);
         const cruceNum = limpiarTokenVial(matchVial[3] || "");
         const placa = limpiarTokenVial(matchVial[4] || "");
@@ -298,7 +305,7 @@ export function obtenerEstructuraDesdeInput(inputEl) {
     if (!inputEl) return null;
     if (inputEl.dataset?.viaTipo && (inputEl.dataset?.viaNum || inputEl.dataset?.barrio)) {
         return {
-            viaTipo: inputEl.dataset.viaTipo,
+            viaTipo: normalizarTipoVia(inputEl.dataset.viaTipo),
             viaNum: inputEl.dataset.viaNum || "",
             cruceNum: inputEl.dataset.cruceNum || "",
             placa: inputEl.dataset.placa || "",
@@ -317,7 +324,7 @@ export function obtenerEstructuraDesdeInput(inputEl) {
     if (!match) return barrio ? { viaTipo: "", viaNum: "", cruceNum: "", placa: "", barrio } : null;
 
     return {
-        viaTipo: match[1].trim(),
+        viaTipo: normalizarTipoVia(match[1]),
         viaNum: limpiarTokenVial(match[2]),
         cruceNum: limpiarTokenVial(match[3]),
         placa: limpiarTokenVial(match[4] || ""),
@@ -463,7 +470,6 @@ async function buscarInterseccionOverpassCali(viaTipo1, viaNum1, viaTipo2, viaNu
  * 5) Respaldo directo al ancla del Barrio / Referencia
  */
 export async function geocodificarDireccionEstructuradaCali(estructura, textoFallback = "") {
-    // 1. Consultar primero la Memoria Territorial Aprendida (Local + Firebase RTDB)
     const hitTerritorial = await consultarBaseTerritorialCali(estructura, textoFallback);
     if (hitTerritorial && typeof hitTerritorial.lat === "number" && typeof hitTerritorial.lon === "number") {
         return hitTerritorial;
@@ -489,7 +495,6 @@ export async function geocodificarDireccionEstructuradaCali(estructura, textoFal
 
         const tienePlacaExacta = Boolean(estructura?.placa);
 
-        // 2. Intentar intersección topológica (1 sola llamada Overpass protegida)
         if (estructura && estructura.viaTipo && estructura.viaNum && estructura.cruceNum) {
             const viaCruce = inferirViaPerpendicular(estructura.viaTipo);
             const hitCruce = await buscarInterseccionOverpassCali(
@@ -510,7 +515,6 @@ export async function geocodificarDireccionEstructuradaCali(estructura, textoFal
             }
         }
 
-        // 3. Photon y Nominatim con contexto de barrio
         if (viaSoloTexto) {
             const candidatosQuery = [];
             if (barrio) {
@@ -537,7 +541,6 @@ export async function geocodificarDireccionEstructuradaCali(estructura, textoFal
             }
         }
 
-        // 4. Respaldo de proximidad al Barrio / Referencia
         if (anclaBarrio) {
             const res = {
                 lat: anclaBarrio.lat,

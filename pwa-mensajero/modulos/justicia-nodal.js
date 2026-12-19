@@ -4,8 +4,14 @@
  */
 
 function cargarModuloJusticia() {
+    const contratoId = (typeof window !== "undefined" && window.contratoActivoActual)
+        ? String(window.contratoActivoActual).trim()
+        : "#NINGUNO";
+
     const txtContrato = document.getElementById("auditoria-id-contrato");
-    if (txtContrato) txtContrato.innerText = `ID_CONTRATO: ${window.contratoActivoActual || "#NINGUNO"}`;
+    if (txtContrato) {
+        txtContrato.textContent = `ID_CONTRATO: ${contratoId}`;
+    }
 
     const telemetriaBox = document.getElementById("contenedor-logs-telemetria");
     if (!telemetriaBox) return;
@@ -18,16 +24,24 @@ function cargarModuloJusticia() {
 }
 
 function broadcastDescargo() {
-    const descargo = document.getElementById("txt-descargo").value;
-    if (!descargo.trim()) {
+    const inputDescargo = document.getElementById("txt-descargo");
+    if (!inputDescargo) return;
+
+    const descargo = inputDescargo.value.trim();
+    if (!descargo) {
         alert(">>> ERROR: CARGA_DE_TEXTO_VACÍA. INGRESE ATENUANTE.");
         return;
     }
 
-    alert(`>>> BROADCAST EMITIDO DESDE EL HARDWARE:\n\nContrato: ${window.contratoActivoActual}\nJustificación: "${descargo}"\nMetatags: [PGP_SIGNED_BY_LOCAL_KEY]`);
-    document.getElementById("txt-descargo").value = "";
+    const contratoId = (typeof window !== "undefined" && window.contratoActivoActual)
+        ? String(window.contratoActivoActual).trim()
+        : "#NINGUNO";
+
+    alert(`>>> BROADCAST EMITIDO DESDE EL HARDWARE:\n\nContrato: ${contratoId}\nJustificación: "${descargo}"\nMetatags: [PGP_SIGNED_BY_LOCAL_KEY]`);
+    inputDescargo.value = "";
 }
 
-// Inyección limpia al Scope Global
-window.cargarModuloJusticia = cargarModuloJusticia;
-window.broadcastDescargo = broadcastDescargo;
+if (typeof window !== "undefined") {
+    window.cargarModuloJusticia = cargarModuloJusticia;
+    window.broadcastDescargo = broadcastDescargo;
+}

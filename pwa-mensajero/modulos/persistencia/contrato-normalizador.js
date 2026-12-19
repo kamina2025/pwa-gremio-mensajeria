@@ -107,7 +107,8 @@ function limpiarEvidenciaP2P(ev) {
 
 /**
  * Normaliza un contrato publicado por pwa-cliente preservando coordenadas verificadas,
- * el desglose financiero completo, la sub-modalidad Shopper, evidencias P2P y el candado de transferencia.
+ * el desglose financiero completo, la sub-modalidad Shopper, evidencias P2P,
+ * actores MCN, confirmación bilateral y candado de transferencia.
  */
 export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
     const idCanonico = String(raw.id || keyFallback || "#SOL-0000").trim();
@@ -192,6 +193,29 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         topeAdelantoCop: Number(raw.shopper?.topeAdelantoCop || 0)
     };
 
+    const emisorCodigoMcn = raw.actores?.emisorCodigo || raw.emisorCodigoMcn || "";
+    const destinatarioCodigoMcn = raw.actores?.destinatarioCodigo || raw.destinatarioCodigoMcn || raw.receptorCodigoMcn || "";
+    const mensajeroCodigo =
+        raw.actores?.mensajeroCodigo ||
+        raw.mensajeroCodigo ||
+        raw.custodioCodigo ||
+        raw.transportadorCodigo ||
+        "";
+
+    const confirmadoPorDestinatario = Boolean(
+        raw.cierre?.confirmadoPorDestinatario === true ||
+        raw.confirmadoPorDestinatario === true ||
+        raw.tiempos?.confirmacionDestinatarioMs ||
+        raw.fechaConfirmacionDestinatario ||
+        raw.actaRecepcionDestinatario?.confirmadoPor ||
+        raw.actaRecepcion?.confirmadoPor
+    );
+    const fechaConfirmacionDestinatario =
+        raw.fechaConfirmacionDestinatario ||
+        (raw.tiempos?.confirmacionDestinatarioMs
+            ? new Date(Number(raw.tiempos.confirmacionDestinatarioMs)).toISOString()
+            : "");
+
     const remitente = raw.actores?.emisorNombre || raw.remitente || "Cliente Macondo";
     const puntoRecogida = raw.ruta?.origen?.direccion || raw.puntoRecogida || raw.origen || "Punto de Origen Cali";
     const destinatario = raw.actores?.destinatarioNombre || raw.destinatario || "Destinatario";
@@ -212,6 +236,11 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         shopper: shopperNormalizado,
         metodoPago: metodoPagoCanonico,
         finanzasExternas,
+        emisorCodigoMcn,
+        destinatarioCodigoMcn,
+        ...(mensajeroCodigo ? { mensajeroCodigo } : {}),
+        confirmadoPorDestinatario,
+        ...(fechaConfirmacionDestinatario ? { fechaConfirmacionDestinatario } : {}),
         remitente,
         puntoRecogida,
         destinatario,
@@ -362,7 +391,9 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         shopper: c.shopper,
         metodoPago: c.metodoPago,
         finanzasExternas: c.finanzasExternas,
-        evidencias: c.evidencias
+        evidencias: c.evidencias,
+        emisorCodigoMcn: c.emisorCodigoMcn,
+        destinatarioCodigoMcn: c.destinatarioCodigoMcn
     };
 
     const paradaInicio = {

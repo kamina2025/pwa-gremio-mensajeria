@@ -23,7 +23,7 @@ export function registrarIntentoLlamada(getLlamadas, setLlamadas, callbackRender
     const total = (typeof getLlamadas === "function" ? getLlamadas() : 0) + 1;
     if (typeof setLlamadas === "function") setLlamadas(total);
 
-    const clave = String(meta.idParada || window.__PARADA_ACTIVA_ID__ || "GLOBAL").trim();
+    const clave = String(meta.idParada || (typeof window !== "undefined" && window.__PARADA_ACTIVA_ID__) || "GLOBAL").trim();
     const historial = bitacoraLlamadasPorParada.get(clave) || [];
     historial.push({
         intento: total,
@@ -38,7 +38,7 @@ export function registrarIntentoLlamada(getLlamadas, setLlamadas, callbackRender
 }
 
 export function abrirModalNovedad(paradaContexto = null) {
-    const idParada = paradaContexto?.id || window.__PARADA_ACTIVA_ID__ || "GLOBAL";
+    const idParada = paradaContexto?.id || (typeof window !== "undefined" && window.__PARADA_ACTIVA_ID__) || "GLOBAL";
     const intentos = obtenerBitacoraLlamadasParada(idParada).length;
 
     if (intentos < 1) {
@@ -68,7 +68,9 @@ export function configurarEventosFormularioNovedad(getPedidoActivo, getLlamadas,
 
     formNovedad.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const pedidoActual = getPedidoActivo();
+        if (formNovedad.dataset.enviando === "true") return;
+
+        const pedidoActual = typeof getPedidoActivo === "function" ? getPedidoActivo() : null;
         if (!pedidoActual) return;
 
         const fileTirilla = document.getElementById("foto-tirilla")?.files?.[0] || null;
@@ -84,6 +86,10 @@ export function configurarEventosFormularioNovedad(getPedidoActivo, getLlamadas,
             alert("❌ MOTIVO INSUFICIENTE:\n\nDescribe claramente la novedad ocurrida en el punto.");
             return;
         }
+
+        const btnSubmit = formNovedad.querySelector('button[type="submit"], input[type="submit"]');
+        formNovedad.dataset.enviando = "true";
+        if (btnSubmit) btnSubmit.disabled = true;
 
         const toastId = `novedad-${pedidoActual.id}`;
         window.mostrarAvisoProceso?.({
@@ -107,7 +113,7 @@ export function configurarEventosFormularioNovedad(getPedidoActivo, getLlamadas,
             ]);
 
             const historialLlamadas = obtenerBitacoraLlamadasParada(pedidoActual.id);
-            const totalLlamadas = Math.max(getLlamadas(), historialLlamadas.length);
+            const totalLlamadas = Math.max(typeof getLlamadas === "function" ? getLlamadas() : 0, historialLlamadas.length);
 
             let firmaPGPNovedad = null;
             if (window.MacondoIdentidad?.firmarHitoServicioPGP) {
@@ -150,19 +156,31 @@ export function configurarEventosFormularioNovedad(getPedidoActivo, getLlamadas,
             console.error("❌ [FLUJO_NOVEDAD]: Error al registrar novedad:", err);
             window.actualizarProgresoProceso?.(toastId, 100, "Error al guardar la novedad.", "error");
             window.cerrarAvisoProceso?.(toastId, 2500);
+        } finally {
+            formNovedad.dataset.enviando = "false";
+            if (btnSubmit) btnSubmit.disabled = false;
         }
     });
 }
 
 export async function ejecutarCustodia(idPedido) {
-    const poolCached = JSON.parse(localStorage.getItem("MACONDO_POOL")) || {};
+    let poolCached = {};
+    try {
+        poolCached = JSON.parse(localStorage.getItem("MACONDO_POOL") || "{}") || {};
+    } catch (error) {
+        console.error("❌ [FLUJO_CUSTODIA]: MACONDO_POOL corrupto en localStorage:", error);
+        return;
+    }
+
     if (poolCached[idPedido]) {
         await procesarCustodiaEnServidor(idPedido, poolCached[idPedido]);
         await sincronizarYRenderizarPool();
     }
 }
 
-window.abrirModalNovedad = abrirModalNovedad;
-window.cerrarModalNovedad = cerrarModalNovedad;
-window.ejecutarCustodia = ejecutarCustodia;
-window.obtenerBitacoraLlamadasParada = obtenerBitacoraLlamadasParada;
+if (typeof window !== "undefined") {
+    window.abrirModalNovedad = abrirModalNovedad;
+    window.cerrarModalNovedad = cerrarModalNovedad;
+    window.ejecutarCustodia = ejecutarCustodia;
+    window.obtenerBitacoraLlamadasParada = obtenerBitacoraLlamadasParada;
+}

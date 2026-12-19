@@ -375,10 +375,6 @@ async function inicializarConsolaYMenu() {
             ImportadorMasivoMensajero.vincularEscuchas();
         }
 
-        if (vistaInicial !== "mapa-fullscreen-container") {
-            inicializarMapaMensajero("mapa-mensajero-view");
-        }
-
         await inicializarRutaPayload();
 
         configurarEventosFormularioNovedad(
@@ -716,6 +712,10 @@ window.guardarParadaManualUI = async () => {
         }
 
         window.limpiarFormularioParadaUI();
+        const modalDialog = document.getElementById("modal-gestion-parada");
+        if (modalDialog?.open && typeof modalDialog.close === "function") {
+            modalDialog.close();
+        }
         window.actualizarProgresoProceso?.(toastId, 100, "¡Parada guardada con éxito!", "exito");
         window.cerrarAvisoProceso?.(toastId, 1500);
     } catch (err) {

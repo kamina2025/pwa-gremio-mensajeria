@@ -1,11 +1,13 @@
 /**
  * PROTOCOLO MACONDO - EXTRACTOR HEURÍSTICO PRIORITARIO CON RESPALDO IA BAJO DEMANDA
+ * Ubicación: pwa-mensajero/modulos/importador-heuristico-respaldo-ia.js
  * Prioriza el parseo local determinista ($0 COP, baja latencia) y reserva la IA
  * para fotografías de tirillas o casos donde la heurística no logra extraer datos válidos.
  */
 
 const REGEX_CELULAR_CO = /\b(3\d{9})\b/;
 const REGEX_DIRECCION_CO = /\b(?:cll|calle|cra|carrera|kr|av|avenida|diag|diagonal|tv|transversal|autop|mz|manzana|urb|urbanizacion|barrio)\b/i;
+const REGEX_SSC_VALIDO = /^(?:#|SSC-?|PNT-?)?[A-Z0-9-]*\d+[A-Z0-9-]{2,14}$/i;
 
 function limpiarTextoBase(texto = "") {
   return String(texto || "")
@@ -39,7 +41,7 @@ export function extraerPuntosPorHeuristica(textoBruto) {
   const lineas = limpio
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !/^(destinatario|nombre|direccion|telefono|teléfono|ssc|id)\b/i.test(l));
+    .filter((l) => l.length > 0 && !/^(destinatario|nombre|direccion|dirección|telefono|teléfono|ssc|id)\b/i.test(l));
 
   const puntos = [];
   let lineasSinResolver = 0;
@@ -48,7 +50,7 @@ export function extraerPuntosPorHeuristica(textoBruto) {
     const linea = lineas[i];
     const telMatch = linea.match(REGEX_CELULAR_CO);
     const telefono = telMatch ? telMatch[1] : "";
-    let resto = telefono ? linea.replace(telMatch[0], " ").replace(/\s+/g, " ").trim() : linea;
+    const resto = telefono ? linea.replace(telMatch[0], " ").replace(/\s+/g, " ").trim() : linea;
 
     let destinatario = "";
     let direccion = "";
@@ -59,8 +61,14 @@ export function extraerPuntosPorHeuristica(textoBruto) {
     if (campos.length >= 2) {
       destinatario = campos[0].trim();
       direccion = campos[1].trim();
-      if (campos[2] && !REGEX_CELULAR_CO.test(campos[2])) {
-        ssc = campos[2].trim();
+
+      if (campos[2]) {
+        const extra = campos[2].trim();
+        if (REGEX_SSC_VALIDO.test(extra) && !REGEX_CELULAR_CO.test(extra)) {
+          ssc = extra;
+        } else if (!REGEX_CELULAR_CO.test(extra)) {
+          direccion = `${direccion}, ${extra}`;
+        }
       }
     } else {
       const idxDir = resto.search(REGEX_DIRECCION_CO);
@@ -118,9 +126,10 @@ export async function extraerConRespaldoIA({
   texto = "",
   fileData = null,
   mimeType = null,
-  endpointApi = window.ENDPOINT_API_PHP || "../api.php"
+  endpointApi = undefined
 } = {}) {
-  const url = `${endpointApi}?action=extraer_puntos_documento`;
+  const baseEndpoint = endpointApi || (typeof window !== "undefined" && window.ENDPOINT_API_PHP ? window.ENDPOINT_API_PHP : "../api.php");
+  const url = `${baseEndpoint}?action=extraer_puntos_documento`;
   const payload = fileData && mimeType
     ? { file_data: fileData, mime_type: mimeType, texto_contexto: texto }
     : { texto };

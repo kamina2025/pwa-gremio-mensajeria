@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - MÓDULO DE OPERACIONES TÁCTICAS, ZONIFICACIÓN Y EDICIÓN DE PARADAS
  * Ubicación: pwa-mensajero/modulos/ui/ui-zonificacion-mantenimiento.js
- * Arquitectura: Async Local-First / Sincronización Quad-RAM / Resistencia Offline / Geocodificación Defensiva
+ * Arquitectura: Async Local-First / Sincronización Quad-RAM / Resistencia Offline / Geocodificación OSM
  */
 
 import { clasificarParadasPorZona } from "../mapa/zonificacion/mensajero-zonificacion.js";
@@ -56,9 +56,6 @@ export async function ejecutarZonificacionAutomaticaUI(paradasMemoriaLocal, rend
             return [];
         }
 
-        const gMapsListo = typeof google !== "undefined" && google?.maps?.Geocoder;
-        const geocoder = gMapsListo && navigator.onLine ? new google.maps.Geocoder() : null;
-
         for (let i = 0; i < lista.length; i++) {
             const p = lista[i];
             const coordsExistentes = obtenerCoordenadasValidas(p);
@@ -70,30 +67,7 @@ export async function ejecutarZonificacionAutomaticaUI(paradasMemoriaLocal, rend
                     try {
                         coordsResueltas = await window.geocodificarDireccionGratis(p.direccion, "Cali, Colombia");
                     } catch (errOsm) {
-                        console.warn(`⚠️ [ZONIFICAR_UI]: Error en fallback OSM para parada #${i + 1}:`, errOsm);
-                    }
-                }
-
-                if (!coordsResueltas && geocoder) {
-                    const dirCompleta = p.direccion.toLowerCase().includes("cali")
-                        ? p.direccion
-                        : `${p.direccion}, Cali, Valle del Cauca, Colombia`;
-
-                    try {
-                        coordsResueltas = await new Promise((resolve) => {
-                            geocoder.geocode({ address: dirCompleta }, (results, status) => {
-                                if (status === "OK" && results && results[0]) {
-                                    resolve({
-                                        lat: results[0].geometry.location.lat(),
-                                        lng: results[0].geometry.location.lng()
-                                    });
-                                } else {
-                                    resolve(null);
-                                }
-                            });
-                        });
-                    } catch (err) {
-                        console.warn(`⚠️ [ZONIFICAR_UI]: Error en geocodificación Google Maps para parada #${i + 1}:`, err);
+                        console.warn(`⚠️ [ZONIFICAR_UI]: Error en geocodificación OSM para parada #${i + 1}:`, errOsm);
                     }
                 }
 

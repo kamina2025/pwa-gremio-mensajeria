@@ -18,6 +18,7 @@ import {
 } from "./receptor-dominio.js";
 
 let filtroEstadoEnviosActivo = "TODOS";
+let ultimoCallbackAbrirReceptor = null;
 
 function inicializarFiltrosBitacoraEnvios(navegarFn) {
     const grupo = document.getElementById("filtros-estado-envios");
@@ -35,7 +36,7 @@ function inicializarFiltrosBitacoraEnvios(navegarFn) {
             chip.setAttribute("aria-pressed", String(activo));
         });
 
-        renderizarBitacoraEnvios(navegarFn);
+        renderizarBitacoraEnvios(navegarFn, ultimoCallbackAbrirReceptor);
     });
 }
 
@@ -81,6 +82,11 @@ export function renderizarChipsReceptor(onSeleccionarContrato) {
 }
 
 export function renderizarBitacoraEnvios(navegarFn, onAbrirReceptor = null) {
+    if (typeof onAbrirReceptor === "function") {
+        ultimoCallbackAbrirReceptor = onAbrirReceptor;
+    }
+    const callbackAbrir = onAbrirReceptor || ultimoCallbackAbrirReceptor;
+
     inicializarFiltrosBitacoraEnvios(navegarFn);
 
     const contenedor = document.getElementById("lista-mis-envios");
@@ -89,10 +95,14 @@ export function renderizarBitacoraEnvios(navegarFn, onAbrirReceptor = null) {
     setTextoSeguro("badge-contador-envios", envios.length);
 
     const totalAporteRed = envios.reduce(
-        (acc, item) => acc + (item.liquidacion?.tarifaServicioCop ?? item.liquidacion?.tarifa_servicio_cop ?? 500),
+        (acc, item) =>
+            acc + (Number(item?.liquidacion?.tarifaServicioCop ?? item?.liquidacion?.tarifa_servicio_cop ?? 500) || 0),
         0
     );
-    const totalAhorro = envios.reduce((acc, item) => acc + (item.ahorroEstimadoCop || 0), 0);
+    const totalAhorro = envios.reduce(
+        (acc, item) => acc + (Number(item?.ahorroEstimadoCop) || 0),
+        0
+    );
 
     setTextoSeguro("stat-total-envios", envios.length);
     setTextoSeguro("stat-aporte-comunidad", `$${totalAporteRed.toLocaleString("es-CO")}`);
@@ -130,9 +140,9 @@ export function renderizarBitacoraEnvios(navegarFn, onAbrirReceptor = null) {
         .map((env) => {
             const esEntregado = esContratoYaEntregado(env);
             const rolContrato = clasificarRolUsuarioEnContrato(env);
-            const total = env.liquidacion?.cobroTotalClienteCop ?? env.liquidacion?.cobro_total_cliente_cop ?? 0;
-            const honorario = env.liquidacion?.honorarioMensajeroCop ?? env.liquidacion?.honorario_mensajero_cop ?? 0;
-            const tarifaRed = env.liquidacion?.tarifaServicioCop ?? env.liquidacion?.tarifa_servicio_cop ?? 500;
+            const total = Number(env.liquidacion?.cobroTotalClienteCop ?? env.liquidacion?.cobro_total_cliente_cop ?? 0) || 0;
+            const honorario = Number(env.liquidacion?.honorarioMensajeroCop ?? env.liquidacion?.honorario_mensajero_cop ?? 0) || 0;
+            const tarifaRed = Number(env.liquidacion?.tarifaServicioCop ?? env.liquidacion?.tarifa_servicio_cop ?? 500) || 0;
             const urlWaMensajero = escaparHTML(construirUrlWhatsAppMensajero(env));
             const urlWaDestinatario = escaparHTML(construirUrlWhatsAppDestinatario(env));
 
@@ -204,8 +214,8 @@ export function renderizarBitacoraEnvios(navegarFn, onAbrirReceptor = null) {
 
     contenedor.querySelectorAll("[data-abrir-receptor]").forEach((btn) => {
         btn.addEventListener("click", () => {
-            if (typeof onAbrirReceptor === "function") {
-                onAbrirReceptor(btn.getAttribute("data-abrir-receptor"));
+            if (typeof callbackAbrir === "function") {
+                callbackAbrir(btn.getAttribute("data-abrir-receptor"));
             }
         });
     });

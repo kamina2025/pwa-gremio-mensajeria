@@ -8,8 +8,7 @@ import {
     guardarRutaZonificada,
     capturarCoordenadasGPS,
     borrarRutaCompletaLocal,
-    capturarTestigoOpticoCampo,
-    calcularHashEvidenciaSHA256
+    capturarTestigoOpticoCampo
 } from "../mensajero-persistencia.js";
 import {
     procesarPayloadOStorage,
@@ -40,8 +39,17 @@ function sanitizarClaveFirebase(id) {
 
 function normalizarParadaConCoords(paradaObj) {
     if (!paradaObj || typeof paradaObj !== "object") return paradaObj;
-    const lngResuelto = paradaObj.lng ?? paradaObj.lon ?? paradaObj.coordsDestino?.lng ?? paradaObj.coordsDestino?.lon ?? paradaObj.coordsOrigen?.lng ?? paradaObj.coordsOrigen?.lon;
-    const latResuelto = paradaObj.lat ?? paradaObj.coordsDestino?.lat ?? paradaObj.coordsOrigen?.lat;
+    const lngResuelto =
+        paradaObj.lng ??
+        paradaObj.lon ??
+        paradaObj.coordsDestino?.lng ??
+        paradaObj.coordsDestino?.lon ??
+        paradaObj.coordsOrigen?.lng ??
+        paradaObj.coordsOrigen?.lon;
+    const latResuelto =
+        paradaObj.lat ??
+        paradaObj.coordsDestino?.lat ??
+        paradaObj.coordsOrigen?.lat;
     return {
         ...paradaObj,
         lat: latResuelto !== undefined ? Number(latResuelto) : paradaObj.lat,

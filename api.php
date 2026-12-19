@@ -139,12 +139,12 @@ function mutarJSONAtomico($filename, callable $mutador, $forzarObjetoSiVacio = f
 
     ftruncate($fp, 0);
     rewind($fp);
-    fwrite($fp, $json);
+    $escrito = fwrite($fp, $json);
     fflush($fp);
     flock($fp, LOCK_UN);
     fclose($fp);
 
-    return $nuevoEstado;
+    return $escrito !== false ? $nuevoEstado : false;
 }
 
 function ejecutarGeneracionGeminiMultimodelo($payloadBody, $apiKey) {
@@ -163,7 +163,7 @@ function ejecutarGeneracionGeminiMultimodelo($payloadBody, $apiKey) {
     $ultimoErrorData = null;
 
     foreach ($candidatos as $modelo) {
-        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/{$modelo}:generateContent?key=" . urlencode($keyLimpia);
+        $endpoint = "[https://generativelanguage.googleapis.com/v1beta/models/](https://generativelanguage.googleapis.com/v1beta/models/){$modelo}:generateContent?key=" . urlencode($keyLimpia);
         $ch = curl_init();
         curl_setopt_array($ch, [
             CURLOPT_URL => $endpoint,
@@ -251,7 +251,8 @@ function procesarEliminacionParada($payload, $idParam = null) {
         responderJSON(['status' => 'error', 'message' => 'ID de la parada es requerido para eliminar'], 400);
     }
 
-    mutarJSONAtomico(TRANSITO_FILE, function ($paradas) use ($idTarget) {
+    $res = mutarJSONAtomico(TRANSITO_FILE, function ($paradas) use ($idTarget) {
+        $eraLista = function_exists('array_is_list') ? array_is_list($paradas) : (array_keys($paradas) === range(0, count($paradas) - 1));
         if (isset($paradas[$idTarget])) {
             unset($paradas[$idTarget]);
         } else {
@@ -260,10 +261,13 @@ function procesarEliminacionParada($payload, $idParam = null) {
                 $idCur = trim((string)($p['id'] ?? ($p['ssc'] ?? $key)));
                 if ($idCur === $idTarget) unset($paradas[$key]);
             }
-            if (array_is_list($paradas)) $paradas = array_values($paradas);
         }
-        return $paradas;
+        return $eraLista ? array_values($paradas) : $paradas;
     }, true);
+
+    if ($res === false) {
+        responderJSON(['status' => 'error', 'message' => 'No se pudo actualizar transito_pedidos.json'], 500);
+    }
 
     responderJSON([
         'status' => 'success',
@@ -360,7 +364,7 @@ switch ($action) {
         $datosParada['id'] = $idTarget;
         $datosParada['updated_at'] = date('c');
 
-        mutarJSONAtomico(TRANSITO_FILE, function ($paradas) use ($idTarget, $datosParada) {
+        $res = mutarJSONAtomico(TRANSITO_FILE, function ($paradas) use ($idTarget, $datosParada) {
             if (isset($paradas[$idTarget]) && is_array($paradas[$idTarget])) {
                 $paradas[$idTarget] = array_merge($paradas[$idTarget], $datosParada);
             } else {
@@ -380,6 +384,10 @@ switch ($action) {
             return $paradas;
         }, true);
 
+        if ($res === false) {
+            responderJSON(['status' => 'error', 'message' => 'Error al persistir la parada en el servidor'], 500);
+        }
+
         responderJSON(['status' => 'success', 'message' => 'Parada actualizada correctamente', 'parada' => $datosParada]);
         break;
 
@@ -388,7 +396,9 @@ switch ($action) {
         if (!is_array($lista)) {
             responderJSON(['status' => 'error', 'message' => 'Formato de paradas no válido'], 400);
         }
-        guardarJSONFile(TRANSITO_FILE, $lista, true);
+        if (!guardarJSONFile(TRANSITO_FILE, $lista, true)) {
+            responderJSON(['status' => 'error', 'message' => 'Error al escribir la lista de paradas'], 500);
+        }
         responderJSON(['status' => 'success', 'message' => 'Lista de paradas persistida', 'count' => count($lista)]);
         break;
 
@@ -411,10 +421,13 @@ switch ($action) {
             'metodo' => $payload['metodo'] ?? 'NEQUI_PROVISIONAL',
             'fecha' => date('c')
         ];
-        mutarJSONAtomico(BILLETERA_FILE, function ($txs) use ($recibo) {
+        $res = mutarJSONAtomico(BILLETERA_FILE, function ($txs) use ($recibo) {
             $txs[] = $recibo;
             return $txs;
         });
+        if ($res === false) {
+            responderJSON(['error' => 'ERROR_PERSISTENCIA_BILLETERA'], 500);
+        }
         responderJSON(['status' => 'SUCCESS', 'msg' => 'CREDITOS_RECARGADOS', 'transaccion' => $recibo]);
         break;
 
@@ -432,10 +445,13 @@ switch ($action) {
             'tarifa_aplicada' => $tarifaAporte,
             'fecha_creacion' => date('c')
         ];
-        mutarJSONAtomico(BODEGA_FILE, function ($puntos) use ($nuevoPunto) {
+        $res = mutarJSONAtomico(BODEGA_FILE, function ($puntos) use ($nuevoPunto) {
             $puntos[] = $nuevoPunto;
             return $puntos;
         });
+        if ($res === false) {
+            responderJSON(['error' => 'ERROR_PERSISTENCIA_BODEGA'], 500);
+        }
         responderJSON(['status' => 'SUCCESS', 'msg' => 'PUNTO_BODEGA_REGISTRADO', 'punto' => $nuevoPunto, 'aporte_desarrollador' => $tarifaAporte]);
         break;
 

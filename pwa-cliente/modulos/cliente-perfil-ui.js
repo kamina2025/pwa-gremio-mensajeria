@@ -113,14 +113,21 @@ export function guardarPerfilCiudadano(event) {
 
     guardarPerfilLocal(perfil);
 
-    const carne = obtenerCarnePGPLocal();
-    if (carne) {
-        if (perfil.nombre) carne.nombre = perfil.nombre;
-        if (perfil.telefono) carne.telefono = perfil.telefono;
-        carne.direccion = perfil.direccion;
-        if (perfil.barrio) carne.barrio = perfil.barrio;
-        localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carne));
-        window.dispatchEvent(new CustomEvent("macondo:carne-actualizado", { detail: carne }));
+    try {
+        const rawCarne = localStorage.getItem("MACONDO_MI_CEDULA");
+        if (rawCarne) {
+            const carneCrudo = JSON.parse(rawCarne);
+            if (carneCrudo && typeof carneCrudo === "object") {
+                if (perfil.nombre) carneCrudo.nombre = perfil.nombre;
+                if (perfil.telefono) carneCrudo.telefono = perfil.telefono;
+                carneCrudo.direccion = perfil.direccion;
+                if (perfil.barrio) carneCrudo.barrio = perfil.barrio;
+                localStorage.setItem("MACONDO_MI_CEDULA", JSON.stringify(carneCrudo));
+                window.dispatchEvent(new CustomEvent("macondo:carne-actualizado", { detail: carneCrudo }));
+            }
+        }
+    } catch (err) {
+        console.warn("⚠️ [PERFIL_UI]: No se pudo sincronizar MACONDO_MI_CEDULA:", err);
     }
 
     cargarPerfilCiudadanoUI();
@@ -239,7 +246,7 @@ export async function exportarDatosLocales() {
     a.href = url;
     a.download = `macondo-solar-respaldo-${Date.now()}.json`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function limpiarHistorialEnvios(onPostLimpieza) {

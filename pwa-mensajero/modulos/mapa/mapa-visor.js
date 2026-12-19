@@ -53,12 +53,21 @@ const PROVEEDORES_TILES_GRATIS = [
     }
 ];
 
+function esInstanciaMapaConectada(mapa, contenedorEsperado) {
+    if (!mapa || typeof mapa.getContainer !== "function") return false;
+    const contActual = mapa.getContainer();
+    if (!contActual || !document.body.contains(contActual)) return false;
+    if (contenedorEsperado && contActual !== contenedorEsperado) return false;
+    return true;
+}
+
 function montarCapaTeselasConRespaldo(instancia) {
     let indiceProveedor = 0;
     let erroresConsecutivos = 0;
     let capaActual = null;
 
     const activarProveedor = (idx) => {
+        if (!esInstanciaMapaConectada(instancia)) return;
         const cfg = PROVEEDORES_TILES_GRATIS[idx];
         if (!cfg) return;
 
@@ -136,26 +145,16 @@ function limpiarInstanciaHuerfana(mapa) {
     window.mapaVisorInstancia = null;
 }
 
-function esInstanciaMapaConectada(mapa, contenedorEsperado) {
-    if (!mapa || typeof mapa.getContainer !== "function") return false;
-    const contActual = mapa.getContainer();
-    if (!contActual || !document.body.contains(contActual)) return false;
-    if (contenedorEsperado && contActual !== contenedorEsperado) return false;
-    return true;
-}
-
 export function inicializarMapaMensajero(idContenedor = "mapa-mensajero-view") {
-    // Priorizar el lienzo interno #mapa-mensajero-view inyectado por vistas/ruta/mapa-activa.html
     const contenedorMapa =
         document.getElementById("mapa-mensajero-view") ||
         document.getElementById(idContenedor) ||
         document.getElementById("map");
 
-    // Si aún no se ha inyectado vistas/ruta/mapa-activa.html, esperar sin montar sobre el wrapper padre
     if (!contenedorMapa) return null;
 
     const mapaExistente =
-        window.mapaMensajero || window.mapaInstancia || window.mapaInstanciaGlobal || window.mapaVisorInstancia;
+        window.mapaVisorInstancia || window.mapaMensajero || window.mapaInstancia || window.mapaInstanciaGlobal;
 
     if (mapaExistente) {
         if (esInstanciaMapaConectada(mapaExistente, contenedorMapa)) {
@@ -165,7 +164,6 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero-view") {
             refrescarLienzoMapa();
             return mapaExistente;
         }
-        // El DOM fue reemplazado por app.js: purgar la instancia desconectada antes de re-instanciar
         console.warn("♻️ [MAPA_VISOR]: Contenedor DOM reemplazado detectado. Re-montando lienzo Leaflet...");
         limpiarInstanciaHuerfana(mapaExistente);
     }
@@ -207,7 +205,6 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero-view") {
         inyectarEstilosTacticosOSM();
         contenedorMapa.classList.add("macondo-osm-dark");
 
-        // Evitar error de Leaflet si el nodo ya tenía _leaflet_id residual
         if (contenedorMapa._leaflet_id) {
             delete contenedorMapa._leaflet_id;
             contenedorMapa.innerHTML = "";
@@ -238,7 +235,7 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero-view") {
         }
 
         if (typeof registrarEventosClicMapa === "function") {
-            registrarEventosClicMapa(instancia);
+            registrarEventosClicMapa();
         }
 
         setTimeout(() => {
@@ -273,10 +270,10 @@ export function inicializarMapaMensajero(idContenedor = "mapa-mensajero-view") {
 
 export function obtenerInstanciaMapa() {
     const mapa =
+        window.mapaVisorInstancia ||
         window.mapaMensajero ||
         window.mapaInstancia ||
         window.mapaInstanciaGlobal ||
-        window.mapaVisorInstancia ||
         null;
     const cont = document.getElementById("mapa-mensajero-view");
     return esInstanciaMapaConectada(mapa, cont) ? mapa : null;

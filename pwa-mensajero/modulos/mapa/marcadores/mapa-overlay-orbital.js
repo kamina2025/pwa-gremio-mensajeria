@@ -1,5 +1,5 @@
 /**
- * PROTOCOLO MACONDO - MENÚ ORBITAL Y OVERLAY RADIAL CYBERPUNK (MODO RUTA & MODO PEDIDO)
+ * PROTOCOLO MACONDO - MENÚ ORBITAL Y OVERLAY RADIAL CYBERPUNK (PRIORIDAD MODO PEDIDO)
  * Ubicación: pwa-mensajero/modulos/mapa/marcadores/mapa-overlay-orbital.js
  * Arquitectura: Leaflet Custom Pane Overlay / Orbital UI ($0.00 COP)
  */
@@ -33,7 +33,8 @@ export function obtenerClaseMenuRadialOverlay() {
             this.posicion = { lat: coords.lat, lng: coords.lng };
             this.coordenadasValidas = coords.valida;
             this.handlers = handlers || {};
-            this.modo = String(opciones.modo || this.detectarModoAutomatico()).toLowerCase();
+            // Modo ruta pausado: forzar siempre la configuración orbital de pedido (6 botones)
+            this.modo = String(opciones.modo || "pedido").toLowerCase() === "ruta" ? "pedido" : "pedido";
             this.container = null;
             this.mapa = null;
             this._onMapMove = this.draw.bind(this);
@@ -42,26 +43,7 @@ export function obtenerClaseMenuRadialOverlay() {
         }
 
         detectarModoAutomatico() {
-            if (typeof window.esModoPedidoActivo === "function") {
-                return window.esModoPedidoActivo() ? "pedido" : "ruta";
-            }
-
-            if (window.modoOperacionMapa === "ruta" || window.modoOperacionMapa === "pedido") {
-                return window.modoOperacionMapa;
-            }
-
-            const parada = this.handlers?.parada;
-            if (
-                parada &&
-                (parada.contratoId ||
-                    parada.tipoParada === "RECOGIDA" ||
-                    parada.tipoParada === "ENTREGA" ||
-                    /^#?(SOL|MAC|CTR)-/i.test(String(parada.id || "")))
-            ) {
-                return "pedido";
-            }
-
-            return "ruta";
+            return "pedido";
         }
 
         injectStyles() {
@@ -86,13 +68,9 @@ export function obtenerClaseMenuRadialOverlay() {
                     width: 118px;
                     height: 118px;
                     transform: translate3d(-50%, -50%, 0);
-                    border: 1px dashed rgba(0, 229, 255, 0.45);
+                    border: 1px dashed rgba(57, 255, 20, 0.55);
                     border-radius: 50%;
                     pointer-events: none;
-                    box-shadow: 0 0 12px rgba(0, 229, 255, 0.18), inset 0 0 12px rgba(0, 229, 255, 0.15);
-                }
-                .cyberpunk-cross-menu.modo-pedido .orbital-ring-bg {
-                    border-color: rgba(57, 255, 20, 0.55);
                     box-shadow: 0 0 14px rgba(57, 255, 20, 0.25), inset 0 0 12px rgba(57, 255, 20, 0.16);
                 }
                 .cyber-btn {
@@ -125,15 +103,6 @@ export function obtenerClaseMenuRadialOverlay() {
                     color: #0d1117;
                     transform: scale(1.14);
                 }
-                .cyber-btn.danger {
-                    border-color: var(--neon-magenta, #ff3366);
-                    color: var(--neon-magenta, #ff3366);
-                    box-shadow: 0 0 8px rgba(255, 51, 102, 0.65);
-                }
-                .cyber-btn.danger:active, .cyber-btn.danger:hover {
-                    background: var(--neon-magenta, #ff3366);
-                    color: #0d1117;
-                }
                 .cyber-btn.amber {
                     border-color: var(--neon-amber, #ffb300);
                     color: var(--neon-amber, #ffb300);
@@ -157,26 +126,13 @@ export function obtenerClaseMenuRadialOverlay() {
         }
 
         obtenerAccionesOrbitales() {
-            if (this.modo === "pedido") {
-                return [
-                    { key: "edit", icono: "✏️", titulo: "Editar Parada", clase: "", handler: this.handlers.onEdit },
-                    { key: "move", icono: "📍", titulo: "Mover Punto Geodésico", clase: "", handler: this.handlers.onMove },
-                    { key: "call", icono: "📞", titulo: "Llamar Cliente", clase: "green", handler: this.handlers.onCall },
-                    { key: "copy", icono: "📋", titulo: "Copiar Coordenadas", clase: "", handler: this.handlers.onCopyGPS },
-                    { key: "report", icono: "📷", titulo: "Reportar Novedad y Evidencias", clase: "amber", handler: this.handlers.onReport },
-                    { key: "nav", icono: "🧭", titulo: "Viajar con GPS", clase: "green", handler: this.handlers.onExternalNav }
-                ];
-            }
-
             return [
-                { key: "edit", icono: "✏️", titulo: "Editar Parada (N)", clase: "", handler: this.handlers.onEdit },
-                { key: "seq", icono: "▲", titulo: "Subir en Secuencia (NE)", clase: "amber", handler: this.handlers.onSequence },
-                { key: "move", icono: "📍", titulo: "Mover Punto Geodésico (E)", clase: "", handler: this.handlers.onMove },
-                { key: "call", icono: "📞", titulo: "Llamar Cliente (SE)", clase: "green", handler: this.handlers.onCall },
-                { key: "del", icono: "🗑️", titulo: "Eliminar Parada (S)", clase: "danger", handler: this.handlers.onDelete },
-                { key: "copy", icono: "📋", titulo: "Copiar Coordenadas (SO)", clase: "", handler: this.handlers.onCopyGPS },
-                { key: "report", icono: "📷", titulo: "Reportar Novedad / Evidencias (O)", clase: "amber", handler: this.handlers.onReport },
-                { key: "nav", icono: "🧭", titulo: "Viajar con GPS (NO)", clase: "green", handler: this.handlers.onExternalNav }
+                { key: "edit", icono: "✏️", titulo: "Editar Parada", clase: "", handler: this.handlers.onEdit },
+                { key: "move", icono: "📍", titulo: "Mover Punto Geodésico", clase: "", handler: this.handlers.onMove },
+                { key: "call", icono: "📞", titulo: "Llamar Cliente", clase: "green", handler: this.handlers.onCall },
+                { key: "copy", icono: "📋", titulo: "Copiar Coordenadas", clase: "", handler: this.handlers.onCopyGPS },
+                { key: "report", icono: "📷", titulo: "Reportar Novedad y Evidencias", clase: "amber", handler: this.handlers.onReport },
+                { key: "nav", icono: "🧭", titulo: "Viajar con GPS", clase: "green", handler: this.handlers.onExternalNav }
             ];
         }
 
@@ -197,7 +153,7 @@ export function obtenerClaseMenuRadialOverlay() {
 
         onAdd() {
             this.container = document.createElement("div");
-            this.container.className = `cyberpunk-cross-menu modo-${this.modo}`;
+            this.container.className = "cyberpunk-cross-menu modo-pedido";
 
             const ring = document.createElement("div");
             ring.className = "orbital-ring-bg";
@@ -226,7 +182,7 @@ export function obtenerClaseMenuRadialOverlay() {
                     e.preventDefault();
                     e.stopPropagation();
                     if (navigator.vibrate) navigator.vibrate(25);
-                    console.log(`📢 [MENU_ORBITAL:${this.modo.toUpperCase()}]: ${acc.titulo}`);
+                    console.log(`📢 [MENU_ORBITAL:PEDIDO]: ${acc.titulo}`);
                     if (typeof acc.handler === "function") acc.handler();
                     this.cerrar();
                 });
@@ -283,7 +239,7 @@ export function obtenerClaseMenuRadialOverlay() {
             if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
 
             const margenSuperior = 84;
-            const margenInferior = this.modo === "pedido" ? 148 : 88;
+            const margenInferior = 148;
             const size = typeof this.mapa.getSize === "function" ? this.mapa.getSize() : null;
             let x = point.x;
             let y = point.y;

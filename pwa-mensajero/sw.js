@@ -4,7 +4,7 @@
  * Arquitectura: Precache Core Completo + WoT Keyserver + P2P Evidencia + Bypass RTDB/OSRM
  */
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.3.7`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.5.7`;
 const PRECACHE_TIMEOUT_MS = 20000;
 const ALLOWED_CDN_HOSTS = new Set(["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"]);
 
@@ -14,6 +14,7 @@ const CORE_ASSETS = [
     "./icon-512.png",
     "./app.js",
     "./script2.js",
+    "../libs/webtorrent.min.js",
 
     // Subsistemas Core ES6
     "./modulos/ai-agent.js",
@@ -149,6 +150,7 @@ const CORE_ASSETS = [
     "../shared/macondo-respaldo-ui.js",
     "../shared/macondo-perfil-carne-ui.js",
     "../shared/p2p-evidencia-canal.js",
+    "../shared/p2p-chat-ui.js",
     "../shared/wot-keyserver/wot-reglas-niveles.js",
     "../shared/wot-keyserver/wot-firebase-sync.js",
     "../shared/wot-keyserver/wot-permisos-guard.js",
@@ -178,8 +180,6 @@ const HOSTS_NETWORK_ONLY = [
     "photon.komoot.io",
     "basemaps.cartocdn.com"
 ];
-
-const CDNS_CACHEABLES = ["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"];
 
 async function fetchConTimeout(url, init = {}, timeoutMs = PRECACHE_TIMEOUT_MS) {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -297,16 +297,16 @@ self.addEventListener("fetch", (event) => {
 
     const esOrigenLocal = url.origin === self.location.origin;
     const esCdnPermitido = ALLOWED_CDN_HOSTS.has(url.hostname);
+
     event.respondWith(
         caches.match(event.request, { ignoreSearch: esOrigenLocal }).then((cachedResponse) => {
             const fetchPromise = fetch(event.request)
                 .then((networkResponse) => {
-                    const esTipoValido = networkResponse.type === "basic" || networkResponse.type === "cors";
                     if (
                         networkResponse &&
                         networkResponse.status === 200 &&
                         (esOrigenLocal || esCdnPermitido) &&
-                        esTipoValido
+                        (networkResponse.type === "basic" || networkResponse.type === "cors")
                     ) {
                         const responseToCache = networkResponse.clone();
                         caches.open(CACHE_NAME).then((cache) => {

@@ -1,6 +1,7 @@
 /**
  * PROTOCOLO MACONDO - SINCRONIZACIÓN DE POOL, TRÁNSITO, CUSTODIA Y CIERRE EN FIREBASE
  * Ubicación: pwa-mensajero/modulos/persistencia/pool-transito-sync.js
+ * Discriminación: Excluye registros tipo RUTA (pausados) en Pool, Custodia y Tránsito.
  */
 
 import {
@@ -61,6 +62,41 @@ const pedidosBloqueadosLogueados = new Set();
 export { validarGeocercaYNotificarPresencia };
 
 // =============================================================================
+// DISCRIMINACIÓN DE RUTAS (BODEGAS / NEGOCIOS - PAUSADO Y POR DESARROLLAR)
+// =============================================================================
+
+function esServicioRutaNoImplementado(lote) {
+    if (!lote || typeof lote !== "object") return false;
+    if (lote.esRuta === true || lote.tipoRuta === true) return true;
+
+    const camposTexto = [
+        lote.tipoServicio,
+        lote.modalidad,
+        lote.subModalidad,
+        lote.categoria,
+        lote.origenTipo
+    ]
+        .map((v) => String(v || "").trim().toUpperCase())
+        .filter(Boolean);
+
+    if (
+        camposTexto.some(
+            (t) =>
+                t === "RUTA" ||
+                t.includes("RUTA_ZONIFICADA") ||
+                t.includes("MULTI_PARADA") ||
+                t.includes("BODEGA") ||
+                t.includes("CARGA_MASIVA")
+        )
+    ) {
+        return true;
+    }
+
+    const idUpper = String(lote.id || lote.contratoId || "").trim().toUpperCase();
+    return /^#?(RUT|RUTA|BOD)-/.test(idUpper);
+}
+
+// =============================================================================
 // GUARDA DE MODALIDAD SHOPPER SEGÚN NIVEL WoT (FAIL-CLOSED)
 // =============================================================================
 
@@ -114,7 +150,6 @@ function evaluarElegibilidadModalidad(lote, codigoCustodio = "") {
         return { permitido: true, motivo: "MODALIDAD_ESTANDAR" };
     }
 
-    // 1. Prioridad: compuerta oficial MacondoWoTGuard (shared/wot-keyserver/wot-permisos-guard.js)
     const guard = typeof window !== "undefined" ? window.MacondoWoTGuard : null;
     if (guard && typeof guard.puedeMensajeroTomarContrato === "function") {
         try {
@@ -138,7 +173,6 @@ function evaluarElegibilidadModalidad(lote, codigoCustodio = "") {
         }
     }
 
-    // 2. Respaldo directo contra MacondoWoTKeyserver real (fail-closed)
     const estado = obtenerEstadoWoTMensajero(codigoCustodio);
     const nivel = String(estado?.nivelId || "INICIADO").trim().toUpperCase();
     const tienePermisoShopper = Array.isArray(estado?.permisos)
@@ -197,9 +231,13 @@ export async function sincronizarYRenderizarPool() {
         const entradas = Object.entries(poolRaw || {});
         const candidatosBase = entradas
             .map(([key, raw]) => (raw && typeof raw === "object" ? normalizarContratoMacondo(raw, key) : null))
-            .filter((lote) => lote && (lote.estado === "POOL_DISPONIBLE" || !lote.estado));
+            .filter(
+                (lote) =>
+                    lote &&
+                    !esServicioRutaNoImplementado(lote) &&
+                    (lote.estado === "POOL_DISPONIBLE" || !lote.estado)
+            );
 
-        // Barrera 1: Clasificar elegibles vs. bloqueados por modalidad (sin ocultar los bloqueados en la UI)
         const candidatosElegibles = [];
         const candidatosBloqueados = [];
 
@@ -218,7 +256,6 @@ export async function sincronizarYRenderizarPool() {
         let disponibles = [];
 
         if (typeof window.filtrarPedidosVisiblesEnRadar === "function") {
-            // Solo los elegibles pueden disparar alerta/notificador forzoso en el radar
             const evaluados = await window.filtrarPedidosVisiblesEnRadar(candidatosElegibles, gpsMensajero);
             disponibles = evaluados.map((ev) => ({
                 ...ev.pedido,
@@ -306,11 +343,17 @@ export async function procesarCustodiaPorId(idLote) {
 export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
     const estaOnline = window.estaOnline !== undefined ? window.estaOnline : navigator.onLine;
     const normalizado = normalizarContratoMacondo(loteObjeto, idLote);
+
+    if (esServicioRutaNoImplementado(normalizado)) {
+        alert("⛔ Este servicio es de tipo RUTA (bodegas/negocios) y aún no está implementado.");
+        await sincronizarYRenderizarPool();
+        return false;
+    }
+
     const claveFirebase = obtenerClaveContratoFirebase(normalizado.id);
     const custodio = obtenerIdentidadCustodioActivo();
     const codigoCustodio = String(custodio.codigo || "").trim().toUpperCase();
 
-    // Barrera 2: Validar elegibilidad de modalidad Shopper antes de migrar a /transito_pedidos
     const chequeoModalidad = evaluarElegibilidadModalidad(normalizado, codigoCustodio);
     if (!chequeoModalidad.permitido) {
         alert(
@@ -366,7 +409,6 @@ export async function procesarCustodiaEnServidor(idLote, loteObjeto) {
         return true;
     }
 
-    // Secuencia segura: primero asegurar registro en /transito_pedidos antes de borrar de /pool_pedidos
     try {
         await guardarRegistroFirebase(NODO_TRANSITO, claveFirebase, loteEnTransito);
         await eliminarRegistroFirebase(NODO_POOL, claveFirebase);
@@ -451,7 +493,6 @@ export async function actualizarEstadoPedido(idPedido, nuevoEstado, metadataExtr
     const claveFirebase = obtenerClaveContratoFirebase(contratoBaseId);
     const esContratoPool = Boolean(parada.contratoId) || /^(SOL|MAC|CTR)-/i.test(contratoBaseId);
 
-    // Guardia Shopper en Origen: impide cerrar RECOGIDA mientras existan artículos sin auditar
     if (
         esContratoPool &&
         estadoUpper === "FINALIZADO" &&
@@ -551,7 +592,7 @@ export async function sincronizarYRenderizarTransito() {
 
         const lotes = Object.entries(transitoRaw || {})
             .map(([key, raw]) => (raw && typeof raw === "object" ? normalizarContratoMacondo(raw, key) : null))
-            .filter(Boolean);
+            .filter((lote) => lote && !esServicioRutaNoImplementado(lote));
 
         renderizarListaTransitoDOM(contenedor, lotes);
     } catch (e) {
@@ -585,6 +626,38 @@ export async function liquidarEntregaEnAsfalto(idLote, evidenciaPrevalidada = nu
 export async function completarRedencionContrato(contratoId, omitirPromptSiPrevalidado = false) {
     const baseId = normalizarIdContratoBase(contratoId);
     const claveFirebase = obtenerClaveContratoFirebase(baseId);
+
+    // Guarda bilateral: impedir cierre en TODAS las rutas si el destinatario no confirmó primero
+    const estaOnline = window.estaOnline !== undefined ? window.estaOnline : navigator.onLine;
+    if (estaOnline && claveFirebase) {
+        const remotoActual = await leerRegistroFirebase(NODO_TRANSITO, claveFirebase).catch(() => null);
+        const confirmado = Boolean(
+            remotoActual?.confirmadoPorDestinatario === true ||
+                remotoActual?.fechaConfirmacionDestinatario ||
+                remotoActual?.actaRecepcionDestinatario?.confirmadoPor ||
+                remotoActual?.actaRecepcion?.confirmadoPor
+        );
+        if (!confirmado) {
+            const msg =
+                `⏳ Falta la confirmación del destinatario para ${baseId}.\n\n` +
+                `El destinatario debe pulsar primero "Confirmar Pedido Recibido en Mano" en su pantalla antes de cerrar el servicio.`;
+            console.warn(`🔒 [CIERRE_BLOQUEADO_RECEPTOR]: ${baseId} aún no tiene confirmación del destinatario.`);
+            if (typeof window.mostrarAvisoProceso === "function") {
+                window.mostrarAvisoProceso({
+                    id: "bloqueo-falta-confirmacion-destinatario",
+                    titulo: "Esperando al Destinatario",
+                    mensaje: msg,
+                    estado: "error",
+                    progreso: 100
+                });
+                window.cerrarAvisoProceso?.("bloqueo-falta-confirmacion-destinatario", 4500);
+            } else {
+                alert(msg);
+            }
+            return false;
+        }
+    }
+
     const hallado = buscarContratoEnTransitoLocal(baseId);
 
     if (hallado) {
@@ -625,7 +698,6 @@ export async function completarRedencionContrato(contratoId, omitirPromptSiPreva
     });
     return true;
 }
-
 export async function sincronizarYRenderizarFinalizados(filtroTexto = "") {
     const contenedor = document.getElementById("finalizados-pedidos-dinamico");
     if (!contenedor) return;
@@ -647,7 +719,7 @@ export async function sincronizarYRenderizarFinalizados(filtroTexto = "") {
 
     const todos = Object.entries(finalizadosRaw || {})
         .map(([key, raw]) => (raw && typeof raw === "object" ? normalizarContratoMacondo(raw, key) : null))
-        .filter(Boolean)
+        .filter((lote) => lote && !esServicioRutaNoImplementado(lote))
         .sort((a, b) => new Date(b.fechaFinalizacion || 0) - new Date(a.fechaFinalizacion || 0));
 
     renderizarListaFinalizadosDOM(contenedor, todos, filtroTexto);

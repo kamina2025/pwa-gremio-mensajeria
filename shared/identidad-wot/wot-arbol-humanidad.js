@@ -67,7 +67,8 @@ export async function emitirAvalConfianza({
     rolRed,
     rolDestino = "VECINO",
     verificadoQr = false,
-    comentario = ""
+    comentario = "",
+    tipoAristaKeyserver = null
 }) {
     const carneEmisor = leerCarneBase();
     if (!carneEmisor) throw new Error("Debes tener tu Carné Digital activo para respaldar a alguien.");
@@ -86,6 +87,7 @@ export async function emitirAvalConfianza({
         nivelConocimiento === "TRABAJO_COMPROBADO" ? 1.0 : 0.7;
 
     const pesoEmisor = Number((((carneEmisor.reputacion.confianza_comunitaria / 100) * 10) * multiplicadorNivel).toFixed(1));
+    const esQrVerificado = Boolean(verificadoQr || previo?.verificado_qr);
 
     const declaracion = {
         tipo: "AVAL_CONFIANZA_WOT",
@@ -95,7 +97,7 @@ export async function emitirAvalConfianza({
         rol_destino: rolFinal,
         nivel: nivelConocimiento,
         peso_otorgado: pesoEmisor,
-        verificado_qr: Boolean(verificadoQr || previo?.verificado_qr),
+        verificado_qr: esQrVerificado,
         nota: String(comentario || "").trim()
     };
 
@@ -108,7 +110,33 @@ export async function emitirAvalConfianza({
     }
 
     localStorage.setItem(STORAGE_KEYS_MACONDO.WOT_GRAFO, JSON.stringify(grafo));
-    return avalFirmado;
+
+    // Sincronización con el Keyserver WoT en Firebase RTDB
+    let syncKeyserver = { ok: false, motivo: "KEYSERVER_NO_CARGADO" };
+    if (typeof window !== "undefined" && window.MacondoWoTKeyserver?.publicarAristaFirmada) {
+        const tipoArista =
+            tipoAristaKeyserver ||
+            (esQrVerificado && nivelConocimiento === "RESPALDO_PLENO" ? "PADRINO" : "AVAL_MAESTRO");
+
+        try {
+            syncKeyserver = await window.MacondoWoTKeyserver.publicarAristaFirmada({
+                destinoCodigo: codLimpio,
+                tipo: tipoArista,
+                referenciaId: esQrVerificado ? "QR_MCNQR1" : "AVAL_MANUAL",
+                nota: declaracion.nota || `Aval ${nivelConocimiento} (${rolFinal})`
+            });
+        } catch (err) {
+            syncKeyserver = { ok: false, offline: true, error: err?.message || "ERROR_RED" };
+            console.warn("[WOT_ARBOL] No se pudo publicar la arista en Firebase:", err?.message || err);
+        }
+    } else {
+        console.warn("[WOT_ARBOL] window.MacondoWoTKeyserver no está disponible en esta pantalla.");
+    }
+
+    return {
+        ...avalFirmado,
+        sync_keyserver: syncKeyserver
+    };
 }
 
 export async function registrarEncuentroHumano({

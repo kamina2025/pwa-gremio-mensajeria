@@ -17,7 +17,7 @@ export function escaparAtributoHTML(valor) {
 export function normalizarIdContratoBase(rawId) {
     return String(rawId || "")
         .trim()
-        .replace(/^#+/, "")
+        .replace(/^[#_]+/, "")
         .replace(/-(INICIO|FINAL)$/i, "")
         .toUpperCase();
 }
@@ -91,35 +91,79 @@ function normalizarTareasShopperContrato(shopperRaw) {
     });
 }
 
+function limpiarEvidenciaP2P(ev) {
+    if (!ev || typeof ev !== "object") return null;
+    const magnetURI = String(ev.magnetURI || "").trim().slice(0, 512);
+    const infoHash = String(ev.infoHash || "").trim().slice(0, 64);
+    const hashSha256 = String(ev.hashSha256 || ev.sha256 || "").trim().slice(0, 80);
+    if (!magnetURI && !hashSha256) return null;
+    return {
+        magnetURI,
+        infoHash,
+        hashSha256,
+        capturadaMs: Number(ev.capturadaMs || Date.parse(ev.capturadaEn) || Date.now())
+    };
+}
+
 /**
  * Normaliza un contrato publicado por pwa-cliente preservando coordenadas verificadas,
- * el desglose financiero completo, la sub-modalidad Shopper y el candado de transferencia.
+ * el desglose financiero completo, la sub-modalidad Shopper, evidencias P2P y el candado de transferencia.
  */
 export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
     const idCanonico = String(raw.id || keyFallback || "#SOL-0000").trim();
     const claveFirebase = sanitizarClaveFirebase(idCanonico);
 
-    const honorarioMensajero = Number(raw.liquidacion?.honorario_mensajero_cop ?? raw.neto ?? raw.tarifa ?? 0);
-    const tarifaRed = Number(raw.liquidacion?.tarifa_servicio_cop ?? raw.mutual ?? 0);
-    const totalCliente = Number(raw.liquidacion?.cobro_total_cliente_cop ?? honorarioMensajero + tarifaRed);
-    const pendienteReportar = Number(raw.liquidacion?.pendiente_reportar_cop ?? tarifaRed);
+    const honorarioMensajero = Number(
+        raw.liquidacion?.honorarioMensajeroCop ??
+        raw.liquidacion?.honorario_mensajero_cop ??
+        raw.neto ??
+        raw.tarifa ??
+        0
+    );
+    const tarifaRed = Number(
+        raw.liquidacion?.tarifaServicioCop ??
+        raw.liquidacion?.tarifa_servicio_cop ??
+        raw.mutual ??
+        0
+    );
+    const totalCliente = Number(
+        raw.liquidacion?.cobroTotalClienteCop ??
+        raw.liquidacion?.cobro_total_cliente_cop ??
+        honorarioMensajero + tarifaRed
+    );
+    const pendienteReportar = Number(
+        raw.liquidacion?.pendienteReportarCop ??
+        raw.liquidacion?.pendiente_reportar_cop ??
+        tarifaRed
+    );
 
     const mitadAporte = Math.round(tarifaRed / 2);
-    const desgloseOriginal = raw.liquidacion?.desglose_reporte || {};
-    const desarrolloCop = Number(desgloseOriginal.desarrollo_mantenimiento_cop ?? mitadAporte);
-    const arcaComunCop = Number(desgloseOriginal.arca_comun_cop ?? Math.max(0, tarifaRed - desarrolloCop));
+    const desgloseOriginal = raw.liquidacion?.desgloseReporte || raw.liquidacion?.desglose_reporte || {};
+    const desarrolloCop = Number(
+        desgloseOriginal.desarrolloMantenimientoCop ??
+        desgloseOriginal.desarrollo_mantenimiento_cop ??
+        mitadAporte
+    );
+    const arcaComunCop = Number(
+        desgloseOriginal.arcaComunCop ??
+        desgloseOriginal.arca_comun_cop ??
+        Math.max(0, tarifaRed - desarrolloCop)
+    );
 
-    const latOrig = Number(raw.latOrigen ?? raw.coordsOrigen?.lat ?? 0);
-    const lngOrig = Number(raw.lngOrigen ?? raw.coordsOrigen?.lng ?? raw.coordsOrigen?.lon ?? 0);
+    const latOrig = Number(raw.ruta?.origen?.lat ?? raw.latOrigen ?? raw.coordsOrigen?.lat ?? 0);
+    const lngOrig = Number(raw.ruta?.origen?.lng ?? raw.lngOrigen ?? raw.coordsOrigen?.lng ?? raw.coordsOrigen?.lon ?? 0);
 
-    const latDest = Number(raw.lat ?? raw.coordsDestino?.lat ?? 0);
-    const lngDest = Number(raw.lng ?? raw.coordsDestino?.lng ?? raw.coordsDestino?.lon ?? 0);
+    const latDest = Number(raw.ruta?.destino?.lat ?? raw.lat ?? raw.coordsDestino?.lat ?? 0);
+    const lngDest = Number(raw.ruta?.destino?.lng ?? raw.lng ?? raw.coordsDestino?.lng ?? raw.coordsDestino?.lon ?? 0);
 
     const tieneOrigValido = Math.abs(latOrig) > 0.1 && Math.abs(lngOrig) > 0.1;
     const tieneDestValido = Math.abs(latDest) > 0.1 && Math.abs(lngDest) > 0.1;
 
     const metodoPagoCanonico = String(
-        raw.finanzasExternas?.metodoPagoMensajero || raw.metodoPago || "EFECTIVO_ORIGEN"
+        raw.liquidacion?.metodoPagoMensajero ||
+        raw.finanzasExternas?.metodoPagoMensajero ||
+        raw.metodoPago ||
+        "EFECTIVO_ORIGEN"
     ).toUpperCase();
 
     const finanzasExternas = {
@@ -148,23 +192,34 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         topeAdelantoCop: Number(raw.shopper?.topeAdelantoCop || 0)
     };
 
+    const remitente = raw.actores?.emisorNombre || raw.remitente || "Cliente Macondo";
+    const puntoRecogida = raw.ruta?.origen?.direccion || raw.puntoRecogida || raw.origen || "Punto de Origen Cali";
+    const destinatario = raw.actores?.destinatarioNombre || raw.destinatario || "Destinatario";
+    const direccion = raw.ruta?.destino?.direccion || raw.direccion || raw.destino || "Cali";
+
+    const evidencias = {
+        recogida: limpiarEvidenciaP2P(raw.evidencias?.recogida),
+        entrega: limpiarEvidenciaP2P(raw.evidencias?.entrega || raw.testigoOpticoEntrega)
+    };
+
     return {
         ...raw,
         id: idCanonico,
         _firebaseKey: claveFirebase,
-        tokenCierre: raw.tokenCierre || "",
+        tokenCierre: raw.cierre?.tokenValidado || raw.tokenCierre || "",
         origenTipo: raw.origenTipo || "PARTICULAR",
         subModalidad,
         shopper: shopperNormalizado,
         metodoPago: metodoPagoCanonico,
         finanzasExternas,
-        remitente: raw.remitente || "Cliente Macondo",
-        puntoRecogida: raw.puntoRecogida || raw.origen || "Punto de Origen Cali",
-        destinatario: raw.destinatario || "Destinatario",
-        direccion: raw.direccion || raw.destino || "Cali",
-        destino: raw.direccion || raw.destino || "Cali",
+        remitente,
+        puntoRecogida,
+        destinatario,
+        direccion,
+        destino: direccion,
         carga: raw.carga || "Paquete Estándar",
-        masaTotal: raw.masaTotal || "1.5 kg",
+        masaKg: parseFloat(raw.masaKg ?? raw.masaTotal) || 1.5,
+        masaTotal: raw.masaTotal || `${parseFloat(raw.masaKg) || 1.5} kg`,
         paradas: raw.paradas || (Array.isArray(raw.puntos) ? raw.puntos.length : 1),
         latOrigen: tieneOrigValido ? latOrig : 0,
         lngOrigen: tieneOrigValido ? lngOrig : 0,
@@ -172,9 +227,14 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         lat: tieneDestValido ? latDest : 0,
         lng: tieneDestValido ? lngDest : 0,
         coordsDestino: tieneDestValido ? { lat: latDest, lng: lngDest } : null,
+        evidencias,
         liquidacion: {
             ...(raw.liquidacion || {}),
-            recargo_shopper_tareas_cop: Number(raw.liquidacion?.recargo_shopper_tareas_cop ?? 0),
+            recargo_shopper_tareas_cop: Number(
+                raw.liquidacion?.recargoShopperTareasCop ??
+                raw.liquidacion?.recargo_shopper_tareas_cop ??
+                0
+            ),
             honorario_mensajero_cop: honorarioMensajero,
             tarifa_servicio_cop: tarifaRed,
             cobro_total_cliente_cop: totalCliente,
@@ -188,6 +248,97 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         neto: honorarioMensajero,
         estado: raw.estado || "POOL_DISPONIBLE"
     };
+}
+
+/**
+ * Serializador canónico en camelCase SIN redundancias ni Base64
+ * para persistir en /pool_pedidos, /transito_pedidos y /finalizados_pedidos.
+ */
+export function serializarContratoLimpioParaFirebase(raw = {}, extras = {}) {
+    const c = normalizarContratoMacondo(raw, extras.id);
+    const idCanonico = normalizarIdContratoBase(extras.id || c.id);
+    const liq = c.liquidacion || {};
+
+    const payload = {
+        id: idCanonico,
+        estado: String(extras.estado || c.estado || "TRANSITO").toUpperCase(),
+        tipoEnvio: c.tipoEnvio || "paquete_pequeno",
+        subModalidad: c.subModalidad || "ENVIO_DIRECTO",
+        origenTipo: c.origenTipo || "PARTICULAR",
+        carga: c.carga || "Paquete Estándar",
+        masaKg: Number(parseFloat(c.masaKg ?? c.masaTotal) || 1.5),
+        paradas: Number(c.paradas || 1),
+        actores: {
+            emisorCodigo: c.actores?.emisorCodigo || c.emisorCodigoMcn || "",
+            emisorNombre: c.remitente || "",
+            destinatarioCodigo: c.actores?.destinatarioCodigo || c.destinatarioCodigoMcn || "",
+            destinatarioNombre: c.destinatario || "",
+            mensajeroCodigo: extras.mensajeroCodigo || c.actores?.mensajeroCodigo || c.mensajeroCodigo || c.transportadorCodigo || "",
+            mensajeroNombre: extras.mensajeroNombre || c.actores?.mensajeroNombre || c.mensajeroNombre || c.transportadorNombre || ""
+        },
+        ruta: {
+            origen: {
+                direccion: c.puntoRecogida || "",
+                lat: Number(c.latOrigen || 0),
+                lng: Number(c.lngOrigen || 0)
+            },
+            destino: {
+                direccion: c.direccion || "",
+                lat: Number(c.lat || 0),
+                lng: Number(c.lng || 0)
+            }
+        },
+        tiempos: {
+            creacionMs: Number(c.tiempos?.creacionMs || Date.parse(c.fechaCreacion) || Date.now()),
+            publicadoPoolMs: Number(c.tiempos?.publicadoPoolMs || Date.parse(c.publicadoPoolAt) || 0),
+            transitoMs: Number(extras.transitoMs || c.tiempos?.transitoMs || Date.parse(c.fechaTransito) || 0),
+            confirmacionDestinatarioMs: Number(
+                extras.confirmacionDestinatarioMs ||
+                c.tiempos?.confirmacionDestinatarioMs ||
+                Date.parse(c.fechaConfirmacionDestinatario) ||
+                0
+            ),
+            finalizacionMs: Number(extras.finalizacionMs || c.tiempos?.finalizacionMs || 0)
+        },
+        liquidacion: {
+            metodoPagoMensajero: c.metodoPago || "EFECTIVO_ORIGEN",
+            cobroTotalClienteCop: Number(liq.cobro_total_cliente_cop || 0),
+            honorarioMensajeroCop: Number(liq.honorario_mensajero_cop || 0),
+            tarifaServicioCop: Number(liq.tarifa_servicio_cop || 0),
+            pendienteReportarCop: Number(liq.pendiente_reportar_cop || 0),
+            recargoShopperTareasCop: Number(liq.recargo_shopper_tareas_cop || 0),
+            ahorroEstimadoCop: Number(c.ahorroEstimadoCop || liq.ahorroEstimadoCop || 0),
+            desgloseReporte: {
+                desarrolloMantenimientoCop: Number(liq.desglose_reporte?.desarrollo_mantenimiento_cop || 0),
+                arcaComunCop: Number(liq.desglose_reporte?.arca_comun_cop || 0)
+            }
+        },
+        evidencias: {
+            recogida: limpiarEvidenciaP2P(extras.evidenciaRecogida || c.evidencias?.recogida),
+            entrega: limpiarEvidenciaP2P(extras.evidenciaEntrega || c.evidencias?.entrega)
+        },
+        cierre: {
+            confirmadoPorDestinatario: Boolean(
+                extras.confirmadoPorDestinatario ??
+                c.cierre?.confirmadoPorDestinatario ??
+                c.confirmadoPorDestinatario ??
+                false
+            ),
+            tokenValidado: String(extras.tokenValidado || c.cierre?.tokenValidado || c.tokenCierreValidado || ""),
+            gpsEntrega: extras.gpsEntrega || c.cierre?.gpsEntrega || c.gpsEntrega || null
+        }
+    };
+
+    if (c.shopper?.habilitado) {
+        payload.shopper = {
+            habilitado: true,
+            requiereAdelantoMensajero: Boolean(c.shopper.requiereAdelantoMensajero),
+            topeAdelantoCop: Number(c.shopper.topeAdelantoCop || 0),
+            tareas: c.shopper.tareas || []
+        };
+    }
+
+    return payload;
 }
 
 /**
@@ -210,7 +361,8 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         subModalidad: c.subModalidad,
         shopper: c.shopper,
         metodoPago: c.metodoPago,
-        finanzasExternas: c.finanzasExternas
+        finanzasExternas: c.finanzasExternas,
+        evidencias: c.evidencias
     };
 
     const paradaInicio = {

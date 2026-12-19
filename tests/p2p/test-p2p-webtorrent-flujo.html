@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Test E2E WebTorrent + Chat P2P WebRTC — Protocolo Macondo</title>
+    <style>
+        :root {
+            --bg: #070b10;
+            --panel: #0d131c;
+            --border: #1f2d3d;
+            --green: #39ff14;
+            --cyan: #00e5ff;
+            --red: #ff3366;
+            --amber: #ffb300;
+            --text: #e6edf3;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: "Fira Code", monospace;
+            display: grid;
+            grid-template-rows: auto 1fr;
+            height: 100vh;
+            overflow: hidden;
+        }
+        header {
+            background: var(--panel);
+            border-bottom: 1px solid var(--border);
+            padding: 10px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .titulo { font-size: 0.84rem; font-weight: bold; color: var(--green); }
+        .controles { display: flex; gap: 10px; align-items: center; }
+        button {
+            background: #101926;
+            border: 1.5px solid var(--green);
+            color: var(--green);
+            font-family: inherit;
+            font-size: 0.78rem;
+            font-weight: bold;
+            padding: 8px 14px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        button:disabled { opacity: 0.45; cursor: not-allowed; }
+        .workspace {
+            display: grid;
+            grid-template-columns: 420px 1fr 1fr;
+            gap: 8px;
+            padding: 8px;
+            height: 100%;
+            overflow: hidden;
+        }
+        .columna {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .col-header {
+            padding: 7px 10px;
+            font-size: 0.72rem;
+            font-weight: bold;
+            border-bottom: 1px solid var(--border);
+            color: var(--cyan);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .col-header.mensajero { color: var(--amber); }
+        .col-header.cliente { color: var(--green); }
+        #log-p2p {
+            padding: 10px;
+            font-size: 0.72rem;
+            line-height: 1.45;
+            overflow-y: auto;
+            flex: 1;
+        }
+        .log-item { margin-bottom: 6px; border-bottom: 1px dashed #182230; padding-bottom: 4px; }
+        .log-ok { color: var(--green); }
+        .log-err { color: var(--red); font-weight: bold; }
+        .log-info { color: var(--cyan); }
+        .log-warn { color: var(--amber); }
+        iframe { width: 100%; height: 100%; border: none; background: #000; }
+        @media (max-width: 1180px) {
+            body { overflow-y: auto; height: auto; }
+            .workspace {
+                grid-template-columns: 1fr;
+                grid-template-rows: 320px 540px 540px;
+                height: auto;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="titulo">📡 TEST E2E WEBTORRENT + CHAT P2P WEBRTC (FLUJO COMPLETO DE PEDIDO)</div>
+        <div class="controles">
+            <span id="estado-p2p-test" style="font-size:0.74rem; color:var(--cyan);">[LISTO]</span>
+            <button id="btn-ejecutar-test-p2p" type="button">▶ EJECUTAR TEST P2P (8 PASOS)</button>
+        </div>
+    </header>
+
+    <main class="workspace">
+        <section class="columna">
+            <div class="col-header">
+                <span>📋 BITÁCORA AUDITADA P2P</span>
+                <span id="contador-pasos-p2p">0 / 8</span>
+            </div>
+            <div id="log-p2p"></div>
+        </section>
+
+        <section class="columna">
+            <div class="col-header mensajero">
+                <span>🏍️ PWA MENSAJERO (OFFER / EVIDENCIA)</span>
+                <span>WebRTC + WebTorrent</span>
+            </div>
+            <iframe id="frame-p2p-mensajero" src="../../pwa-mensajero/index2.html?e2e_actor=mensajero" title="PWA Mensajero P2P"></iframe>
+        </section>
+
+        <section class="columna">
+            <div class="col-header cliente">
+                <span>📬 PWA CLIENTE (ANSWER / RECEPTOR)</span>
+                <span>Chat UI + Verificador SHA-256</span>
+            </div>
+            <iframe id="frame-p2p-cliente" src="../../pwa-cliente/index.html?rol=destinatario&e2e_actor=destinatario" title="PWA Cliente P2P"></iframe>
+        </section>
+    </main>
+
+    <script type="module" src="./test-p2p-webtorrent-flujo.js"></script>
+</body>
+</html>

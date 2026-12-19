@@ -17,6 +17,11 @@ import {
 import { leerCarneBase } from "./wot-identidad-respaldo.js";
 import { registrarEncuentroHumano, emitirAvalConfianza } from "./wot-arbol-humanidad.js";
 
+function normalizarBase64Estandar(b64) {
+    const limpio = String(b64 || "").replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+    return limpio.padEnd(Math.ceil(limpio.length / 4) * 4, "=");
+}
+
 function emitirCarneActualizadoQR(carne, origen) {
     if (typeof window !== "undefined") {
         window.dispatchEvent(
@@ -55,7 +60,7 @@ export async function generarPayloadQRMacondo(tipoActo = "AVAL_ARBOL", meta = {}
     if (soportaWebCryptoSeguro() && !privBase64.startsWith("MCN-PRIV-HTTP-")) {
         const llavePrivada = await window.crypto.subtle.importKey(
             "pkcs8",
-            base64ABuffer(privBase64),
+            base64ABuffer(normalizarBase64Estandar(privBase64)),
             { name: "ECDSA", namedCurve: "P-256" },
             false,
             ["sign"]
@@ -125,7 +130,7 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
         }
         const pubKey = await window.crypto.subtle.importKey(
             "spki",
-            base64ABuffer(paquete.pk),
+            base64ABuffer(normalizarBase64Estandar(paquete.pk)),
             { name: "ECDSA", namedCurve: "P-256" },
             false,
             ["verify"]
@@ -152,12 +157,13 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
 
     if (paquete.op === "HUMANIDAD_VIVA" || paquete.op === "AVAL_ARBOL") {
         const rolEmitido = String(paquete.rol || "VECINO").toUpperCase();
-        await emitirAvalConfianza({
+        const avalRes = await emitirAvalConfianza({
             codigoDestino: paquete.iss,
             nombreDestino: paquete.nom,
             rolRed: rolEmitido,
             nivelConocimiento: "RESPALDO_PLENO",
             verificadoQr: true,
+            tipoAristaKeyserver: "PADRINO",
             comentario: paquete.meta?.nota || "Humanidad y confianza verificadas por QR"
         });
 
@@ -172,12 +178,20 @@ export async function procesarYVerificarQRMacondo(cadenaQR) {
         const carneActualizada = leerCarneBase();
         emitirCarneActualizadoQR(carneActualizada, "QR_AVAL");
 
+        const sync = avalRes?.sync_keyserver;
+        const estadoSyncTexto = sync?.ok
+            ? `\n☁️ Arista PADRINO sincronizada en Keyserver (${sync.entorno}).`
+            : sync?.offline
+                ? `\n📡 Guardado en cola offline para sincronizar con el Keyserver.`
+                : `\n⚠️ Pendiente de sincronizar con Keyserver (${sync?.motivo || "sin conexión"}).`;
+
         return {
             ok: true,
             op: "AVAL_ARBOL",
             tipoActo: "AVAL_ARBOL",
             firmaVerificada,
-            mensaje: `🌳💗 ¡${paquete.nom} (${paquete.iss}) avalado y conectado en Órbita 1 de tu Árbol de Confianza!`
+            syncKeyserver: sync || null,
+            mensaje: `🌳💗 ¡${paquete.nom} (${paquete.iss}) avalado y conectado en Órbita 1 de tu Árbol de Confianza!${estadoSyncTexto}`
         };
     }
 

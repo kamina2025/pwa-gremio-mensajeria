@@ -1,8 +1,6 @@
 /**
  * PROTOCOLO MACONDO - HUD INFERIOR Y MODAL TÁCTICO PARA MODO PEDIDO (P2P / EXPRÉS / SHOPPER)
- * Fachada modularizada que re-exporta contexto, cierre criptográfico, modal y barra HUD,
- * e inyecta el Checklist Shopper Interactivo en Origen, Apertura Automática en RECOGIENDO,
- * Guardia de Salida y Voucher SHA-256.
+ * Integra difusión dual de foto de entrega y generación/difusión de Acta centralizada en modulos/planilla/.
  * Ubicación: pwa-mensajero/modulos/rutas/modo-pedido-hud.js
  */
 
@@ -36,6 +34,15 @@ import {
     renderizarResumenShopperDestinoHTML,
     sincronizarReporteShopperConCliente
 } from "./shopper-checklist-origen.js";
+import {
+    asegurarEvidenciaRecogidaYDifundir,
+    sellarEvidenciaP2P
+} from "./evidencias-recogida-ui.js";
+import {
+    construirActaSegunTipo,
+    difundirYGuardarActa,
+    mostrarModalActaEntrega
+} from "../planilla/planillas-ui.js";
 
 const aperturasAutomaticasShopper = new Set();
 
@@ -48,6 +55,16 @@ function escaparHTMLSeguro(txt) {
         .replace(/'/g, "&#39;");
 }
 
+function forzarVisibilidadBarraModoPedido() {
+    const barraRuta = document.getElementById("barra-modo-ruta");
+    const barraPedido = document.getElementById("barra-modo-pedido");
+    if (barraRuta) {
+        barraRuta.style.display = "none";
+        barraRuta.setAttribute("hidden", "true");
+    }
+    if (barraPedido) barraPedido.style.display = "flex";
+}
+
 export function mostrarModalVoucherExterno(voucher, finanzas = {}) {
     if (!voucher?.dataUrl) return;
     let overlay = document.getElementById("modal-visor-voucher-macondo");
@@ -55,7 +72,7 @@ export function mostrarModalVoucherExterno(voucher, finanzas = {}) {
         overlay = document.createElement("div");
         overlay.id = "modal-visor-voucher-macondo";
         overlay.style.cssText =
-            "position:fixed; inset:0; z-index:100080; background:rgba(5,8,13,0.92); display:flex; align-items:center; justify-content:center; padding:14px; animation: hudFadeIn 0.2s ease-out;";
+            "position:fixed; inset:0; z-index:100080; background:rgba(5,8,13,0.92); display:flex; align-items:center; justify-content:center; padding:14px;";
         overlay.addEventListener("click", (e) => {
             if (e.target === overlay) overlay.style.display = "none";
         });
@@ -63,7 +80,7 @@ export function mostrarModalVoucherExterno(voucher, finanzas = {}) {
     }
 
     overlay.innerHTML = `
-        <div style="max-width:440px; width:100%; background:#0d1117; border:1.5px solid #00e5ff; border-radius:12px; padding:14px; color:#e6edf3; font-family:monospace; box-shadow:0 12px 32px rgba(0,229,255,0.22);">
+        <div style="max-width:440px; width:100%; background:#0d1117; border:1.5px solid #00e5ff; border-radius:12px; padding:14px; color:#e6edf3; font-family:monospace;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                 <strong style="color:#00e5ff;">🧾 VOUCHER DE PAGO EXTERNO</strong>
                 <button type="button" onclick="document.getElementById('modal-visor-voucher-macondo').style.display='none'" style="background:none; border:1px solid #ff3366; color:#ff3366; border-radius:6px; padding:4px 10px; cursor:pointer;">✕</button>
@@ -115,20 +132,13 @@ async function inyectarPanelShopperYVoucherEnModal() {
         const bloqueVoucher = document.createElement("div");
         bloqueVoucher.id = "bloque-voucher-externo-modal";
         bloqueVoucher.style.cssText =
-            "margin: 0 0 10px 0; background:rgba(0,229,255,0.1); border:1px solid #00e5ff; border-radius:8px; padding:8px 10px; display:flex; justify-content:space-between; align-items:center; font-size:0.76rem;";
+            "margin:0 0 10px 0;background:rgba(0,229,255,0.1);border:1px solid #00e5ff;border-radius:8px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;font-size:0.76rem;";
         bloqueVoucher.innerHTML = `
             <span style="color:#00e5ff;">🧾 Mercancía ya pagada (${escaparHTMLSeguro(fin.canalPagoMercancia || "Externo")})</span>
-            ${
-                fin.voucherMercancia?.dataUrl
-                    ? `<button type="button" id="btn-modal-ver-voucher" style="background:#00e5ff; color:#0d1117; border:none; border-radius:6px; padding:5px 10px; font-weight:bold; cursor:pointer;">VER VOUCHER</button>`
-                    : ""
-            }
+            ${fin.voucherMercancia?.dataUrl ? `<button type="button" id="btn-modal-ver-voucher" style="background:#00e5ff;color:#0d1117;border:none;border-radius:6px;padding:5px 10px;font-weight:bold;cursor:pointer;">VER VOUCHER</button>` : ""}
         `;
-        if (slotShopper) {
-            slotShopper.insertAdjacentElement("afterend", bloqueVoucher);
-        } else {
-            body.insertBefore(bloqueVoucher, body.lastElementChild);
-        }
+        if (slotShopper) slotShopper.insertAdjacentElement("afterend", bloqueVoucher);
+        else body.insertBefore(bloqueVoucher, body.lastElementChild);
 
         const btnVerVoucher = document.getElementById("btn-modal-ver-voucher");
         if (btnVerVoucher && fin.voucherMercancia) {
@@ -148,10 +158,6 @@ export async function refrescarModalModoPedido(...args) {
     return res;
 }
 
-/**
- * Abre automáticamente el modal táctico la primera vez que un contrato Shopper
- * entra en etapa RECOGIENDO (tanto por botón HUD como por geocerca GPS).
- */
 async function evaluarAperturaAutomaticaShopperEnRecogiendo(forzarReapertura = false) {
     const ctx = await obtenerContextoPedidoActivo();
     if (!ctx || ctx.estadoMacro !== "RECOGIENDO") return false;
@@ -159,59 +165,47 @@ async function evaluarAperturaAutomaticaShopperEnRecogiendo(forzarReapertura = f
     const paradaShopper = ctx.paradaRecogida || ctx.paradaEntrega;
     if (!esPedidoConChecklistShopper(paradaShopper)) return false;
 
-    const tareas = obtenerTareasShopperNormalizadas(paradaShopper);
-    const resumen = resumirChecklistShopper(tareas);
+    const resumen = resumirChecklistShopper(obtenerTareasShopperNormalizadas(paradaShopper));
     if (resumen.todoRevisado && !forzarReapertura) return false;
 
     const claveApertura = `${ctx.contratoId}:RECOGIENDO`;
-    if (!forzarReapertura && aperturasAutomaticasShopper.has(claveApertura)) {
-        return false;
-    }
+    if (!forzarReapertura && aperturasAutomaticasShopper.has(claveApertura)) return false;
 
     aperturasAutomaticasShopper.add(claveApertura);
     await abrirModalModoPedido();
     return true;
 }
 
-/**
- * Guardia operativa Shopper + Apertura automática al entrar en RECOGIENDO:
- * 1) Al pasar a RECOGIENDO en pedido Shopper, despliega el modal del checklist de inmediato.
- * 2) Impide salir del Punto de Origen hacia Destino mientras existan artículos sin marcar.
- */
 export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
     const ctx = await obtenerContextoPedidoActivo();
     if (ctx) {
-        const idxActual = Math.max(
-            0,
-            ESTADOS_PEDIDO_FLUJO.findIndex((e) => e.id === ctx.estadoMacro)
-        );
+        const idxActual = Math.max(0, ESTADOS_PEDIDO_FLUJO.findIndex((e) => e.id === ctx.estadoMacro));
         const estadoDestino =
             nuevoEstadoObjetivo ||
-            (idxActual < ESTADOS_PEDIDO_FLUJO.length - 1
-                ? ESTADOS_PEDIDO_FLUJO[idxActual + 1].id
-                : "EJECUTAR_CIERRE");
+            (idxActual < ESTADOS_PEDIDO_FLUJO.length - 1 ? ESTADOS_PEDIDO_FLUJO[idxActual + 1].id : "EJECUTAR_CIERRE");
 
-        const saleDeOrigen = ["TRASLADANDOSE", "LLEGANDO", "FINALIZAR_PEDIDO"].includes(estadoDestino);
-        const paradaShopper = ctx.paradaRecogida || ctx.paradaEntrega;
+        const saleDeRecogidaATraslado = ctx.estadoMacro === "RECOGIENDO" && estadoDestino === "TRASLADANDOSE";
+        const paradaOrigen = ctx.paradaRecogida || ctx.paradaEntrega;
 
-        if (saleDeOrigen && esPedidoConChecklistShopper(paradaShopper)) {
-            const tareas = obtenerTareasShopperNormalizadas(paradaShopper);
-            const resumen = resumirChecklistShopper(tareas);
-
-            if (!resumen.todoRevisado) {
-                alert(
-                    `🛒 CHECKLIST SHOPPER INCOMPLETO:\n\nAún tienes ${resumen.pendientes} artículo(s) sin verificar.\nMarca cada ítem como "✅ Artículo Listo" o "⚠️ Reportar Novedad" para informar al cliente antes de salir del origen.`
-                );
-                await abrirModalModoPedido();
-                return false;
+        if (saleDeRecogidaATraslado) {
+            if (esPedidoConChecklistShopper(paradaOrigen)) {
+                const resumen = resumirChecklistShopper(obtenerTareasShopperNormalizadas(paradaOrigen));
+                if (!resumen.todoRevisado) {
+                    alert(
+                        `🛒 CHECKLIST SHOPPER INCOMPLETO:\n\nAún tienes ${resumen.pendientes} artículo(s) sin verificar.\nMarca cada ítem antes de salir del origen.`
+                    );
+                    await abrirModalModoPedido();
+                    return false;
+                }
+                await sincronizarReporteShopperConCliente(ctx.contratoId, false);
             }
 
-            await sincronizarReporteShopperConCliente(ctx.contratoId, false);
+            const tieneEvidencia = await asegurarEvidenciaRecogidaYDifundir(paradaOrigen, ctx.contratoId);
+            if (!tieneEvidencia) return false;
         }
 
         const res = await avanzarEstadoBase(nuevoEstadoObjetivo);
-
-        if (estadoDestino === "RECOGIENDO" && esPedidoConChecklistShopper(paradaShopper)) {
+        if (estadoDestino === "RECOGIENDO" && esPedidoConChecklistShopper(paradaOrigen)) {
             await evaluarAperturaAutomaticaShopperEnRecogiendo(true);
         } else {
             await refrescarModalModoPedido();
@@ -226,6 +220,8 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
 
 export async function sincronizarBarraInferiorMapa(...args) {
     const res = await sincronizarBarraBase(...args);
+    forzarVisibilidadBarraModoPedido();
+
     const ctx = await obtenerContextoPedidoActivo();
     const elTitulo = document.getElementById("hud-pedido-titulo-estado");
     const paradaInfo = ctx?.paradaRecogida || ctx?.paradaEntrega;
@@ -259,30 +255,72 @@ export async function sincronizarBarraInferiorMapa(...args) {
 
 export async function confirmarFinalizacionConPGPYFoto(...args) {
     const ctxPrevio = await obtenerContextoPedidoActivo();
+    let evidenciaEntregaP2P = null;
+
+    // 1. Sellar y difundir foto de entrega a AMBOS chats (Remitente y Destinatario) antes de cerrar canales P2P
+    try {
+        if (ctxPrevio?.contratoId) {
+            const inpFotoCierre =
+                document.getElementById("input-foto-entrega-cierre") ||
+                document.querySelector('#modal-tactico-pedido-body input[type="file"]');
+            const fileEntrega = inpFotoCierre?.files?.[0] || null;
+
+            if (fileEntrega) {
+                evidenciaEntregaP2P = await sellarEvidenciaP2P(
+                    fileEntrega,
+                    ctxPrevio.contratoId,
+                    "ENTREGA_DESTINO"
+                );
+                if (typeof window.MacondoP2PChatUI?.difundirEvidenciaATodos === "function") {
+                    window.MacondoP2PChatUI.difundirEvidenciaATodos(
+                        ctxPrevio.contratoId,
+                        `📸 Evidencia de entrega final verificada en destino (${ctxPrevio.contratoId}).`,
+                        evidenciaEntregaP2P
+                    );
+                }
+            }
+        }
+    } catch (err) {
+        console.warn("⚠️ [ENTREGA_P2P]: No se pudo difundir la foto de entrega:", err);
+    }
+
+    // 2. Ejecutar cierre criptográfico estándar
     const res = await confirmarCierreBase(...args);
 
-    // Respaldo de emisión WoT si el cierre base completó sin pasar por ejecutarCierreContratoUnificado
-    if (
-        res &&
-        typeof window.liquidarEntregaEnAsfalto !== "function" &&
-        typeof window.MacondoWoTKeyserver?.publicarAristaFirmada === "function"
-    ) {
-        const parada = ctxPrevio?.paradaRecogida || ctxPrevio?.paradaEntrega || {};
-        const destinoCodigo = String(
-            parada.emisorCodigoMcn || parada.handshakePgp?.emisor_codigo || parada.destinatarioCodigoMcn || ""
-        )
-            .trim()
-            .toUpperCase();
+    if (res) {
+        // 3. Generar, guardar, difundir por P2P y mostrar el Acta centralizada en modulos/planilla/
+        try {
+            const acta = construirActaSegunTipo({
+                ctx: ctxPrevio,
+                evidenciaEntrega: evidenciaEntregaP2P
+            });
+            await difundirYGuardarActa(acta);
+            mostrarModalActaEntrega(acta);
+        } catch (err) {
+            console.warn("⚠️ [ACTA_ENTREGA]: Error generando acta:", err);
+        }
 
-        if (destinoCodigo.startsWith("MCN-")) {
-            await window.MacondoWoTKeyserver
-                .publicarAristaFirmada({
-                    destinoCodigo,
-                    tipo: "SERVICIO_LIMPIO",
-                    referenciaId: String(ctxPrevio?.contratoId || ""),
-                    nota: "Entrega completada desde HUD táctico pwa-mensajero"
-                })
-                .catch(() => null);
+        if (
+            typeof window.liquidarEntregaEnAsfalto !== "function" &&
+            typeof window.MacondoWoTKeyserver?.publicarAristaFirmada === "function"
+        ) {
+            const parada = ctxPrevio?.paradaRecogida || ctxPrevio?.paradaEntrega || {};
+            const destinoCodigo = String(
+                parada.emisorCodigoMcn || parada.handshakePgp?.emisor_codigo || parada.destinatarioCodigoMcn || ""
+            )
+                .trim()
+                .toUpperCase();
+
+            if (destinoCodigo.startsWith("MCN-")) {
+                await window.MacondoWoTKeyserver
+                    .publicarAristaFirmada({
+                        destinoCodigo,
+                        tipo: "SERVICIO_LIMPIO",
+                        referenciaId: String(ctxPrevio?.contratoId || ""),
+                        nota: "Entrega completada desde HUD táctico pwa-mensajero"
+                    })
+                    .catch(() => null);
+            }
         }
     }
 
@@ -315,6 +353,7 @@ function engancharRenderMapa() {
 function inicializarCicloVidaHUD() {
     iniciarObservadoresBarraHUD();
     engancharRenderMapa();
+    forzarVisibilidadBarraModoPedido();
     sincronizarBarraInferiorMapa();
 }
 

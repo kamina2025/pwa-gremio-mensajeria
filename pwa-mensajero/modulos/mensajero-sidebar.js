@@ -11,23 +11,14 @@ console.log("🟢 [SIDEBAR_MODULO]: Cargando gestor adaptativo de sidebar y subm
 const CONFIG_NAVEGACION_MODALIDADES = {
     mensajero: [
         {
-            id: "menu-rutas-mensajero",
-            icono: "fa-route",
-            titulo: "Rutas y Mapa",
+            id: "menu-servicios-mensajero",
+            icono: "fa-layer-group",
+            titulo: "Servicios",
             submenus: [
-                { id: "pestana-ruta-activa", titulo: "Ruta Activa" },
-                { id: "pestana-ruta-crear", titulo: "Crear / Importar" },
-                { id: "mapa-fullscreen-container", titulo: "Mapa Táctico" }
-            ]
-        },
-        {
-            id: "menu-pedidos-mensajero",
-            icono: "fa-box",
-            titulo: "Pedidos",
-            submenus: [
-                { id: "pestana-pedido-actual", titulo: "Pedido Actual" },
-                { id: "pestana-en-pool", titulo: "En Pool" },
-                { id: "pestana-finalizados", titulo: "Finalizados" }
+                { id: "pestana-pedido-actual", titulo: "Actual" },
+                { id: "pestana-en-pool", titulo: "Pool" },
+                { id: "mapa-fullscreen-container", titulo: "Mapa" },
+                { id: "pestana-finalizados", titulo: "Historial" }
             ]
         },
         {
@@ -59,7 +50,7 @@ const CONFIG_NAVEGACION_MODALIDADES = {
             submenus: [
                 { id: "pestana-en-pool", titulo: "En Pool / Entrantes" },
                 { id: "pestana-pedido-actual", titulo: "En Tránsito" },
-                { id: "pestana-finalizados", titulo: "Finalizados" }
+                { id: "pestana-finalizados", titulo: "Historial" }
             ]
         },
         { id: "pestana-ruta-crear", icono: "fa-plus-circle", titulo: "Nueva Orden" },
@@ -74,6 +65,11 @@ const CONFIG_NAVEGACION_MODALIDADES = {
         { id: "pestana-notificaciones-planillas", icono: "fa-file-contract", titulo: "Planillas" },
         { id: "pestana-monedero-saldo", icono: "fa-vault", titulo: "Billetera" }
     ]
+};
+
+const ALIAS_VISTAS_LEGADAS = {
+    "pestana-ruta-activa": "pestana-pedido-actual",
+    "pestana-pedidos-pool": "pestana-en-pool"
 };
 
 function escaparAtributo(valor) {
@@ -109,7 +105,13 @@ export function cerrarTodosLosSubmenus() {
  * Sincroniza el botón activo y despliega su submenú padre según la vista actual.
  */
 export function sincronizarEstadoActivoSidebar(vistaId = null) {
-    const vistaActiva = vistaId || localStorage.getItem("vista_activa") || "pestana-ruta-activa";
+    const modoActivo = (localStorage.getItem("modalidad_activa") || "mensajero").toLowerCase().trim();
+    const rawVista = vistaId || localStorage.getItem("vista_activa") || "pestana-pedido-actual";
+    const vistaActiva =
+        modoActivo === "mensajero" && ALIAS_VISTAS_LEGADAS[rawVista]
+            ? ALIAS_VISTAS_LEGADAS[rawVista]
+            : rawVista;
+
     const botones = document.querySelectorAll(".sidebar .nav-btn");
     if (botones.length === 0) return;
 
@@ -208,17 +210,14 @@ export function cerrarVentanaPWA() {
         dashboard.classList.add("collapsed");
     }
 
-    // 1. Cierre nativo (funciona directamente en PWA instalada / standalone)
     try {
         window.close();
     } catch (_) {}
 
-    // 2. Intento por contexto self
     try {
         window.open("", "_self")?.close();
     } catch (_) {}
 
-    // 3. Fallback si el navegador bloquea el cierre de pestaña normal
     setTimeout(() => {
         if (!window.closed) {
             if (document.getElementById("overlay-pwa-cerrada")) return;
@@ -336,7 +335,6 @@ export function manejarNavegacionSidebar(btnNav, callbackCambioPestana = null) {
     const targetId = btnNav.getAttribute("data-target");
     const textoBoton = (btnNav.textContent || "").trim().toLowerCase();
 
-    // Interceptar cierre de PWA antes de cualquier cambio de vista
     if (
         btnNav.id === "btn-cerrar-pwa" ||
         btnNav.classList.contains("btn-cerrar-pwa") ||
@@ -372,7 +370,6 @@ export function manejarNavegacionSidebar(btnNav, callbackCambioPestana = null) {
     }
 }
 
-// Exposición global y listeners de ciclo de vida
 if (typeof window !== "undefined") {
     window.cerrarTodosLosSubmenus = cerrarTodosLosSubmenus;
     window.renderizarMenuPorModalidad = renderizarMenuPorModalidad;

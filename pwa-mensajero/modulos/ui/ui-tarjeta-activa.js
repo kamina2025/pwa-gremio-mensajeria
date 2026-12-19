@@ -1,5 +1,5 @@
 /**
- * Módulo de Renderizado de Tarjeta Activa y Flujo Operativo (Directo + Shopper en Origen)
+ * Módulo de Renderizado de Tarjeta Activa y Flujo Operativo (Directo + Shopper en Origen + Chat P2P)
  * Ubicación: pwa-gremio-mensajeria/pwa-mensajero/modulos/ui/ui-tarjeta-activa.js
  */
 
@@ -12,6 +12,8 @@ import {
     renderizarResumenShopperDestinoHTML,
     sincronizarReporteShopperConCliente
 } from "../rutas/shopper-checklist-origen.js";
+
+const ESTADOS_CERRADOS = new Set(["ENTREGADO", "FINALIZADO", "FINALIZADA", "COMPLETADO", "CANCELADO"]);
 
 function escaparHTML(valor) {
     return String(valor ?? "")
@@ -45,14 +47,62 @@ function buscarPedidoEnMemoriaPorId(idBuscado) {
 }
 
 /**
- * Valida reglas Shopper en Origen (checklist 100% revisado + sync con cliente)
- * antes de delegar a ejecutarPasoFinalizarPedido().
+ * Solicita de forma obligatoria la fotografía del paquete/compra en recogida.
  */
-export async function validarYFinalizarParadaActiva(idPedido) {
-    const pedido = buscarPedidoEnMemoriaPorId(idPedido);
-    const esShopper = esPedidoConChecklistShopper(pedido);
+function solicitarFotoRecogidaObligatoria() {
+    return new Promise((resolve) => {
+        document.getElementById("modal-foto-recogida-p2p")?.remove();
+        const modal = document.createElement("div");
+        modal.id = "modal-foto-recogida-p2p";
+        modal.style.cssText =
+            "position:fixed;inset:0;z-index:100110;background:rgba(4,6,12,0.88);" +
+            "display:flex;align-items:center;justify-content:center;padding:16px;";
 
-    if (esShopper && esParadaDeOrigen(pedido)) {
+        modal.innerHTML = `
+            <div style="width:min(94vw,400px);background:#0f0914;border:1.5px solid #ffaa00;border-radius:10px;padding:16px;color:#fff;font-family:monospace;">
+                <h3 style="margin:0 0 8px 0;color:#ffaa00;font-size:0.95rem;">📸 Fotografía de Recogida Obligatoria</h3>
+                <p style="margin:0 0 12px 0;font-size:0.8rem;color:#ccc;line-height:1.4;">
+                    Para confirmar la recogida, toma una foto del paquete/compra. Se generará el enlace <strong>magnet P2P</strong> y se enviará automáticamente al <strong>Remitente</strong> y al <strong>Destinatario</strong>.
+                </p>
+                <input type="file" id="inp-foto-recogida-obligatoria" accept="image/*" capture="environment" style="width:100%;margin-bottom:12px;color:#fff;" />
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <button type="button" id="btn-cancelar-foto-recogida" class="btn-terminal" style="border-color:#ff3366;color:#ff3366;background:transparent;min-height:40px;">Cancelar</button>
+                    <button type="button" id="btn-confirmar-foto-recogida" class="btn-terminal" style="border-color:#00ff66;background:#00ff66;color:#000;font-weight:bold;min-height:40px;">Enviar y Confirmar</button>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(modal);
+        const inp = modal.querySelector("#inp-foto-recogida-obligatoria");
+
+        modal.querySelector("#btn-cancelar-foto-recogida").onclick = () => {
+            modal.remove();
+            resolve(null);
+        };
+        modal.querySelector("#btn-confirmar-foto-recogida").onclick = () => {
+            const file = inp.files?.[0];
+            if (!file) {
+                alert("Debes tomar o seleccionar una fotografía del paquete antes de confirmar la recogida.");
+                return;
+            }
+            modal.remove();
+            resolve(file);
+        };
+    });
+}
+
+/**
+ * Guardián único y reutilizable: bloquea cualquier transición desde origen
+ * si el pedido aún no tiene fotografía de recogida sellada y difundida P2P.
+ */
+export async function exigirEvidenciaRecogidaSiAplica(pedido) {
+    if (!pedido || !esParadaDeOrigen(pedido)) return true;
+
+    // Si ya tiene evidencia de recogida sellada en este pedido, permitir continuar
+    if (pedido.evidenciaRecogida?.sha256) return true;
+
+    // 1. Validar checklist shopper si aplica
+    if (esPedidoConChecklistShopper(pedido)) {
         const tareas = obtenerTareasShopperNormalizadas(pedido);
         const resumen = resumirChecklistShopper(tareas);
 
@@ -60,11 +110,82 @@ export async function validarYFinalizarParadaActiva(idPedido) {
             alert(
                 `🛒 CHECKLIST SHOPPER INCOMPLETO:\n\nAún tienes ${resumen.pendientes} artículo(s) sin verificar.\nMarca cada ítem como "✅ Artículo Listo" o "⚠️ Reportar Novedad" para informar al cliente antes de salir del origen.`
             );
-            return;
+            return false;
         }
 
         await sincronizarReporteShopperConCliente(pedido.id, false);
     }
+
+    // 2. Exigir fotografía obligatoria en recogida
+    const fileFoto = await solicitarFotoRecogidaObligatoria();
+    if (!fileFoto) {
+        console.warn("⛔ [RESTRICCION_RECOGIDA]: Avance a traslado cancelado (sin fotografía).");
+        return false;
+    }
+
+    const contratoId = String(pedido?.contratoId || pedido?.id || "")
+        .trim()
+        .replace(/-(INICIO|FINAL)$/i, "");
+
+    if (typeof window.MacondoP2PEvidencia?.sellarYCompartirEvidenciaFoto !== "function") {
+        alert("⚠️ No se pudo cargar el módulo P2P de evidencias.");
+        return false;
+    }
+
+    // 3. Sellar SHA-256 + generar magnetURI vía WebTorrent
+    const evidencia = await window.MacondoP2PEvidencia.sellarYCompartirEvidenciaFoto(fileFoto, {
+        contratoId,
+        etapa: "RECOGIDA_ORIGEN"
+    });
+
+    pedido.evidenciaRecogida = {
+        sha256: evidencia.sha256,
+        magnetURI: evidencia.magnetURI || "",
+        infoHash: evidencia.infoHash || "",
+        ts: evidencia.ts
+    };
+
+    // 4. Enviar simultáneamente a Remitente y Destinatario
+    if (typeof window.MacondoP2PChatUI?.difundirEvidenciaATodos === "function") {
+        window.MacondoP2PChatUI.difundirEvidenciaATodos(
+            contratoId,
+            `📸 Evidencia de recogida verificada en origen (${contratoId}).`,
+            evidencia
+        );
+    }
+
+    return true;
+}
+
+/**
+ * Envuelve window.ejecutarPasoFinalizarPedido para que el HUD del mapa
+ * y cualquier otro botón respeten la restricción obligatoria de foto.
+ */
+function instalarGuardianEjecutarPaso() {
+    if (typeof window === "undefined") return;
+    const fnOriginal = window.ejecutarPasoFinalizarPedido;
+    if (typeof fnOriginal !== "function" || fnOriginal.__macondoFotoGuard) return;
+
+    const fnProtegida = async function (idPedido, ...args) {
+        const pedido = buscarPedidoEnMemoriaPorId(idPedido);
+        const puedeAvanzar = await exigirEvidenciaRecogidaSiAplica(pedido);
+        if (!puedeAvanzar) return false;
+        return fnOriginal.call(this, idPedido, ...args);
+    };
+
+    fnProtegida.__macondoFotoGuard = true;
+    window.ejecutarPasoFinalizarPedido = fnProtegida;
+}
+
+/**
+ * Valida reglas Shopper + fotografía obligatoria antes de finalizar la parada activa.
+ */
+export async function validarYFinalizarParadaActiva(idPedido) {
+    instalarGuardianEjecutarPaso();
+    const pedido = buscarPedidoEnMemoriaPorId(idPedido);
+
+    const puedeAvanzar = await exigirEvidenciaRecogidaSiAplica(pedido);
+    if (!puedeAvanzar) return;
 
     if (typeof window.ejecutarPasoFinalizarPedido === "function") {
         await window.ejecutarPasoFinalizarPedido(idPedido);
@@ -80,6 +201,12 @@ export function renderizarTarjetaActivaUI(contenedorActivo, pedido, indiceActivo
     if (!contenedorActivo) return;
 
     if (!pedido) {
+        if (typeof window.MacondoP2PChatUI?.desmontarChatP2P === "function") {
+            window.MacondoP2PChatUI.desmontarChatP2P();
+        }
+        const drawer = document.getElementById("macondo-p2p-drawer");
+        if (drawer) drawer.remove();
+
         contenedorActivo.innerHTML = `
             <div class="panel-maquina" style="text-align:center; padding: 16px; color: var(--text-muted, #aaa);">
                 [SIN_RUTA_ACTIVA] No hay tirillas cargadas. Escanee un documento o cargue un manifiesto.
@@ -94,7 +221,6 @@ export function renderizarTarjetaActivaUI(contenedorActivo, pedido, indiceActivo
     const secuencia = escaparHTML(pedido.consecutivoZona || pedido.secuencia || indiceActivo + 1);
     const ssc = escaparHTML(pedido.ssc || pedido.id || "N/A");
 
-    // En Origen priorizamos al Remitente (para aprobar cambios/novedades Shopper); en Destino al Destinatario
     const titularNombre = escaparHTML(
         enOrigen
             ? pedido.remitente || pedido.destinatario || "Remitente"
@@ -118,9 +244,10 @@ export function renderizarTarjetaActivaUI(contenedorActivo, pedido, indiceActivo
     const carga = escaparHTML(pedido.carga || "Encargo Macondo");
 
     const totalCobro = Number(pedido.liquidacion?.cobro_total_cliente_cop);
-    const etiquetaMonto = Number.isFinite(totalCobro) && totalCobro > 0
-        ? `$${totalCobro.toLocaleString("es-CO")} COP`
-        : escaparHTML(pedido.cuotaModeradora || "$0");
+    const etiquetaMonto =
+        Number.isFinite(totalCobro) && totalCobro > 0
+            ? `$${totalCobro.toLocaleString("es-CO")} COP`
+            : escaparHTML(pedido.cuotaModeradora || "$0");
 
     const badgeRolParada = enOrigen
         ? esShopper
@@ -170,8 +297,31 @@ export function renderizarTarjetaActivaUI(contenedorActivo, pedido, indiceActivo
             <div class="card-acciones-flujo" style="margin-top:12px;">
                 ${obtenerBotonesFlujoHTML(pedido, llamadasRealizadas)}
             </div>
+
+            <div id="contenedor-chat-p2p-mensajero" style="margin-top:12px;"></div>
         </div>
     `;
+
+    // Montaje automático con pestañas integradas [Remitente | Destinatario] y preconexión dual
+    const idContratoChat = String(pedido?.contratoId || pedido?.id || "")
+        .trim()
+        .replace(/-(INICIO|FINAL)$/i, "");
+
+    if (ESTADOS_CERRADOS.has(estadoUpper)) {
+        if (idContratoChat && typeof window.MacondoP2PChatUI?.desmontarChatP2P === "function") {
+            window.MacondoP2PChatUI.desmontarChatP2P(idContratoChat);
+        }
+        return;
+    }
+
+    if (idContratoChat && typeof window.MacondoP2PChatUI?.montar === "function") {
+        window.MacondoP2PChatUI.montar({
+            contenedor: "#contenedor-chat-p2p-mensajero",
+            contratoId: idContratoChat,
+            rolEnPedido: "MENSAJERO",
+            canalSubClave: enOrigen ? "remitente" : "destinatario"
+        });
+    }
 }
 
 /**
@@ -239,4 +389,10 @@ if (typeof window !== "undefined") {
     window.renderizarTarjetaActivaUI = renderizarTarjetaActivaUI;
     window.obtenerBotonesFlujoHTML = obtenerBotonesFlujoHTML;
     window.validarYFinalizarParadaActiva = validarYFinalizarParadaActiva;
+    window.exigirEvidenciaRecogidaSiAplica = exigirEvidenciaRecogidaSiAplica;
+
+    // Activar el guardián apenas cargue el módulo y reintentar al terminar carga de scripts
+    instalarGuardianEjecutarPaso();
+    window.addEventListener("modulosCargados", instalarGuardianEjecutarPaso);
+    window.addEventListener("load", instalarGuardianEjecutarPaso);
 }

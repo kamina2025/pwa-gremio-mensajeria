@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO P2P - KEYSERVER DISTRIBUIDO EN FIREBASE RTDB
  * Ubicación: shared/wot-keyserver/wot-firebase-sync.js
- * Soporta PKCS#8 Base64 + JWK + Contingencia HTTP LAN y aislamiento de entornos (PRODUCCION vs PRUEBA).
+ * Soporta PKCS#8 Base64 + JWK + Base64URL + Contingencia HTTP LAN y aislamiento de entornos (PRODUCCION vs PRUEBA).
  */
 (function (global) {
     "use strict";
@@ -67,8 +67,12 @@
     }
 
     function base64ToArrayBuffer(b64) {
-        const limpio = String(b64 || "").replace(/\s+/g, "");
-        const bin = atob(limpio);
+        const limpio = String(b64 || "")
+            .replace(/\s+/g, "")
+            .replace(/-/g, "+")
+            .replace(/_/g, "/");
+        const padded = limpio.padEnd(Math.ceil(limpio.length / 4) * 4, "=");
+        const bin = atob(padded);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         return bytes.buffer;
@@ -209,6 +213,7 @@
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             return { ok: true, entorno: obtenerEntornoActivo(), nodo: registro };
         } catch (err) {
+            console.warn(`[WOT_KEYSERVER:${obtenerEntornoActivo()}] Nodo encolado offline (${codigo}):`, err.message);
             encolarOperacionPendiente({ tipo: "NODO", id: codigo, data: registro });
             return { ok: false, offline: true, error: err.message };
         }
@@ -264,8 +269,9 @@
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             return { ok: true, entorno: obtenerEntornoActivo(), arista: registroArista };
         } catch (err) {
+            console.warn(`[WOT_KEYSERVER:${obtenerEntornoActivo()}] Arista ${idArista} encolada offline:`, err.message);
             encolarOperacionPendiente({ tipo: "ARISTA", id: idArista, data: registroArista });
-            return { ok: false, offline: true, arista: registroArista };
+            return { ok: false, offline: true, error: err.message, arista: registroArista };
         }
     }
 

@@ -1,6 +1,7 @@
 /**
  * PROTOCOLO MACONDO - BARRA INFERIOR HUD Y CONTROL DE ESTADOS OPERATIVOS
  * Ubicación: pwa-mensajero/modulos/rutas/pedido-hud/pedido-barra-hud.js
+ * Estado: Prioridad exclusiva a MODO PEDIDO (Shopper / Exprés). Modo Ruta pausado.
  */
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../../mensajero-persistencia.js";
@@ -9,8 +10,6 @@ import {
     ESTADOS_PEDIDO_FLUJO,
     resolverTelefonoParada,
     obtenerContextoPedidoActivo,
-    esModoPedidoActivo,
-    obtenerModoOperativoMapa,
     establecerModoForzadoManual
 } from "./pedido-contexto.js";
 import {
@@ -50,6 +49,37 @@ function emitirAvisoHUD(id, titulo, mensaje, estado = "advertencia", duracionMs 
     }
 }
 
+function ocultarBarraRutaPausada(bloqueRuta) {
+    if (!bloqueRuta) return;
+    bloqueRuta.style.display = "none";
+    bloqueRuta.setAttribute("hidden", "true");
+    bloqueRuta.setAttribute("aria-hidden", "true");
+}
+
+function aplicarEstadoStandbyBarraPedido(elTitulo, btnPrincipal, btnLlamar) {
+    if (elTitulo) {
+        elTitulo.textContent = "[SIN PEDIDO ACTIVO] • Esperando servicio Shopper / Exprés";
+    }
+
+    document.querySelectorAll("#hud-pedido-stepper .hud-step-pill").forEach((pill) => {
+        pill.classList.remove("completado", "activo");
+        pill.classList.add("bloqueado");
+        pill.disabled = true;
+    });
+
+    if (btnPrincipal) {
+        btnPrincipal.textContent = "SIN PEDIDO ACTIVO • IR A POOL";
+        btnPrincipal.classList.remove("hud-btn-shopper-pendiente");
+        btnPrincipal.disabled = true;
+        btnPrincipal.style.opacity = "0.6";
+    }
+
+    if (btnLlamar) {
+        btnLlamar.setAttribute("href", "#");
+        btnLlamar.style.opacity = "0.4";
+    }
+}
+
 export async function sincronizarBarraInferiorMapa() {
     if (sincronizandoHUD) {
         pendienteResincronizarHUD = true;
@@ -64,32 +94,29 @@ export async function sincronizarBarraInferiorMapa() {
 
             const bloqueRuta = document.getElementById("barra-modo-ruta");
             const bloquePedido = document.getElementById("barra-modo-pedido");
-            const btnVolverPedido = document.getElementById("btn-cambiar-a-modo-pedido");
             const mapContainer = document.getElementById("cyber-map-container");
 
-            if (!bloqueRuta || !bloquePedido) break;
+            ocultarBarraRutaPausada(bloqueRuta);
+            if (!bloquePedido) break;
+
+            // Modo Ruta pausado y por desarrollar: operar siempre en Modo Pedido
+            window.modoOperacionMapa = "pedido";
+            establecerModoForzadoManual?.("pedido");
+
+            bloquePedido.style.display = "flex";
+            if (mapContainer) {
+                mapContainer.classList.add("modo-pedido-activo");
+            }
 
             const ctx = await obtenerContextoPedidoActivo();
-            const hayPedido = Boolean(ctx);
-            const mostrarPedido = hayPedido && esModoPedidoActivo();
+            const elTitulo = document.getElementById("hud-pedido-titulo-estado");
+            const btnPrincipal = document.getElementById("btn-hud-accion-principal");
+            const btnLlamar = document.getElementById("btn-hud-llamar-activo");
 
-            window.modoOperacionMapa = mostrarPedido ? "pedido" : "ruta";
-
-            if (mapContainer) {
-                mapContainer.classList.toggle("modo-pedido-activo", mostrarPedido);
-            }
-
-            if (!mostrarPedido) {
-                bloquePedido.style.display = "none";
-                bloqueRuta.style.display = "flex";
-                if (btnVolverPedido) {
-                    btnVolverPedido.style.display = hayPedido ? "inline-flex" : "none";
-                }
+            if (!ctx) {
+                aplicarEstadoStandbyBarraPedido(elTitulo, btnPrincipal, btnLlamar);
                 continue;
             }
-
-            bloqueRuta.style.display = "none";
-            bloquePedido.style.display = "flex";
 
             const idxActual = ESTADOS_PEDIDO_FLUJO.findIndex((e) => e.id === ctx.estadoMacro);
             const idxSeguro = idxActual >= 0 ? idxActual : 0;
@@ -106,19 +133,20 @@ export async function sincronizarBarraInferiorMapa() {
                 ? resumirChecklistShopper(obtenerTareasShopperNormalizadas(paradaShopper))
                 : null;
 
-            const elTitulo = document.getElementById("hud-pedido-titulo-estado");
             if (elTitulo) {
                 elTitulo.textContent = `[PEDIDO ${ctx.contratoId}] • ${metaActual.desc}`;
             }
 
             document.querySelectorAll("#hud-pedido-stepper .hud-step-pill").forEach((pill, idx) => {
+                pill.disabled = false;
                 pill.classList.toggle("completado", idx < idxSeguro);
                 pill.classList.toggle("activo", idx === idxSeguro);
                 pill.classList.toggle("bloqueado", idx > idxSeguro + 1);
             });
 
-            const btnPrincipal = document.getElementById("btn-hud-accion-principal");
             if (btnPrincipal) {
+                btnPrincipal.disabled = false;
+                btnPrincipal.style.opacity = "1";
                 if (ctx.estadoMacro === "RECOGIENDO" && esShopper && resumenShopper && !resumenShopper.todoRevisado) {
                     btnPrincipal.textContent = `🛒 CHECKLIST SHOPPER (${resumenShopper.completados}/${resumenShopper.total})`;
                     btnPrincipal.classList.add("hud-btn-shopper-pendiente");
@@ -128,7 +156,6 @@ export async function sincronizarBarraInferiorMapa() {
                 }
             }
 
-            const btnLlamar = document.getElementById("btn-hud-llamar-activo");
             if (btnLlamar) {
                 btnLlamar.setAttribute("href", telActivo ? `tel:${telActivo}` : "#");
                 btnLlamar.style.opacity = telActivo ? "1" : "0.45";
@@ -143,10 +170,21 @@ export async function ejecutarLlamadaContactoActivo(event) {
     if (event) event.preventDefault();
 
     const ctx = await obtenerContextoPedidoActivo();
-    const esFaseRecogida = ctx?.estadoMacro === "EN_RUTA" || ctx?.estadoMacro === "RECOGIENDO";
+    if (!ctx) {
+        emitirAvisoHUD(
+            "sin-pedido-llamada",
+            "Sin Pedido Activo",
+            "No hay un servicio en curso para realizar llamadas.",
+            "info",
+            2200
+        );
+        return false;
+    }
+
+    const esFaseRecogida = ctx.estadoMacro === "EN_RUTA" || ctx.estadoMacro === "RECOGIENDO";
     const parada = esFaseRecogida
-        ? ctx?.paradaRecogida || ctx?.paradaActiva
-        : ctx?.paradaEntrega || ctx?.paradaActiva;
+        ? ctx.paradaRecogida || ctx.paradaActiva
+        : ctx.paradaEntrega || ctx.paradaActiva;
 
     const telLimpio = resolverTelefonoParada(parada, esFaseRecogida);
     if (!telLimpio) {
@@ -189,7 +227,7 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
         const abrirModalEnriquecido = window.abrirModalModoPedido || abrirModalModoPedido;
         const refrescarModalEnriquecido = window.refrescarModalModoPedido || refrescarModalModoPedido;
 
-        // Si ya está en RECOGIENDO con checklist Shopper pendiente y toca el botón principal de la barra sin especificar paso
+        // Si ya está en RECOGIENDO con checklist Shopper pendiente y toca el botón principal sin paso específico
         if (!nuevoEstadoObjetivo && ctx.estadoMacro === "RECOGIENDO" && esShopper) {
             const resumen = resumirChecklistShopper(obtenerTareasShopperNormalizadas(paradaShopper));
             if (!resumen.todoRevisado) {
@@ -344,21 +382,31 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
 }
 
 export async function alternarModoRutaPedido() {
-    establecerModoForzadoManual(esModoPedidoActivo() ? "ruta" : "pedido");
-    const nuevoModo = obtenerModoOperativoMapa();
+    // Modo ruta pausado y por desarrollar: mantener siempre modo pedido
+    establecerModoForzadoManual?.("pedido");
+    window.modoOperacionMapa = "pedido";
+
+    emitirAvisoHUD(
+        "aviso-modo-ruta-pausado",
+        "Modo Ruta Pausado",
+        "El modo ruta (bodegas y negocios) está en desarrollo. Operando en modo pedido.",
+        "advertencia",
+        3000
+    );
 
     await sincronizarBarraInferiorMapa();
 
     if (window.overlayMenuActivo && typeof window.overlayMenuActivo.reconstruirModo === "function") {
-        window.overlayMenuActivo.reconstruirModo(nuevoModo);
+        window.overlayMenuActivo.reconstruirModo("pedido");
     }
+    return false;
 }
 
 export function iniciarObservadoresBarraHUD() {
     const intentarConectar = () => {
-        const bloqueRuta = document.getElementById("barra-modo-ruta");
         const bloquePedido = document.getElementById("barra-modo-pedido");
-        if (bloqueRuta && bloquePedido) {
+        if (bloquePedido) {
+            ocultarBarraRutaPausada(document.getElementById("barra-modo-ruta"));
             sincronizarBarraInferiorMapa();
             return true;
         }

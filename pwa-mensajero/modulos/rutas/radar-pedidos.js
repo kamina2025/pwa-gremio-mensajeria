@@ -1,6 +1,7 @@
 /**
  * PROTOCOLO MACONDO - RADAR DE PROXIMIDAD (3 NIVELES) Y NOTIFICADOR FORZOSO
  * Ubicación: pwa-mensajero/modulos/rutas/radar-pedidos.js
+ * Discriminación: Excluye automáticamente servicios tipo RUTA (bodegas/negocios pausados).
  */
 
 import { calcularDistanciaHaversine } from "../mapa/zonificacion/geo-utils.js";
@@ -43,6 +44,41 @@ export const NIVELES_RADAR = [
 const RADIO_MAXIMO_VISIBLE_KM = 6.0;
 const pedidosYaNotificadosForzoso = new Set();
 let capasAnillosRadarLeaflet = [];
+
+/**
+ * Discrimina registros clasificados como RUTA (bodegas, negocios multi-parada o carga masiva).
+ * Solo pasan servicios compatibles con el entorno actual (Shopper y Exprés / P2P).
+ */
+export function esServicioTipoRuta(pedido) {
+    if (!pedido || typeof pedido !== "object") return false;
+    if (pedido.esRuta === true || pedido.tipoRuta === true) return true;
+
+    const camposTexto = [
+        pedido.tipoServicio,
+        pedido.modalidad,
+        pedido.subModalidad,
+        pedido.categoria,
+        pedido.origenTipo
+    ]
+        .map((v) => String(v || "").trim().toUpperCase())
+        .filter(Boolean);
+
+    if (
+        camposTexto.some(
+            (t) =>
+                t === "RUTA" ||
+                t.includes("RUTA_ZONIFICADA") ||
+                t.includes("MULTI_PARADA") ||
+                t.includes("BODEGA") ||
+                t.includes("CARGA_MASIVA")
+        )
+    ) {
+        return true;
+    }
+
+    const idUpper = String(pedido.id || pedido.contratoId || "").trim().toUpperCase();
+    return /^#?(RUT|RUTA|BOD)-/.test(idUpper);
+}
 
 function normalizarIdClaveRadar(idRaw) {
     return String(idRaw || "").trim().replace(/^#+/, "").toUpperCase();
@@ -146,6 +182,14 @@ export function clasificarNivelRadar(distanciaKm) {
 }
 
 export function evaluarPedidoEnRadar(pedido, posMensajero = window.posicionActualMensajero) {
+    if (esServicioTipoRuta(pedido)) {
+        return {
+            visible: false,
+            distanciaMensajeroKm: Infinity,
+            motivo: "TIPO_RUTA_NO_IMPLEMENTADO"
+        };
+    }
+
     const coordsRecogida = obtenerCoordenadasRecogida(pedido);
     const coordsEntrega = obtenerCoordenadasEntrega(pedido);
 
@@ -228,7 +272,8 @@ export async function filtrarPedidosVisiblesEnRadar(listaPedidos = [], posOverri
 
     const posMensajero = posOverride || (await resolverPosicionMensajero());
 
-    const evaluados = listaPedidos
+    const soloServiciosActivos = listaPedidos.filter((p) => !esServicioTipoRuta(p));
+    const evaluados = soloServiciosActivos
         .map((p) => evaluarPedidoEnRadar(p, posMensajero))
         .filter((item) => item.visible)
         .sort((a, b) => a.distanciaMensajeroKm - b.distanciaMensajeroKm);
@@ -444,7 +489,6 @@ function asegurarModalNotificadorForzoso() {
 export function mostrarNotificadorForzosoPedido(datosEvaluados) {
     if (!datosEvaluados) return;
 
-    // Soportar tanto el objeto evaluado como un contrato crudo re-evaluándolo al vuelo
     const evaluacion = datosEvaluados.nivelRadar
         ? datosEvaluados
         : evaluarPedidoEnRadar(datosEvaluados);
@@ -557,6 +601,7 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
 }
 
 if (typeof window !== "undefined") {
+    window.esServicioTipoRuta = esServicioTipoRuta;
     window.evaluarPedidoEnRadar = evaluarPedidoEnRadar;
     window.filtrarPedidosVisiblesEnRadar = filtrarPedidosVisiblesEnRadar;
     window.mostrarNotificadorForzosoPedido = mostrarNotificadorForzosoPedido;

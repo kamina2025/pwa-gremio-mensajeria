@@ -4,7 +4,7 @@
  * Estrategia: App Shell Precache + WoT Keyserver + P2P Evidencia + Bypass Firebase RTDB
  */
 const CACHE_PREFIX = "macondo-cliente-solar-";
-const CACHE_NAME = `${CACHE_PREFIX}v2.9.2`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.0.5`;
 const PRECACHE_TIMEOUT_MS = 18000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -29,6 +29,7 @@ const CORE_ASSETS = [
   "./style/vistas-dominio.css",
   "./script.js",
   "./manifest.json",
+  "../libs/webtorrent.min.js",
 
   // Subsistemas Modulares Cliente ES6
   "./modulos/handshake-pedido-cliente.js",
@@ -62,6 +63,7 @@ const CORE_ASSETS = [
   "../shared/macondo-respaldo-ui.js",
   "../shared/macondo-perfil-carne-ui.js",
   "../shared/p2p-evidencia-canal.js",
+  "../shared/p2p-chat-ui.js",
   "../shared/wot-keyserver/wot-reglas-niveles.js",
   "../shared/wot-keyserver/wot-firebase-sync.js",
   "../shared/wot-keyserver/wot-permisos-guard.js",
@@ -197,10 +199,14 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith(
     caches.match(event.request, { ignoreSearch: esOrigenLocal }).then((cachedResponse) => {
-      const fetchPromise = fetch(event.request)
+     const fetchPromise = fetch(event.request)
         .then((networkResponse) => {
-          const esTipoValido = networkResponse.type === "basic" || networkResponse.type === "cors";
-          if (networkResponse && networkResponse.status === 200 && esOrigenCacheable && esTipoValido) {
+          if (
+            networkResponse &&
+            networkResponse.status === 200 &&
+            esOrigenCacheable &&
+            (networkResponse.type === "basic" || networkResponse.type === "cors")
+          ) {
             const responseClone = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
           }

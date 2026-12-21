@@ -35,8 +35,7 @@ import {
     sincronizarReporteShopperConCliente
 } from "./shopper-checklist-origen.js";
 import {
-    asegurarEvidenciaRecogidaYDifundir,
-    sellarEvidenciaP2P
+    asegurarEvidenciaRecogidaYDifundir
 } from "./evidencias-recogida-ui.js";
 import {
     construirActaSegunTipo,
@@ -53,6 +52,23 @@ function escaparHTMLSeguro(txt) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+}
+
+function normalizarIdBase(contratoId) {
+    return String(contratoId || "")
+        .trim()
+        .replace(/-(INICIO|FINAL|REC|ENT)$/i, "")
+        .toUpperCase();
+}
+
+function guardarEvidenciaEntregaLocal(contratoId, evidencia) {
+    const idLimpio = normalizarIdBase(contratoId);
+    if (!idLimpio || !evidencia) return;
+    try {
+        localStorage.setItem(`MACONDO_FOTO_ENTREGA_${idLimpio}`, JSON.stringify(evidencia));
+    } catch {
+        /* ignorar si se supera cuota */
+    }
 }
 
 function forzarVisibilidadBarraModoPedido() {
@@ -255,72 +271,87 @@ export async function sincronizarBarraInferiorMapa(...args) {
 
 export async function confirmarFinalizacionConPGPYFoto(...args) {
     const ctxPrevio = await obtenerContextoPedidoActivo();
-    let evidenciaEntregaP2P = null;
+    const evidenciaRecogida = ctxPrevio?.paradaRecogida?.evidenciaRecogida || null;
 
-    // 1. Sellar y difundir foto de entrega a AMBOS chats (Remitente y Destinatario) antes de cerrar canales P2P
-    try {
-        if (ctxPrevio?.contratoId) {
-            const inpFotoCierre =
-                document.getElementById("input-foto-entrega-cierre") ||
-                document.querySelector('#modal-tactico-pedido-body input[type="file"]');
-            const fileEntrega = inpFotoCierre?.files?.[0] || null;
+    // 1. Validar token y ejecutar cierre criptográfico PRIMERO (evita duplicar actas si el token falla)
+    const res = await confirmarCierreBase(...args);
+    if (!res) return res;
 
-            if (fileEntrega) {
-                evidenciaEntregaP2P = await sellarEvidenciaP2P(
-                    fileEntrega,
-                    ctxPrevio.contratoId,
-                    "ENTREGA_DESTINO"
-                );
-                if (typeof window.MacondoP2PChatUI?.difundirEvidenciaATodos === "function") {
-                    window.MacondoP2PChatUI.difundirEvidenciaATodos(
-                        ctxPrevio.contratoId,
-                        `📸 Evidencia de entrega final verificada en destino (${ctxPrevio.contratoId}).`,
-                        evidenciaEntregaP2P
-                    );
-                }
-            }
+    // 2. Extraer evidencia y MCN definitivos retornados por confirmarCierreBase
+    const cierreInfoRes = res && typeof res === "object" ? res : null;
+    const evidenciaFinal =
+        cierreInfoRes?.evidenciaEntrega ||
+        cierreInfoRes?.testigoOpticoEntrega ||
+        ctxPrevio?.paradaEntrega?.evidenciaEntrega ||
+        ctxPrevio?.paradaEntrega?.testigoOpticoEntrega ||
+        null;
+
+    if (ctxPrevio?.contratoId && evidenciaFinal) {
+        guardarEvidenciaEntregaLocal(ctxPrevio.contratoId, evidenciaFinal);
+        if (typeof window.MacondoP2PChatUI?.difundirEvidenciaATodos === "function") {
+            window.MacondoP2PChatUI.difundirEvidenciaATodos(
+                ctxPrevio.contratoId,
+                `📸 Evidencia de entrega final verificada en destino (${ctxPrevio.contratoId}).`,
+                evidenciaFinal
+            );
         }
-    } catch (err) {
-        console.warn("⚠️ [ENTREGA_P2P]: No se pudo difundir la foto de entrega:", err);
     }
 
-    // 2. Ejecutar cierre criptográfico estándar
-    const res = await confirmarCierreBase(...args);
+    const receptorCodigoFinal =
+        cierreInfoRes?.receptorCodigoMcn ||
+        cierreInfoRes?.handshakePgp?.receptor_codigo ||
+        cierreInfoRes?.confirmadoPor?.codigoMcn ||
+        ctxPrevio?.paradaEntrega?.handshakePgp?.receptor_codigo ||
+        ctxPrevio?.paradaEntrega?.receptorCodigoMcn ||
+        ctxPrevio?.paradaEntrega?.destinatarioCodigoMcn ||
+        "";
 
-    if (res) {
-        // 3. Generar, guardar, difundir por P2P y mostrar el Acta centralizada en modulos/planilla/
-        try {
-            const acta = construirActaSegunTipo({
-                ctx: ctxPrevio,
-                evidenciaEntrega: evidenciaEntregaP2P
-            });
-            await difundirYGuardarActa(acta);
-            mostrarModalActaEntrega(acta);
-        } catch (err) {
-            console.warn("⚠️ [ACTA_ENTREGA]: Error generando acta:", err);
-        }
-
-        if (
-            typeof window.liquidarEntregaEnAsfalto !== "function" &&
-            typeof window.MacondoWoTKeyserver?.publicarAristaFirmada === "function"
-        ) {
-            const parada = ctxPrevio?.paradaRecogida || ctxPrevio?.paradaEntrega || {};
-            const destinoCodigo = String(
-                parada.emisorCodigoMcn || parada.handshakePgp?.emisor_codigo || parada.destinatarioCodigoMcn || ""
-            )
-                .trim()
-                .toUpperCase();
-
-            if (destinoCodigo.startsWith("MCN-")) {
-                await window.MacondoWoTKeyserver
-                    .publicarAristaFirmada({
-                        destinoCodigo,
-                        tipo: "SERVICIO_LIMPIO",
-                        referenciaId: String(ctxPrevio?.contratoId || ""),
-                        nota: "Entrega completada desde HUD táctico pwa-mensajero"
-                    })
-                    .catch(() => null);
+    // 3. Construir, guardar, difundir y mostrar UNA ÚNICA Acta definitiva
+    try {
+        const actaGenerada = construirActaSegunTipo({
+            ctx: ctxPrevio,
+            evidenciaRecogida,
+            evidenciaEntrega: evidenciaFinal,
+            cierreInfo: {
+                ...(cierreInfoRes || {}),
+                evidenciaEntrega: evidenciaFinal,
+                receptorCodigoMcn: receptorCodigoFinal
             }
+        });
+        await difundirYGuardarActa(actaGenerada);
+        mostrarModalActaEntrega(actaGenerada);
+    } catch (err) {
+        console.warn("⚠️ [ACTA_ENTREGA]: Error generando/mostrando acta definitiva:", err);
+    }
+
+    // 4. Cerrar subcanales WebRTC del contrato para evitar reconexiones con HTTP 401 tras DELETE en Firebase
+    if (ctxPrevio?.contratoId) {
+        setTimeout(() => {
+            window.MacondoP2PEvidencia?.cerrarCanalesDeContrato?.(ctxPrevio.contratoId, false);
+        }, 400);
+    }
+
+    // 5. Respaldo de arista WoT si liquidarEntregaEnAsfalto no existiera
+    if (
+        typeof window.liquidarEntregaEnAsfalto !== "function" &&
+        typeof window.MacondoWoTKeyserver?.publicarAristaFirmada === "function"
+    ) {
+        const parada = ctxPrevio?.paradaRecogida || ctxPrevio?.paradaEntrega || {};
+        const destinoCodigo = String(
+            parada.emisorCodigoMcn || parada.handshakePgp?.emisor_codigo || receptorCodigoFinal || ""
+        )
+            .trim()
+            .toUpperCase();
+
+        if (destinoCodigo.startsWith("MCN-")) {
+            await window.MacondoWoTKeyserver
+                .publicarAristaFirmada({
+                    destinoCodigo,
+                    tipo: "SERVICIO_LIMPIO",
+                    referenciaId: String(ctxPrevio?.contratoId || ""),
+                    nota: "Entrega completada desde HUD táctico pwa-mensajero"
+                })
+                .catch(() => null);
         }
     }
 

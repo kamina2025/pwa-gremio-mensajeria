@@ -133,14 +133,12 @@
 
             <!-- Contenedor de Vistas y Pestañas (Ocultas hasta resolución de ruta inicial) -->
             <main class="main-content main-container">
-                <!-- Selección de Modalidad -->
                 <div
                     id="pestana-selector-modalidad"
                     class="contenedor-pestana oculto"
                     style="display: none"
                     data-include="vistas/modalidad/selector-modalidad.html"></div>
 
-                <!-- Vistas: Pedidos -->
                 <div
                     id="pestana-pedido-actual"
                     class="contenedor-pestana oculto"
@@ -157,7 +155,6 @@
                     style="display: none"
                     data-include="vistas/pedidos/pedidos-finalizados.html"></div>
 
-                <!-- Vistas: Ruta Activa y Mapa -->
                 <div
                     id="pestana-ruta-activa"
                     class="contenedor-pestana oculto"
@@ -174,7 +171,6 @@
                     style="display: none"
                     data-include="vistas/ruta/mapa-activa.html"></div>
 
-                <!-- Vistas: Monedero y Libro Contable -->
                 <div
                     id="pestana-monedero-historial"
                     class="contenedor-pestana oculto"
@@ -186,7 +182,6 @@
                     style="display: none"
                     data-include="vistas/monedero/saldo.html"></div>
 
-                <!-- Vistas: Reportes y Planillas -->
                 <div
                     id="pestana-notificaciones-planillas"
                     class="contenedor-pestana oculto"
@@ -198,7 +193,6 @@
                     style="display: none"
                     data-include="vistas/notificaciones/reportes.html"></div>
 
-                <!-- Vista: Perfil del Conductor, Carné Digital y Mingas/Mitas -->
                 <div
                     id="pestana-perfil-conductor"
                     class="contenedor-pestana oculto"
@@ -239,10 +233,12 @@
         <script src="../libs/webtorrent.min.js" defer></script>
         <script src="../shared/p2p-evidencia-canal.js" defer></script>
         <script src="../shared/p2p-chat-ui.js" defer></script>
+
         <!-- Subsistemas Modulares ES6 -->
         <script type="module" src="./modulos/rutas/puente-contrato-mapa.js"></script>
         <script type="module" src="./modulos/rutas/modo-pedido-hud.js"></script>
         <script type="module" src="./modulos/rutas/radar-pedidos.js"></script>
+        <script type="module" src="./modulos/rutas/novedad-tarifa-listener.js"></script>
         <script type="module" src="./modulos/ui/avisos/visor-animaciones.js"></script>
         <script type="module" src="./modulos/ui/avisos/avisos-controller.js"></script>
         <script type="module" src="./modulos/mensajero-ui.js"></script>

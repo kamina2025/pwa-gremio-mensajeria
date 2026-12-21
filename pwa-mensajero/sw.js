@@ -4,7 +4,7 @@
  * Arquitectura: Precache Core Completo + WoT Keyserver + P2P Evidencia + Bypass RTDB/OSRM
  */
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.5.9`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.6.8`;
 const PRECACHE_TIMEOUT_MS = 20000;
 const ALLOWED_CDN_HOSTS = new Set(["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"]);
 
@@ -111,6 +111,8 @@ const CORE_ASSETS = [
     "./modulos/mapa/zonificacion/geojson-cali.js",
     "./modulos/mapa/zonificacion/mensajero-zonificacion.js",
     "./modulos/mapa/zonificacion/paleta-zonas.js",
+    "./modulos/mapa/marcadores/sugerir-ubicacion-pedido.js",
+    "../shared/novedad-direccion-sync.js",
 
     // Orquestador y Capas CSS
     "./style/style2.css",

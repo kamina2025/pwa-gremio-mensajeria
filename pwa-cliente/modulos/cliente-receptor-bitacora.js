@@ -3,7 +3,7 @@
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-receptor-bitacora.js
  */
 
-import { estadoCliente } from "./cliente-config.js";
+import { estadoCliente, FIREBASE_DB_URL } from "./cliente-config.js";
 import {
     obtenerEnviosLocales,
     guardarPedidoEnPool,
@@ -36,6 +36,12 @@ import {
     renderizarChipsReceptor,
     renderizarBitacoraEnvios
 } from "./receptor/bitacora-envios-ui.js";
+
+const BASE_RTDB_URL = String(
+    FIREBASE_DB_URL || "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com"
+)
+    .trim()
+    .replace(/\/+$/, "");
 
 export { clasificarRolUsuarioEnContrato };
 
@@ -325,6 +331,46 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     alert(mensaje);
 }
 
+/**
+ * Consulta /finalizados_pedidos (con respaldo en Bitácora local) y abre/imprime el Acta Inmutable.
+ */
+export async function abrirActaDesdeBitacoraCliente(contratoId) {
+    const idLimpio = String(contratoId || "").trim();
+    const clave = idLimpio.replace(/[^A-Za-z0-9_-]/g, "_");
+    let data = null;
+
+    if (navigator.onLine) {
+        try {
+            const res = await fetch(`${BASE_RTDB_URL}/finalizados_pedidos/${encodeURIComponent(clave)}.json`, {
+                cache: "no-store"
+            });
+            if (res.ok) data = await res.json();
+        } catch {
+            /* fallback a local */
+        }
+    }
+
+    if (!data) {
+        const localLista = obtenerEnviosLocales();
+        data = localLista.find(
+            (e) =>
+                String(e?.id || "").toUpperCase() === idLimpio.toUpperCase() ||
+                String(e?.contratoId || "").toUpperCase() === idLimpio.toUpperCase()
+        );
+    }
+
+    if (!data) {
+        alert(`No se encontró el acta inmutable para el pedido ${idLimpio}.`);
+        return;
+    }
+
+    if (typeof window.MacondoActaRuta?.abrirActaParaImprimir === "function") {
+        window.MacondoActaRuta.abrirActaParaImprimir(data.actaInmutable || data);
+    } else {
+        alert("El módulo shared/macondo-acta-ruta.js no está cargado en esta vista.");
+    }
+}
+
 export function renderizarMisEnviosUI(navegarFn) {
     renderizarBitacoraEnvios(navegarFn, (idEnvio) => abrirEnEstacionRecepcion(idEnvio, navegarFn));
 }
@@ -332,4 +378,8 @@ export function renderizarMisEnviosUI(navegarFn) {
 export function abrirEnEstacionRecepcion(idEnvio, navegarFn) {
     aplicarModoRolCliente("DESTINATARIO", navegarFn);
     cargarContratoEnReceptor(idEnvio);
+}
+
+if (typeof window !== "undefined") {
+    window.abrirActaDesdeBitacoraCliente = abrirActaDesdeBitacoraCliente;
 }

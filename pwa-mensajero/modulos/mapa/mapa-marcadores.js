@@ -7,6 +7,7 @@
 import { crearIconoParadaCyberpunkSVG } from "./mapa-iconos.js";
 import { obtenerClaseMenuRadialOverlay } from "./marcadores/mapa-overlay-orbital.js";
 import { abrirModalGestionParada as abrirModalGestionParadaImpl } from "./marcadores/mapa-modal-parada.js";
+import { abrirModalSugerirUbicacion } from "./marcadores/sugerir-ubicacion-pedido.js";
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "./zonificacion/estandar-zonas.js";
 import { obtenerCoordenadasValidasParada } from "./utils/mapa-coordenadas.js";
 import { geocodificarInversaGratis } from "./geocoding-service.js";
@@ -79,9 +80,6 @@ window.iniciarLlamadaAndroid = function (numeroTelefono) {
     window.location.href = `tel:${String(numeroTelefono).replace(/[^\d+]/g, "")}`;
 };
 
-/**
- * Abre selector o redirige directamente a OpenStreetMap, Waze o esquema nativo geo: (solo móviles).
- */
 export function abrirNavegacionExterna(parada, proveedor = null) {
     const coords = obtenerCoordenadasValidasParada(parada);
     if (!coords) {
@@ -302,34 +300,61 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
                 if (MenuClass) {
                     const posActual = marker.getLatLng();
 
-                    window.overlayMenuActivo = new MenuClass(posActual, {
-                        onEdit: () => window.cargarEdicionDesdePin(pedido),
-                        onSequence: () => {
-                            if (typeof window.reordenarParadaManual === "function") {
-                                window.reordenarParadaManual(idParada, -1, zona);
-                            } else if (typeof window.moverParadaManual === "function") {
-                                window.moverParadaManual(idParada, -1, zona);
-                            }
+                    window.overlayMenuActivo = new MenuClass(
+                        posActual,
+                        {
+                            onEdit: () => window.cargarEdicionDesdePin(pedido),
+                            onSequence: () => {
+                                if (typeof window.reordenarParadaManual === "function") {
+                                    window.reordenarParadaManual(idParada, -1, zona);
+                                } else if (typeof window.moverParadaManual === "function") {
+                                    window.moverParadaManual(idParada, -1, zona);
+                                }
+                            },
+                            onMove: () =>
+                                activarArrastreMarcador(
+                                    marker,
+                                    pedido,
+                                    geocodificarInversaGratis,
+                                    (datosActualizados, coordsNuevas) => {
+                                        ejecutarPostActualizacion(datosActualizados);
+                                        const ll = coordsNuevas || marker.getLatLng();
+                                        const paradaRef =
+                                            datosActualizados && !Array.isArray(datosActualizados)
+                                                ? datosActualizados
+                                                : pedido;
+                                        if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) {
+                                            abrirModalSugerirUbicacion(paradaRef, {
+                                                lat: Number(ll.lat),
+                                                lng: Number(ll.lng)
+                                            });
+                                        }
+                                    }
+                                ),
+                            onSuggestLocation: (paradaSel, posSel) => {
+                                const ll = marker.getLatLng() || posSel || posActual;
+                                abrirModalSugerirUbicacion(paradaSel || pedido, ll);
+                            },
+                            onCall: () => window.iniciarLlamadaAndroid(pedido.telefono || pedido.tel),
+                            onDelete: () => eliminarParadaProceso(marker, idParada, ejecutarPostActualizacion),
+                            onCopyGPS: () => {
+                                const ll = marker.getLatLng();
+                                if (ll && navigator.clipboard) {
+                                    const textoCoords = `${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`;
+                                    navigator.clipboard
+                                        .writeText(textoCoords)
+                                        .then(() =>
+                                            notificarMarcadorUI(`📋 Coordenadas copiadas: ${textoCoords}`, "success")
+                                        )
+                                        .catch(() => {});
+                                }
+                            },
+                            onReport: () => abrirModalGestionParada(pedido, sec),
+                            onExternalNav: () => abrirNavegacionExterna(pedido)
                         },
-                        onMove: () =>
-                            activarArrastreMarcador(marker, pedido, geocodificarInversaGratis, ejecutarPostActualizacion),
-                        onCall: () => window.iniciarLlamadaAndroid(pedido.telefono || pedido.tel),
-                        onDelete: () => eliminarParadaProceso(marker, idParada, ejecutarPostActualizacion),
-                        onCopyGPS: () => {
-                            const ll = marker.getLatLng();
-                            if (ll && navigator.clipboard) {
-                                const textoCoords = `${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`;
-                                navigator.clipboard
-                                    .writeText(textoCoords)
-                                    .then(() =>
-                                        notificarMarcadorUI(`📋 Coordenadas copiadas: ${textoCoords}`, "success")
-                                    )
-                                    .catch(() => {});
-                            }
-                        },
-                        onReport: () => abrirModalGestionParada(pedido, sec),
-                        onExternalNav: () => abrirNavegacionExterna(pedido)
-                    });
+                        { parada: pedido, modo: "pedido" }
+                    );
+
                     if (typeof window.overlayMenuActivo.addTo === "function") {
                         window.overlayMenuActivo.addTo(mapa);
                     } else if (typeof window.overlayMenuActivo.setMap === "function") {

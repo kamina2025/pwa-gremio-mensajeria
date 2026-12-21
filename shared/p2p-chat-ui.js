@@ -8,6 +8,7 @@
 
     const SUBCANALES_MENSAJERO = ["remitente", "destinatario"];
     const canalesPorSesion = new Map();
+    const promesasEnVueloPorSesion = new Map();
     const noLeidosPorSesion = new Map();
     const evidenciasPorHash = new Map();
     let contratoActualId = null;
@@ -294,10 +295,12 @@
         if (canal.estaConectado?.()) return true;
         const estado = canal.obtenerEstado?.();
         return (
+            estado === "P2P_CONECTADO" ||
             estado === "ESPERANDO_PAR_P2P" ||
             estado === "NEGOCIANDO_ICE_P2P" ||
             estado === "BUSCANDO_SENAL_MENSAJERO" ||
-            estado === "INICIANDO_P2P"
+            estado === "INICIANDO_P2P" ||
+            estado === "P2P_RECONECTANDO"
         );
     }
 
@@ -306,6 +309,7 @@
             if (entry.contratoNorm !== nuevoContratoNorm) {
                 global.MacondoP2PEvidencia?.cerrarCanalChatP2P(entry.contratoId, true, entry.subClave);
                 canalesPorSesion.delete(clave);
+                promesasEnVueloPorSesion.delete(clave);
                 noLeidosPorSesion.delete(clave);
             }
         }
@@ -476,9 +480,6 @@
         const subNorm = String(subClave || "").trim().toLowerCase();
         const claveSesion = construirClaveSesion(contratoId, subNorm);
 
-        let entry = canalesPorSesion.get(claveSesion);
-        let canal = entry?.canal || null;
-
         const cbMensaje = (msg) => {
             notificarMensajeEntrante(contratoId, subNorm, msg);
             if (typeof onMensaje === "function") onMensaje(msg, subNorm);
@@ -487,8 +488,27 @@
             if (typeof onEstado === "function") onEstado(est, subNorm);
         };
 
-        if (!esEstadoReutilizable(canal)) {
-            canal = await global.MacondoP2PEvidencia.iniciarCanalChatP2P({
+        const entry = canalesPorSesion.get(claveSesion);
+        if (entry?.canal && esEstadoReutilizable(entry.canal)) {
+            entry.canal.actualizarCallbacks?.({
+                onMensajeRecibido: cbMensaje,
+                onEstadoCambio: cbEstado
+            });
+            return entry.canal;
+        }
+
+        // Evita condiciones de carrera cuando se abre el chat/toast mientras ICE aún negocia
+        if (promesasEnVueloPorSesion.has(claveSesion)) {
+            const canalEnVuelo = await promesasEnVueloPorSesion.get(claveSesion);
+            canalEnVuelo?.actualizarCallbacks?.({
+                onMensajeRecibido: cbMensaje,
+                onEstadoCambio: cbEstado
+            });
+            return canalEnVuelo;
+        }
+
+        const promesa = (async () => {
+            const nuevoCanal = await global.MacondoP2PEvidencia.iniciarCanalChatP2P({
                 contratoId,
                 rolEnPedido,
                 canalSubClave: subNorm,
@@ -499,16 +519,17 @@
                 contratoId,
                 contratoNorm,
                 subClave: subNorm,
-                canal
+                canal: nuevoCanal
             });
-        } else {
-            canal.actualizarCallbacks?.({
-                onMensajeRecibido: cbMensaje,
-                onEstadoCambio: cbEstado
-            });
-        }
+            return nuevoCanal;
+        })();
 
-        return canal;
+        promesasEnVueloPorSesion.set(claveSesion, promesa);
+        try {
+            return await promesa;
+        } finally {
+            promesasEnVueloPorSesion.delete(claveSesion);
+        }
     }
 
     function obtenerIconoEstadoTab(contratoId, subClave) {
@@ -568,6 +589,7 @@
         const subClaveNorm = String(canalSubClave || (esMensajero ? "remitente" : "destinatario"))
             .trim()
             .toLowerCase();
+        const claveSesionVisible = construirClaveSesion(contratoId, subClaveNorm);
         const etiquetaSub = subClaveNorm ? ` · ${subClaveNorm.toUpperCase()}` : "";
 
         const htmlTabs = mostrarTabs
@@ -636,7 +658,7 @@
         }
         contratoActualId = contratoId;
         subClaveVisibleActual = subClaveNorm;
-        noLeidosPorSesion.set(construirClaveSesion(contratoId, subClaveNorm), 0);
+        noLeidosPorSesion.set(claveSesionVisible, 0);
 
         const manejarMensaje = (msg, subMsg) => {
             const esVisible =
@@ -719,11 +741,15 @@
             historial.forEach((m) => appendMensaje(m, subClaveNorm));
         }
 
+        const obtenerCanalVigente = () =>
+            canalesPorSesion.get(claveSesionVisible)?.canal || canalActivo;
+
         formEl.addEventListener("submit", (e) => {
             e.preventDefault();
             const txt = inputEl.value.trim();
-            if (!txt || !canalActivo) return;
-            const res = canalActivo.enviarTexto(txt);
+            const canal = obtenerCanalVigente();
+            if (!txt || !canal) return;
+            const res = canal.enviarTexto(txt);
             if (res?.ok && res.mensaje) {
                 appendMensaje(res.mensaje, subClaveNorm);
                 inputEl.value = "";
@@ -732,13 +758,14 @@
 
         fotoEl.addEventListener("change", async (e) => {
             const file = e.target.files?.[0];
-            if (!file || !canalActivo) return;
+            const canal = obtenerCanalVigente();
+            if (!file || !canal) return;
             try {
                 const ev = await global.MacondoP2PEvidencia.sellarYCompartirEvidenciaFoto(file, {
                     contratoId,
                     etapa: "CHAT_P2P"
                 });
-                const res = canalActivo.enviarTexto(
+                const res = canal.enviarTexto(
                     "Evidencia fotográfica enviada por WebTorrent P2P",
                     ev
                 );
@@ -759,6 +786,7 @@
             for (const [clave, entry] of Array.from(canalesPorSesion.entries())) {
                 global.MacondoP2PEvidencia?.cerrarCanalChatP2P(entry.contratoId, true, entry.subClave);
                 canalesPorSesion.delete(clave);
+                promesasEnVueloPorSesion.delete(clave);
                 noLeidosPorSesion.delete(clave);
             }
             canalVisibleActual = null;
@@ -778,6 +806,7 @@
             if (entry) {
                 global.MacondoP2PEvidencia?.cerrarCanalChatP2P(entry.contratoId, true, entry.subClave);
                 canalesPorSesion.delete(clave);
+                promesasEnVueloPorSesion.delete(clave);
                 noLeidosPorSesion.delete(clave);
             } else {
                 global.MacondoP2PEvidencia?.cerrarCanalChatP2P(
@@ -797,6 +826,7 @@
             if (entry.contratoNorm === idNorm) {
                 global.MacondoP2PEvidencia?.cerrarCanalChatP2P(entry.contratoId, true, entry.subClave);
                 canalesPorSesion.delete(clave);
+                promesasEnVueloPorSesion.delete(clave);
                 noLeidosPorSesion.delete(clave);
             }
         }

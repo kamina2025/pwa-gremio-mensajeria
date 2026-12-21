@@ -19,7 +19,6 @@ const dbStore = new IndexedStore();
 
 async function obtenerColeccionSegura(nombreAlmacen) {
   try {
-    // Solo usar obtenerParadasGuardadas() cuando se solicita explícitamente la colección de paradas
     if (nombreAlmacen === "paradas_rutas" && typeof obtenerParadasGuardadas === "function") {
       const res = await obtenerParadasGuardadas();
       if (Array.isArray(res) && res.length > 0) return res;
@@ -58,6 +57,7 @@ async function asegurarDependenciasPDF() {
     new Promise((resolve, reject) => {
       const existente = document.getElementById(id);
       if (existente) {
+        if (existente.dataset.cargado === "1") return resolve();
         existente.addEventListener("load", resolve, { once: true });
         existente.addEventListener("error", () => reject(new Error(`Error cargando ${url}`)), { once: true });
         return;
@@ -65,7 +65,10 @@ async function asegurarDependenciasPDF() {
       const script = document.createElement("script");
       script.id = id;
       script.src = url;
-      script.onload = resolve;
+      script.onload = () => {
+        script.dataset.cargado = "1";
+        resolve();
+      };
       script.onerror = () => reject(new Error(`No se pudo cargar la librería desde ${url}`));
       document.head.appendChild(script);
     });
@@ -103,27 +106,106 @@ async function precargarRecursosLienzo(contenedor) {
   );
 }
 
+function construirHtmlChecklistShopper(checklistShopper) {
+  if (!checklistShopper || !Array.isArray(checklistShopper.tareas) || checklistShopper.tareas.length === 0) {
+    return "";
+  }
+
+  const filas = checklistShopper.tareas
+    .map((t) => {
+      const estado = String(t.estadoItem || "PENDIENTE").toUpperCase();
+      const colorEstado =
+        estado === "COMPLETADO" ? "#2e7d32" : estado === "NOVEDAD" ? "#c62828" : "#f57c00";
+      const detalleNov =
+        estado === "NOVEDAD"
+          ? [t.motivoNovedad || "SIN_STOCK", t.notaNovedad || ""].filter(Boolean).join(": ")
+          : "—";
+
+      return `
+        <tr class="fila-parada-pdf">
+          <td style="padding:5px;border:1px solid #ddd;text-align:center;">#${escaparHTML(t.orden)}</td>
+          <td style="padding:5px;border:1px solid #ddd;">${escaparHTML(t.descripcion)}</td>
+          <td style="padding:5px;border:1px solid #ddd;text-align:center;font-weight:bold;color:${colorEstado};">${escaparHTML(estado)}</td>
+          <td style="padding:5px;border:1px solid #ddd;font-size:0.72rem;color:#444;">${escaparHTML(detalleNov)}</td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  return `
+    <section style="margin-bottom:12px;">
+      <div style="font-size:0.78rem;font-weight:bold;margin-bottom:4px;">
+        🛒 Checklist Shopper (${escaparHTML(checklistShopper.completados)}/${escaparHTML(checklistShopper.total)} completos${checklistShopper.conNovedad > 0 ? ` · ${escaparHTML(checklistShopper.conNovedad)} novedad` : ""}${checklistShopper.pendientes > 0 ? ` · ${escaparHTML(checklistShopper.pendientes)} pendiente` : ""})
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:0.76rem;">
+        <thead>
+          <tr style="background:#e9ecef;">
+            <th style="padding:5px;border:1px solid #dee2e6;width:8%;text-align:center;">#</th>
+            <th style="padding:5px;border:1px solid #dee2e6;width:42%;text-align:left;">Artículo / Tarea</th>
+            <th style="padding:5px;border:1px solid #dee2e6;width:18%;text-align:center;">Estado</th>
+            <th style="padding:5px;border:1px solid #dee2e6;width:32%;text-align:left;">Observación / Novedad</th>
+          </tr>
+        </thead>
+        <tbody>${filas}</tbody>
+      </table>
+    </section>
+  `;
+}
+
 function construirHtmlActaIndividual(acta) {
   const titulo = escaparHTML(acta.tituloTipo || obtenerEtiquetaTipoContrato(acta.tipoContrato));
   const rec = acta.evidencias?.recogidaOrigen || null;
   const ent = acta.evidencias?.entregaDestino || null;
   const novs = Array.isArray(acta.novedades) ? acta.novedades : [];
+  const chat = Array.isArray(acta.chatBitacora) ? acta.chatBitacora : [];
   const dur = acta.lineaTiempo?.duracionTotalMin != null ? `${acta.lineaTiempo.duracionTotalMin} min` : "N/D";
+  const bloqueShopper = construirHtmlChecklistShopper(acta.checklistShopper);
 
   const bloqueNovedades =
     novs.length > 0
       ? novs
-          .map(
-            (n, i) => `
+          .map((n, i) => {
+            const detallesExtra = [
+              n.nuevoTotal != null ? `Total: $${n.nuevoTotal.toLocaleString("es-CO")} COP` : "",
+              n.nuevoHonorario != null ? `Honorario: $${n.nuevoHonorario.toLocaleString("es-CO")} COP` : "",
+              n.distanciaKm ? `Distancia: ${n.distanciaKm} km` : "",
+              n.aprobadoPor ? `Aprobó: ${n.aprobadoPor}` : "",
+              n.firma ? `Estado/Firma: ${n.firma}` : ""
+            ]
+              .filter(Boolean)
+              .join(" · ");
+
+            return `
         <tr class="fila-parada-pdf">
-          <td style="padding:6px;border:1px solid #ddd;">#${i + 1} · ${escaparHTML(n.tipo)}</td>
-          <td style="padding:6px;border:1px solid #ddd;">${escaparHTML(n.motivo)}</td>
-          <td style="padding:6px;border:1px solid #ddd;">${escaparHTML(formatearFechaHora(n.fecha))}</td>
+          <td style="padding:6px;border:1px solid #ddd;vertical-align:top;">#${i + 1} · ${escaparHTML(n.tipo)}</td>
+          <td style="padding:6px;border:1px solid #ddd;vertical-align:top;">
+            <div>${escaparHTML(n.motivo)}</div>
+            ${detallesExtra ? `<div style="font-size:0.7rem;color:#444;margin-top:2px;">${escaparHTML(detallesExtra)}</div>` : ""}
+          </td>
+          <td style="padding:6px;border:1px solid #ddd;vertical-align:top;">${escaparHTML(formatearFechaHora(n.fecha))}</td>
+        </tr>
+      `;
+          })
+          .join("")
+      : `<tr><td colspan="3" style="padding:8px;border:1px solid #ddd;color:#555;text-align:center;">Sin novedades ni incidentes registrados.</td></tr>`;
+
+  const bloqueChat =
+    chat.length > 0
+      ? chat
+          .map(
+            (m) => `
+        <tr class="fila-parada-pdf">
+          <td style="padding:5px;border:1px solid #ddd;white-space:nowrap;">${escaparHTML(formatearFechaHora(m.ts))}</td>
+          <td style="padding:5px;border:1px solid #ddd;">${escaparHTML(m.rol || "CLIENTE")}${m.subClave ? ` · ${escaparHTML(m.subClave)}` : ""}</td>
+          <td style="padding:5px;border:1px solid #ddd;word-break:break-word;">
+            ${escaparHTML(m.texto || "")}
+            ${m.evidenciaSha256 ? `<div style="font-size:0.68rem;color:#666;">SHA-256: ${escaparHTML(String(m.evidenciaSha256).slice(0, 18))}...</div>` : ""}
+          </td>
         </tr>
       `
           )
           .join("")
-      : `<tr><td colspan="3" style="padding:8px;border:1px solid #ddd;color:#555;text-align:center;">Sin novedades ni incidentes registrados.</td></tr>`;
+      : `<tr><td colspan="3" style="padding:8px;border:1px solid #ddd;color:#555;text-align:center;">Sin mensajes registrados en el chat P2P local.</td></tr>`;
 
   return `
     <div style="background:#ffffff;color:#000000;">
@@ -162,15 +244,28 @@ function construirHtmlActaIndividual(acta) {
         <div><strong>Destino (Entrega):</strong> SHA-256: ${escaparHTML(ent?.sha256 || "No registrada")}<br>${ent?.magnetURI ? `Magnet: ${escaparHTML(ent.magnetURI)}` : ""}</div>
       </section>
 
+      ${bloqueShopper}
+
       <table style="width:100%;border-collapse:collapse;font-size:0.78rem;margin-bottom:12px;">
         <thead>
           <tr style="background:#e9ecef;">
             <th style="padding:6px;border:1px solid #dee2e6;text-align:left;width:24%;">Tipo</th>
-            <th style="padding:6px;border:1px solid #dee2e6;text-align:left;width:50%;">Detalle de Novedad / Incidente</th>
-            <th style="padding:6px;border:1px solid #dee2e6;text-align:left;width:26%;">Fecha</th>
+            <th style="padding:6px;border:1px solid #dee2e6;text-align:left;width:52%;">Detalle de Novedad / Ajuste</th>
+            <th style="padding:6px;border:1px solid #dee2e6;text-align:left;width:24%;">Fecha</th>
           </tr>
         </thead>
         <tbody>${bloqueNovedades}</tbody>
+      </table>
+
+      <table style="width:100%;border-collapse:collapse;font-size:0.74rem;margin-bottom:12px;">
+        <thead>
+          <tr style="background:#e9ecef;">
+            <th style="padding:5px;border:1px solid #dee2e6;text-align:left;width:26%;">Fecha / Hora</th>
+            <th style="padding:5px;border:1px solid #dee2e6;text-align:left;width:22%;">Canal / Rol</th>
+            <th style="padding:5px;border:1px solid #dee2e6;text-align:left;width:52%;">Mensaje P2P</th>
+          </tr>
+        </thead>
+        <tbody>${bloqueChat}</tbody>
       </table>
 
       <footer style="margin-top:14px;border-top:1px dashed #ccc;padding-top:8px;font-size:0.7rem;color:#666;display:flex;justify-content:space-between;">

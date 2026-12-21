@@ -11,6 +11,7 @@ import {
 import { registrarCoordenadaVerificada } from "./cliente-geocode-db.js";
 
 const CALI_CENTRO = [3.4372, -76.5225];
+const ZOOM_CRUCE_EXACTO = 18;
 
 let mapaVerificacion = null;
 let marcadorOrigen = null;
@@ -20,19 +21,64 @@ let callbackTarifa = null;
 let controladorOsrmActivo = null;
 let ticketRenderMapa = 0;
 
-function persistirAjustePinLocal(tipoPunto, latFixed, lonFixed) {
-    const inputId = tipoPunto === "ORIGEN" ? "comun-origen" : "comun-destino";
-    const inputEl = document.getElementById(inputId);
-    const direccion = inputEl?.value?.trim();
-    if (!direccion) return;
+// Seguimiento de precisión y confirmación explícita Pin vs. Dirección
+const coordsInicialesGeo = { ORIGEN: null, DESTINO: null };
+const confirmacionPuntos = { ORIGEN: false, DESTINO: false };
+const estadoGuardadoPin = { ORIGEN: "", DESTINO: "" };
 
-    registrarCoordenadaVerificada({
+function calcularDistanciaMetros(a, b) {
+    if (!a || !b) return 0;
+    const R = 6371000;
+    const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+    const dLon = ((b.lon - a.lon) * Math.PI) / 180;
+    const lat1 = (a.lat * Math.PI) / 180;
+    const lat2 = (b.lat * Math.PI) / 180;
+    const h =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+    return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+
+async function persistirAjustePinFirebase(tipoPunto, latFixed, lonFixed) {
+    const inputId = tipoPunto === "ORIGEN" ? "comun-origen" : "comun-destino";
+    const logId = tipoPunto === "ORIGEN" ? "geo-log-origen" : "geo-log-destino";
+    const inputEl = document.getElementById(inputId);
+    const logEl = document.getElementById(logId);
+    const direccion = inputEl?.value?.trim();
+
+    if (!direccion) {
+        estadoGuardadoPin[tipoPunto] = "⚠️ Falta texto de dirección";
+        renderizarPanelConfirmacion();
+        return false;
+    }
+
+    estadoGuardadoPin[tipoPunto] = "☁️ Guardando en Firebase...";
+    renderizarPanelConfirmacion();
+
+    const okFirebase = await registrarCoordenadaVerificada({
         direccion,
         estructura: obtenerEstructuraDesdeInput(inputEl) || {},
         lat: latFixed,
         lng: lonFixed,
         fuente: "PIN_CLIENTE"
     });
+
+    if (okFirebase) {
+        estadoGuardadoPin[tipoPunto] = "✅ Guardado en Firebase";
+        if (logEl) {
+            logEl.textContent = `✅ Pin ${tipoPunto === "ORIGEN" ? "A" : "B"} guardado en Firebase (${latFixed}, ${lonFixed})`;
+            logEl.style.color = "var(--chlorophyll, #00ff88)";
+        }
+    } else {
+        estadoGuardadoPin[tipoPunto] = "💾 Guardado local (sin red)";
+        if (logEl) {
+            logEl.textContent = `📍 Pin ${tipoPunto === "ORIGEN" ? "A" : "B"} ajustado en caché local (${latFixed}, ${lonFixed})`;
+            logEl.style.color = "var(--solar-amber, #ffd166)";
+        }
+    }
+
+    renderizarPanelConfirmacion();
+    return okFirebase;
 }
 
 async function asegurarLeafletCargado() {
@@ -78,7 +124,7 @@ function asegurarContenedorMapaDOM() {
 
     wrapper.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; background:rgba(0,0,0,0.35); font-size:0.78rem;">
-            <span id="estado-mapa-verificacion" style="color:#ffd166;">🗺️ Verifica tus pines (arrastra si es necesario ajustar)</span>
+            <span id="estado-mapa-verificacion" style="color:#ffd166;">🗺️ Toca un pin para acercar al cruce o arrastra para ajustar</span>
             <button type="button" id="btn-forzar-geocoding-mapa" class="btn-pill-accion" style="padding:4px 8px; font-size:0.72rem;">
                 🔄 Ubicar direcciones
             </button>
@@ -98,9 +144,137 @@ function asegurarContenedorMapaDOM() {
 function crearPinIconoHTML(letra, colorHex) {
     return window.L.divIcon({
         className: "pin-macondo-cliente",
-        html: `<div style="background:${colorHex}; color:#0b0f0e; font-weight:800; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:2px solid #ffffff; box-shadow:0 2px 8px rgba(0,0,0,0.65); font-size:13px;">${letra}</div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14]
+        html: `<div style="background:${colorHex}; color:#0b0f0e; font-weight:800; width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:2px solid #ffffff; box-shadow:0 2px 10px rgba(0,0,0,0.7); font-size:13px; cursor:grab;">${letra}</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+    });
+}
+
+function enfocarCruceEnMapa(tipoPunto) {
+    const coords = tipoPunto === "ORIGEN" ? estadoCliente.coordsOrigen : estadoCliente.coordsDestino;
+    if (!mapaVerificacion || !coords) return;
+
+    mapaVerificacion.flyTo([coords.lat, coords.lon], ZOOM_CRUCE_EXACTO, {
+        animate: true,
+        duration: 0.6
+    });
+
+    const marcador = tipoPunto === "ORIGEN" ? marcadorOrigen : marcadorDestino;
+    if (marcador) marcador.openPopup();
+}
+
+function encuadrarAmbosPines() {
+    if (!mapaVerificacion) return;
+    const bounds = [];
+    if (estadoCliente.coordsOrigen) bounds.push([estadoCliente.coordsOrigen.lat, estadoCliente.coordsOrigen.lon]);
+    if (estadoCliente.coordsDestino) bounds.push([estadoCliente.coordsDestino.lat, estadoCliente.coordsDestino.lon]);
+
+    if (bounds.length === 2) {
+        mapaVerificacion.fitBounds(bounds, { padding: [35, 35], maxZoom: 16 });
+    } else if (bounds.length === 1) {
+        mapaVerificacion.setView(bounds[0], 16);
+    }
+}
+
+function renderizarPanelConfirmacion() {
+    const canvas = document.getElementById("mapa-verificacion-cliente");
+    if (!canvas) return;
+
+    let contenedor = document.getElementById("panel-confirmacion-pines");
+    if (!contenedor) {
+        contenedor = document.createElement("div");
+        contenedor.id = "panel-confirmacion-pines";
+        canvas.insertAdjacentElement("afterend", contenedor);
+    }
+
+    const dirA = document.getElementById("comun-origen")?.value.trim() || "Sin dirección";
+    const dirB = document.getElementById("comun-destino")?.value.trim() || "Sin dirección";
+    const cA = estadoCliente.coordsOrigen;
+    const cB = estadoCliente.coordsDestino;
+
+    const deltaA = cA && coordsInicialesGeo.ORIGEN ? calcularDistanciaMetros(coordsInicialesGeo.ORIGEN, cA) : 0;
+    const deltaB = cB && coordsInicialesGeo.DESTINO ? calcularDistanciaMetros(coordsInicialesGeo.DESTINO, cB) : 0;
+
+    contenedor.innerHTML = `
+        <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; font-size:0.78rem;">
+            <label style="display:flex; align-items:flex-start; gap:8px; background:#0d231c; border:1px solid ${confirmacionPuntos.ORIGEN ? "#00ff88" : "#24473a"}; padding:8px 10px; border-radius:8px; cursor:pointer;">
+                <input type="checkbox" id="chk-confirmar-pin-a" ${confirmacionPuntos.ORIGEN ? "checked" : ""} ${!cA ? "disabled" : ""} style="margin-top:2px;" />
+                <span style="flex:1;">
+                    <strong style="color:#ffd166;">Pin A (Origen):</strong> ${dirA}<br>
+                    <small style="color:#8faea2;">
+                        ${cA ? `(${cA.lat}, ${cA.lon}) · Ajuste: ${deltaA} m` : "Pendiente por ubicar"}
+                        ${estadoGuardadoPin.ORIGEN ? ` · ${estadoGuardadoPin.ORIGEN}` : ""}
+                    </small>
+                </span>
+            </label>
+
+            <label style="display:flex; align-items:flex-start; gap:8px; background:#0d231c; border:1px solid ${confirmacionPuntos.DESTINO ? "#00ff88" : "#24473a"}; padding:8px 10px; border-radius:8px; cursor:pointer;">
+                <input type="checkbox" id="chk-confirmar-pin-b" ${confirmacionPuntos.DESTINO ? "checked" : ""} ${!cB ? "disabled" : ""} style="margin-top:2px;" />
+                <span style="flex:1;">
+                    <strong style="color:#00ff88;">Pin B (Entrega):</strong> ${dirB}<br>
+                    <small style="color:#8faea2;">
+                        ${cB ? `(${cB.lat}, ${cB.lon}) · Ajuste: ${deltaB} m` : "Pendiente por ubicar"}
+                        ${estadoGuardadoPin.DESTINO ? ` · ${estadoGuardadoPin.DESTINO}` : ""}
+                    </small>
+                </span>
+            </label>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" id="btn-zoom-cruce-a" style="flex:1; padding:6px 4px; border-radius:6px; border:1px solid #ffd166; background:transparent; color:#ffd166; font-size:0.74rem; cursor:pointer;" ${!cA ? "disabled" : ""}>🔍 Cruce A</button>
+                <button type="button" id="btn-zoom-cruce-b" style="flex:1; padding:6px 4px; border-radius:6px; border:1px solid #00ff88; background:transparent; color:#00ff88; font-size:0.74rem; cursor:pointer;" ${!cB ? "disabled" : ""}>🔍 Cruce B</button>
+                <button type="button" id="btn-ver-ruta-ab" style="flex:1; padding:6px 4px; border-radius:6px; border:1px solid #4cc9f0; background:transparent; color:#4cc9f0; font-size:0.74rem; cursor:pointer;">🗺️ Ver A ↔ B</button>
+            </div>
+        </div>
+    `;
+
+    document.getElementById("chk-confirmar-pin-a")?.addEventListener("change", (e) => {
+        confirmacionPuntos.ORIGEN = e.target.checked;
+        actualizarEstadoBotonConfirmar();
+        renderizarPanelConfirmacion();
+    });
+    document.getElementById("chk-confirmar-pin-b")?.addEventListener("change", (e) => {
+        confirmacionPuntos.DESTINO = e.target.checked;
+        actualizarEstadoBotonConfirmar();
+        renderizarPanelConfirmacion();
+    });
+    document.getElementById("btn-zoom-cruce-a")?.addEventListener("click", () => enfocarCruceEnMapa("ORIGEN"));
+    document.getElementById("btn-zoom-cruce-b")?.addEventListener("click", () => enfocarCruceEnMapa("DESTINO"));
+    document.getElementById("btn-ver-ruta-ab")?.addEventListener("click", encuadrarAmbosPines);
+
+    actualizarEstadoBotonConfirmar();
+}
+
+function actualizarEstadoBotonConfirmar() {
+    const btn = document.getElementById("btn-confirmar-pines-cotizar");
+    if (!btn) return;
+    const listo = confirmacionPuntos.ORIGEN && confirmacionPuntos.DESTINO;
+    btn.disabled = !listo;
+    btn.style.opacity = listo ? "1" : "0.55";
+}
+
+function vincularEventosMarcador(marcador, tipoPunto) {
+    // 1. Click sobre el pin -> Zoom automático hasta ver el cruce exacto
+    marcador.on("click", () => {
+        enfocarCruceEnMapa(tipoPunto);
+    });
+
+    // 2. Drag & Drop -> Actualiza coords, guarda en Firebase RTDB y recalcula ruta sin perder el zoom
+    marcador.on("dragend", (e) => {
+        const pos = e.target.getLatLng();
+        const latFixed = Number(pos.lat.toFixed(6));
+        const lonFixed = Number(pos.lng.toFixed(6));
+
+        if (tipoPunto === "ORIGEN") {
+            estadoCliente.coordsOrigen = { lat: latFixed, lon: lonFixed };
+            confirmacionPuntos.ORIGEN = true;
+        } else {
+            estadoCliente.coordsDestino = { lat: latFixed, lon: lonFixed };
+            confirmacionPuntos.DESTINO = true;
+        }
+
+        persistirAjustePinFirebase(tipoPunto, latFixed, lonFixed);
+        actualizarMapaVerificacionCliente({ mantenerZoom: true });
+        if (typeof callbackTarifa === "function") callbackTarifa();
     });
 }
 
@@ -145,7 +319,7 @@ async function trazarPolilineaOSRM(coordsA, coordsB, ticketActual) {
     }).addTo(mapaVerificacion);
 }
 
-export async function actualizarMapaVerificacionCliente() {
+export async function actualizarMapaVerificacionCliente({ mantenerZoom = false } = {}) {
     const ticketActual = ++ticketRenderMapa;
     const wrapper = asegurarContenedorMapaDOM();
     if (!wrapper) return;
@@ -173,34 +347,18 @@ export async function actualizarMapaVerificacionCliente() {
 
     const cOrig = estadoCliente.coordsOrigen;
     const cDest = estadoCliente.coordsDestino;
-    const bounds = [];
 
     if (cOrig && typeof cOrig.lat === "number" && typeof cOrig.lon === "number") {
-        bounds.push([cOrig.lat, cOrig.lon]);
+        if (!coordsInicialesGeo.ORIGEN) coordsInicialesGeo.ORIGEN = { lat: cOrig.lat, lon: cOrig.lon };
+
         if (!marcadorOrigen) {
             marcadorOrigen = window.L.marker([cOrig.lat, cOrig.lon], {
                 draggable: true,
                 icon: crearPinIconoHTML("A", "#ffd166")
             })
                 .addTo(mapaVerificacion)
-                .bindPopup("📦 Punto de Recogida (Arrastra para ajustar)");
-
-            marcadorOrigen.on("dragend", (e) => {
-                const pos = e.target.getLatLng();
-                const latFixed = Number(pos.lat.toFixed(6));
-                const lonFixed = Number(pos.lng.toFixed(6));
-
-                estadoCliente.coordsOrigen = { lat: latFixed, lon: lonFixed };
-                const logOrig = document.getElementById("geo-log-origen");
-                if (logOrig) {
-                    logOrig.textContent = `📍 Pin recogida ajustado (${latFixed}, ${lonFixed})`;
-                    logOrig.style.color = "var(--chlorophyll)";
-                }
-
-                persistirAjustePinLocal("ORIGEN", latFixed, lonFixed);
-                actualizarMapaVerificacionCliente();
-                if (typeof callbackTarifa === "function") callbackTarifa();
-            });
+                .bindPopup("📦 <b>Punto A · Recogida</b><br>Arrastra hasta la esquina exacta");
+            vincularEventosMarcador(marcadorOrigen, "ORIGEN");
         } else {
             marcadorOrigen.setLatLng([cOrig.lat, cOrig.lon]);
         }
@@ -210,31 +368,16 @@ export async function actualizarMapaVerificacionCliente() {
     }
 
     if (cDest && typeof cDest.lat === "number" && typeof cDest.lon === "number") {
-        bounds.push([cDest.lat, cDest.lon]);
+        if (!coordsInicialesGeo.DESTINO) coordsInicialesGeo.DESTINO = { lat: cDest.lat, lon: cDest.lon };
+
         if (!marcadorDestino) {
             marcadorDestino = window.L.marker([cDest.lat, cDest.lon], {
                 draggable: true,
                 icon: crearPinIconoHTML("B", "#00ff88")
             })
                 .addTo(mapaVerificacion)
-                .bindPopup("🏁 Punto de Entrega (Arrastra para ajustar)");
-
-            marcadorDestino.on("dragend", (e) => {
-                const pos = e.target.getLatLng();
-                const latFixed = Number(pos.lat.toFixed(6));
-                const lonFixed = Number(pos.lng.toFixed(6));
-
-                estadoCliente.coordsDestino = { lat: latFixed, lon: lonFixed };
-                const logDest = document.getElementById("geo-log-destino");
-                if (logDest) {
-                    logDest.textContent = `📍 Pin entrega ajustado (${latFixed}, ${lonFixed})`;
-                    logDest.style.color = "var(--chlorophyll)";
-                }
-
-                persistirAjustePinLocal("DESTINO", latFixed, lonFixed);
-                actualizarMapaVerificacionCliente();
-                if (typeof callbackTarifa === "function") callbackTarifa();
-            });
+                .bindPopup("🏁 <b>Punto B · Entrega</b><br>Arrastra hasta la esquina exacta");
+            vincularEventosMarcador(marcadorDestino, "DESTINO");
         } else {
             marcadorDestino.setLatLng([cDest.lat, cDest.lon]);
         }
@@ -247,7 +390,7 @@ export async function actualizarMapaVerificacionCliente() {
         await trazarPolilineaOSRM(cOrig, cDest, ticketActual);
         const labelEstado = document.getElementById("estado-mapa-verificacion");
         if (labelEstado) {
-            labelEstado.textContent = "✅ Ruta trazada · Arrastra pin A o B si deseas afinar la esquina";
+            labelEstado.textContent = "✅ Ruta trazada · Toca un pin para zoom al cruce o arrastra para ajustar";
             labelEstado.style.color = "#00ff88";
         }
     } else if (polilineaTrayecto) {
@@ -255,12 +398,8 @@ export async function actualizarMapaVerificacionCliente() {
         polilineaTrayecto = null;
     }
 
-    if (bounds.length === 2) {
-        mapaVerificacion.fitBounds(bounds, { padding: [35, 35], maxZoom: 16 });
-    } else if (bounds.length === 1) {
-        mapaVerificacion.setView(bounds[0], 16);
-    }
-
+    if (!mantenerZoom) encuadrarAmbosPines();
+    renderizarPanelConfirmacion();
     setTimeout(() => mapaVerificacion && mapaVerificacion.invalidateSize(), 150);
 }
 
@@ -287,7 +426,7 @@ export async function sincronizarDireccionesConMapa(forzar = false) {
         if (res) {
             if (logEl) {
                 logEl.textContent = `🌿 Ubicado (${res.fuente}): ${res.queryUsada}`;
-                logEl.style.color = "var(--chlorophyll)";
+                logEl.style.color = "var(--chlorophyll, #00ff88)";
             }
             return { lat: res.lat, lon: res.lon };
         }
@@ -296,31 +435,43 @@ export async function sincronizarDireccionesConMapa(forzar = false) {
 
     if (dirOrigen && (forzar || !estadoCliente.coordsOrigen)) {
         if (forzar) estadoCliente.coordsOrigen = null;
+        estadoGuardadoPin.ORIGEN = "";
+        confirmacionPuntos.ORIGEN = false;
         if (logOrig) {
             logOrig.textContent = "🧭 Ubicando esquina exacta de recogida...";
-            logOrig.style.color = "var(--solar-amber)";
+            logOrig.style.color = "var(--solar-amber, #ffd166)";
         }
         const coordsOrig = await resolverCampo(inputOrig, dirOrigen, logOrig);
         if (coordsOrig) {
             estadoCliente.coordsOrigen = coordsOrig;
-        } else if (logOrig) {
-            logOrig.textContent = "⚠️ Cruce no hallado; arrastra el pin A manualmente en el mapa.";
-            logOrig.style.color = "var(--danger-coral)";
+            coordsInicialesGeo.ORIGEN = { ...coordsOrig };
+        } else {
+            coordsInicialesGeo.ORIGEN = null;
+            if (logOrig) {
+                logOrig.textContent = "⚠️ Cruce no hallado; arrastra el pin A manualmente en el mapa.";
+                logOrig.style.color = "var(--danger-coral, #ff6b6b)";
+            }
         }
     }
 
     if (dirDestino && (forzar || !estadoCliente.coordsDestino)) {
         if (forzar) estadoCliente.coordsDestino = null;
+        estadoGuardadoPin.DESTINO = "";
+        confirmacionPuntos.DESTINO = false;
         if (logDest) {
             logDest.textContent = "🧭 Ubicando esquina exacta de entrega...";
-            logDest.style.color = "var(--solar-amber)";
+            logDest.style.color = "var(--solar-amber, #ffd166)";
         }
         const coordsDest = await resolverCampo(inputDest, dirDestino, logDest);
         if (coordsDest) {
             estadoCliente.coordsDestino = coordsDest;
-        } else if (logDest) {
-            logDest.textContent = "⚠️ Cruce no hallado; arrastra el pin B manualmente en el mapa.";
-            logDest.style.color = "var(--danger-coral)";
+            coordsInicialesGeo.DESTINO = { ...coordsDest };
+        } else {
+            coordsInicialesGeo.DESTINO = null;
+            if (logDest) {
+                logDest.textContent = "⚠️ Cruce no hallado; arrastra el pin B manualmente en el mapa.";
+                logDest.style.color = "var(--danger-coral, #ff6b6b)";
+            }
         }
     }
 

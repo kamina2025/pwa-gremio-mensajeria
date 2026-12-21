@@ -1,6 +1,6 @@
 /**
- * PROTOCOLO MACONDO - CIERRE CRIPTOGRÁFICO (TOKEN PGP + TESTIGO ÓPTICO SHA-256 + CANDADO TRANSFERENCIA)
- * Ubicación: D:\Proyectos Kevin\Nueva carpeta\htdocs\pwa-gremio-mensajeria\pwa-mensajero\modulos\rutas\pedido-hud\pedido-cierre-crypto.js
+ * PROTOCOLO MACONDO - CIERRE CRIPTOGRÁFICO (TOKEN PGP + TESTIGO ÓPTICO SHA-256 + MAGNET P2P + CANDADO TRANSFERENCIA)
+ * Ubicación: pwa-mensajero/modulos/rutas/pedido-hud/pedido-cierre-crypto.js
  */
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../../mensajero-persistencia.js";
@@ -20,6 +20,8 @@ let evidenciaCierreActiva = {
     contratoId: null,
     fotoBase64: null,
     hashSha256: null,
+    magnetURI: "",
+    infoHash: "",
     nombreArchivo: null,
     capturadaEn: null
 };
@@ -30,8 +32,120 @@ function normalizarBase(id) {
     return String(id || "")
         .trim()
         .replace(/^#+/, "")
-        .replace(/-(INICIO|FINAL)$/i, "")
+        .replace(/-(INICIO|FINAL|REC|ENT)$/i, "")
         .toUpperCase();
+}
+
+function normalizarIdStorage(contratoId) {
+    return String(contratoId || "")
+        .trim()
+        .replace(/-(INICIO|FINAL|REC|ENT)$/i, "")
+        .toUpperCase();
+}
+
+function guardarEvidenciaEntregaLocal(contratoId, evidencia) {
+    const idLimpio = normalizarIdStorage(contratoId);
+    if (!idLimpio || !evidencia) return;
+    try {
+        localStorage.setItem(`MACONDO_FOTO_ENTREGA_${idLimpio}`, JSON.stringify(evidencia));
+    } catch {
+        /* ignorar si se supera cuota */
+    }
+}
+
+function extraerCodigoMcnDeConfirmacion(confirmadoPor, remoto = null) {
+    const actaDest = remoto?.actaRecepcionDestinatario || null;
+    const candidatos = [
+        actaDest?.receptorCodigoMcn,
+        actaDest?.destinatarioCodigoMcn,
+        actaDest?.emisor_codigo,
+        actaDest?.codigoMcn,
+        actaDest?.codigo,
+        actaDest?.id_firma_nodal,
+        actaDest?.mcn,
+        actaDest?.firma?.emisor_codigo,
+        actaDest?.receptor?.codigoMcn,
+        confirmadoPor?.codigoMcn,
+        confirmadoPor?.codigo,
+        confirmadoPor?.id_firma_nodal,
+        confirmadoPor?.receptor_codigo,
+        confirmadoPor?.mcn,
+        typeof confirmadoPor === "string" ? confirmadoPor : "",
+        remoto?.receptorCodigoMcn,
+        remoto?.destinatarioCodigoMcn,
+        remoto?.codigoMcnDestinatario,
+        remoto?.destinatarioMcn,
+        remoto?.receptorMcn,
+        remoto?.codigoReceptor,
+        remoto?.confirmacionDestinatario?.codigoMcn,
+        remoto?.confirmacionReceptor?.codigoMcn,
+        remoto?.firmaDestinatario?.emisor_codigo,
+        remoto?.firmaReceptor?.emisor_codigo,
+        remoto?.handshakePgp?.receptor_codigo,
+        remoto?.handshakePgp?.destinatario_codigo
+    ];
+
+    for (const c of candidatos) {
+        const val = String(c || "").trim().toUpperCase();
+        if (val.startsWith("MCN-")) return val;
+    }
+
+    try {
+        const bloqueConfirm = JSON.stringify({
+            actaRecepcionDestinatario: actaDest,
+            confirmadoPor: confirmadoPor || null,
+            confirmacion: remoto?.confirmacionDestinatario || remoto?.confirmacionReceptor || null,
+            receptor: remoto?.receptor || null
+        });
+        const match = bloqueConfirm.match(/MCN-[A-Z0-9]{6,12}/i);
+        if (match) return match[0].toUpperCase();
+    } catch {
+        /* ignorar */
+    }
+
+    return "";
+}
+
+function construirResumenPgpRespaldo({ ctx, verifDestinatario, tokenValidado, hashSha256 }) {
+    const actaDest =
+        verifDestinatario?.confirmadoPor && typeof verifDestinatario.confirmadoPor === "object"
+            ? verifDestinatario.confirmadoPor
+            : null;
+    const firma = actaDest?.firma_criptografica || actaDest?.firma || "";
+    const selloPublico = actaDest?.sello_publico || "";
+    const receptorCodigo =
+        verifDestinatario?.receptorCodigoMcn ||
+        actaDest?.destinatarioCodigoMcn ||
+        actaDest?.emisor_codigo ||
+        "";
+
+    let mensajeroCodigo =
+        ctx?.paradaEntrega?.mensajeroCodigoMcn ||
+        ctx?.paradaRecogida?.mensajeroCodigoMcn ||
+        "";
+    if (!mensajeroCodigo) {
+        try {
+            const ced = JSON.parse(localStorage.getItem("MACONDO_MI_CEDULA") || "null");
+            mensajeroCodigo = ced?.codigo || ced?.id_firma_nodal || "";
+        } catch {
+            /* ignorar */
+        }
+    }
+
+    if (!firma && !selloPublico) return null;
+
+    return {
+        ok: true,
+        estado: actaDest?.tieneCarnePGP ? "VERIFICADO_ECDSA" : "FIRMADO_LOCAL",
+        algoritmo: "ECDSA-P256",
+        firma_criptografica: firma,
+        sello_publico: selloPublico,
+        hashSha256: hashSha256 || "",
+        tokenValidado: tokenValidado || "",
+        emisor_codigo: mensajeroCodigo || "",
+        receptor_codigo: receptorCodigo || "",
+        fecha: actaDest?.fechaEntrega || new Date().toISOString()
+    };
 }
 
 export function obtenerEvidenciaContrato(contratoId) {
@@ -40,6 +154,8 @@ export function obtenerEvidenciaContrato(contratoId) {
             contratoId,
             fotoBase64: null,
             hashSha256: null,
+            magnetURI: "",
+            infoHash: "",
             nombreArchivo: null,
             capturadaEn: null
         };
@@ -52,6 +168,8 @@ export function limpiarEvidenciaContrato() {
         contratoId: null,
         fotoBase64: null,
         hashSha256: null,
+        magnetURI: "",
+        infoHash: "",
         nombreArchivo: null,
         capturadaEn: null
     };
@@ -115,7 +233,7 @@ export async function procesarFotoEntregaObligatoria(inputEl) {
     const estadoEl = document.getElementById("hud-estado-foto-cierre");
     if (estadoEl) {
         estadoEl.style.color = "#00e5ff";
-        estadoEl.textContent = "Calculando huella SHA-256 y comprimiendo testigo óptico...";
+        estadoEl.textContent = "Calculando huella SHA-256, Magnet P2P y comprimiendo testigo óptico...";
     }
 
     try {
@@ -125,13 +243,42 @@ export async function procesarFotoEntregaObligatoria(inputEl) {
             optimizarImagenABase64(file, 1024, 0.78)
         ]);
 
+        let evidenciaP2P = null;
+        if (typeof window.MacondoP2PEvidencia?.sellarYCompartirEvidenciaFoto === "function") {
+            try {
+                evidenciaP2P = await window.MacondoP2PEvidencia.sellarYCompartirEvidenciaFoto(file, {
+                    contratoId: ctx.contratoId,
+                    etapa: "ENTREGA_DESTINO"
+                });
+            } catch (e) {
+                console.warn("⚠️ [ACTA_MAGNET_ENTREGA]: Continuando con SHA-256 local:", e);
+            }
+        }
+
+        const hashFinal = evidenciaP2P?.sha256
+            ? `SHA256:${String(evidenciaP2P.sha256).replace(/^SHA256:/i, "").toUpperCase()}`
+            : hashSha256;
+
+        const capturadaEn = new Date().toISOString();
+
         evidenciaCierreActiva = {
             contratoId: ctx.contratoId,
             fotoBase64,
-            hashSha256,
-            nombreArchivo: file.name || "evidencia_entrega.jpg",
-            capturadaEn: new Date().toISOString()
+            hashSha256: hashFinal,
+            magnetURI: evidenciaP2P?.magnetURI || "",
+            infoHash: evidenciaP2P?.infoHash || "",
+            nombreArchivo: file.name || `${ctx.contratoId}-entrega.jpg`,
+            capturadaEn
         };
+
+        guardarEvidenciaEntregaLocal(ctx.contratoId, {
+            sha256: hashFinal,
+            hashSha256: hashFinal,
+            magnetURI: evidenciaCierreActiva.magnetURI,
+            infoHash: evidenciaCierreActiva.infoHash,
+            ts: capturadaEn,
+            capturadaEn
+        });
 
         await window.refrescarModalModoPedido?.();
     } catch (err) {
@@ -164,7 +311,7 @@ async function resolverTokenEsperadoContrato(ctx) {
     return null;
 }
 
-async function validarTokenYPGPCliente(ctx, valorIngresado) {
+async function validarTokenYPGPCliente(ctx, valorIngresado, receptorCodigoMcn = "") {
     const limpio = String(valorIngresado || "").trim().toUpperCase();
     if (!limpio) {
         return { ok: false, error: "Debes ingresar el Token de Cierre (MCD-XXXXX-SIG) o firma PGP del cliente." };
@@ -215,7 +362,13 @@ async function validarTokenYPGPCliente(ctx, valorIngresado) {
                 pedido: parada,
                 fase: "ENTREGA",
                 contraparte: {
-                    codigo: parada?.emisorCodigoMcn || parada?.firmaPgpContrato?.emisor_codigo || "CLIENTE_P2P",
+                    codigo:
+                        receptorCodigoMcn ||
+                        parada?.destinatarioCodigoMcn ||
+                        parada?.receptorCodigoMcn ||
+                        parada?.emisorCodigoMcn ||
+                        parada?.firmaPgpContrato?.emisor_codigo ||
+                        "CLIENTE_P2P",
                     nombre: parada?.destinatario || "Destinatario",
                     rol: "VECINO",
                     firmaPgp: parada?.firmaPgpContrato?.firma_criptografica || limpio
@@ -251,6 +404,14 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
     const paradas = await obtenerParadasGuardadas();
     const idContratoNorm = normalizarBase(ctx.contratoId);
 
+    const evidenciaEntregaObj = {
+        sha256: evidenciaFinal.hashSha256,
+        hashSha256: evidenciaFinal.hashSha256,
+        magnetURI: evidenciaFinal.magnetURI || "",
+        infoHash: evidenciaFinal.infoHash || "",
+        capturadaEn: evidenciaFinal.capturadaEn || ahora
+    };
+
     const actualizadas = paradas.map((p) => {
         if (normalizarBase(p.contratoId || p.id) !== idContratoNorm) return p;
         return {
@@ -261,7 +422,11 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
             fechaFinalizacion: ahora,
             ultimaActualizacion: ahora,
             testigoOpticoEntrega: evidenciaFinal.hashSha256,
+            evidenciaEntrega: evidenciaEntregaObj,
             tokenCierreValidado: evidenciaFinal.tokenValidado,
+            receptorCodigoMcn: evidenciaFinal.receptorCodigoMcn || p.receptorCodigoMcn || "",
+            destinatarioCodigoMcn: evidenciaFinal.receptorCodigoMcn || p.destinatarioCodigoMcn || "",
+            handshakePgp: evidenciaFinal.resumenPgp || p.handshakePgp || null,
             coordenadasEntrega: evidenciaFinal.gpsEntrega,
             registroOperaciones: {
                 ...(p.registroOperaciones || {}),
@@ -280,7 +445,7 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
             faseActual: "ENTREGA_COMPLETADA",
             tokenCierreValidado: evidenciaFinal.tokenValidado,
             testigoOpticoEntrega: evidenciaFinal.hashSha256,
-            fotoEntregaBase64: evidenciaFinal.fotoBase64,
+            evidenciaEntrega: evidenciaEntregaObj,
             gpsEntrega: evidenciaFinal.gpsEntrega,
             verificacionTransferenciaBancaria: evidenciaFinal.verificacionTransferenciaBancaria,
             handshakePgp: evidenciaFinal.resumenPgp || null,
@@ -290,30 +455,67 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
     } catch (err) {
         console.warn("⚠️ [MODO_PEDIDO_SYNC]: Cierre guardado en cola offline:", err);
     }
+
+    return evidenciaEntregaObj;
 }
 
-/**
- * Verifica que el destinatario haya co-firmado la recepción física en Firebase
- * antes de permitir que el mensajero archive el contrato (Cierre Bilateral Estricto).
- */
 async function verificarConfirmacionDestinatario(ctx) {
     const paradaLocal = ctx?.paradaEntrega || ctx?.paradaRecogida || null;
-    if (paradaLocal?.confirmadoPorDestinatario === true) {
-        return { ok: true, fuente: "LOCAL" };
+    const mcnLocal = extraerCodigoMcnDeConfirmacion(paradaLocal?.confirmadoPor, paradaLocal);
+
+    if (paradaLocal?.confirmadoPorDestinatario === true && mcnLocal) {
+        return {
+            ok: true,
+            fuente: "LOCAL",
+            confirmadoPor: paradaLocal.confirmadoPor || paradaLocal.actaRecepcionDestinatario || null,
+            receptorCodigoMcn: mcnLocal
+        };
     }
 
     try {
         const claveFb = sanitizarClaveFirebase(ctx.contratoId);
         const remoto = await leerRegistroFirebase("transito_pedidos", claveFb);
         if (remoto?.confirmadoPorDestinatario === true) {
-            return { ok: true, fuente: "FIREBASE", confirmadoPor: remoto.confirmadoPor || null };
+            const mcnRemoto = extraerCodigoMcnDeConfirmacion(remoto.confirmadoPor, remoto) || mcnLocal;
+            if (!mcnRemoto) {
+                console.warn(
+                    "⚠️ [DEBUG_MCN_DEST] Confirmado sin MCN-. actaRecepcionDestinatario:",
+                    remoto.actaRecepcionDestinatario,
+                    "destinatarioCodigoMcn:",
+                    remoto.destinatarioCodigoMcn
+                );
+            }
+            return {
+                ok: true,
+                fuente: "FIREBASE",
+                confirmadoPor: remoto.actaRecepcionDestinatario || remoto.confirmadoPor || null,
+                receptorCodigoMcn: mcnRemoto
+            };
         }
+
+        if (paradaLocal?.confirmadoPorDestinatario === true) {
+            return {
+                ok: true,
+                fuente: "LOCAL_SIN_MCN",
+                confirmadoPor: paradaLocal.actaRecepcionDestinatario || paradaLocal.confirmadoPor || null,
+                receptorCodigoMcn: mcnLocal
+            };
+        }
+
         return {
             ok: false,
             error: "CIERRE ESTRICTO BLOQUEADO: Esperando confirmación de recepción física del Destinatario en su PWA antes de archivar."
         };
     } catch (err) {
         console.warn("⚠️ [CIERRE_ESTRICTO_WARN]: No se pudo consultar /transito_pedidos:", err);
+        if (paradaLocal?.confirmadoPorDestinatario === true) {
+            return {
+                ok: true,
+                fuente: "LOCAL_OFFLINE",
+                confirmadoPor: paradaLocal.actaRecepcionDestinatario || paradaLocal.confirmadoPor || null,
+                receptorCodigoMcn: mcnLocal
+            };
+        }
         return {
             ok: false,
             error: "No se pudo verificar la confirmación del Destinatario en red. Reintenta con conexión."
@@ -349,14 +551,12 @@ export async function confirmarFinalizacionConPGPYFoto() {
         }
     };
 
-    // 0. Candado de Cierre Bilateral Estricto: exigir confirmación previa del Destinatario
     const verifDestinatario = await verificarConfirmacionDestinatario(ctx);
     if (!verifDestinatario.ok) {
         mostrarError(verifDestinatario.error);
         return false;
     }
 
-    // 1. Candado Antifraude para cobros por transferencia al entregar
     const requiereCandadoTransferencia = contratoRequiereCandadoTransferencia(ctx);
     const chkAntifraude = document.getElementById("chk-antifraude-transferencia-ok");
     if (requiereCandadoTransferencia && !chkAntifraude?.checked) {
@@ -369,15 +569,17 @@ export async function confirmarFinalizacionConPGPYFoto() {
 
     const evidencia = obtenerEvidenciaContrato(ctx.contratoId);
 
-    // 2. Bloqueo por fotografía obligatoria
     if (!evidencia.fotoBase64 || !evidencia.hashSha256) {
         mostrarError("FOTO OBLIGATORIA: Captura la fotografía del paquete entregado antes de cerrar.");
         return false;
     }
 
-    // 3. Bloqueo por token / firma PGP
     const inputToken = document.getElementById("input-token-pgp-cierre");
-    const validacion = await validarTokenYPGPCliente(ctx, inputToken?.value);
+    const validacion = await validarTokenYPGPCliente(
+        ctx,
+        inputToken?.value,
+        verifDestinatario.receptorCodigoMcn
+    );
     if (!validacion.ok) {
         mostrarError(validacion.error);
         inputToken?.focus();
@@ -396,12 +598,21 @@ export async function confirmarFinalizacionConPGPYFoto() {
         if (feedbackEl) {
             feedbackEl.style.display = "block";
             feedbackEl.style.color = "#00e5ff";
-            feedbackEl.textContent = "🔐 Sellando entrega con GPS, SHA-256 y firma PGP...";
+            feedbackEl.textContent = "🔐 Sellando entrega con GPS, SHA-256, Magnet P2P y firma PGP...";
         }
 
         if (navigator.userActivation?.hasBeenActive && typeof navigator.vibrate === "function") {
             navigator.vibrate([40, 30, 60]);
         }
+
+        const resumenPgpDefinitivo =
+            validacion.resumenPgp ||
+            construirResumenPgpRespaldo({
+                ctx,
+                verifDestinatario,
+                tokenValidado: validacion.tokenValidado,
+                hashSha256: evidencia.hashSha256
+            });
 
         const gpsEntrega = await obtenerGpsValidoSeguro(ctx.paradaEntrega);
         const evidenciaFinal = {
@@ -409,14 +620,18 @@ export async function confirmarFinalizacionConPGPYFoto() {
             tokenValidado: validacion.tokenValidado,
             verificadoContraServidor: validacion.verificadoContraServidor,
             hashSha256: evidencia.hashSha256,
+            magnetURI: evidencia.magnetURI || "",
+            infoHash: evidencia.infoHash || "",
             fotoBase64: evidencia.fotoBase64,
             capturadaEn: evidencia.capturadaEn,
             gpsEntrega,
             verificacionTransferenciaBancaria: requiereCandadoTransferencia,
-            resumenPgp: validacion.resumenPgp
+            resumenPgp: resumenPgpDefinitivo,
+            confirmadoPor: verifDestinatario.confirmadoPor || null,
+            receptorCodigoMcn: verifDestinatario.receptorCodigoMcn || ""
         };
 
-        await ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal);
+        const evidenciaEntregaObj = await ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal);
 
         let liquidacionEjecutada = false;
         if (typeof window.liquidarEntregaEnAsfalto === "function") {
@@ -430,7 +645,6 @@ export async function confirmarFinalizacionConPGPYFoto() {
         limpiarEvidenciaContrato();
         establecerModoForzadoManual(null);
 
-        // Evita doble renderizado: liquidarEntregaEnAsfalto ya invoca refrescarSuperficiesPostCierre()
         if (!liquidacionEjecutada) {
             if (typeof window.refrescarConsolaOperacionesUI === "function") {
                 await window.refrescarConsolaOperacionesUI();
@@ -450,7 +664,20 @@ export async function confirmarFinalizacionConPGPYFoto() {
             });
             window.cerrarAvisoProceso?.("cierre-pgp-ok", 3000);
         }
-        return true;
+
+        return {
+            ok: true,
+            contratoId: ctx.contratoId,
+            tokenValidado: evidenciaFinal.tokenValidado,
+            verificadoContraServidor: evidenciaFinal.verificadoContraServidor,
+            capturadaEn: evidenciaFinal.capturadaEn,
+            testigoOpticoEntrega: evidenciaFinal.hashSha256,
+            evidenciaEntrega: evidenciaEntregaObj,
+            resumenPgp: resumenPgpDefinitivo,
+            handshakePgp: resumenPgpDefinitivo || null,
+            confirmadoPor: evidenciaFinal.confirmadoPor,
+            receptorCodigoMcn: evidenciaFinal.receptorCodigoMcn
+        };
     } finally {
         cerrandoContratoEnCurso = false;
         if (btnCerrar) {

@@ -1,0 +1,8 @@
+{
+  "name": "pwa-gremio-mensajeria",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:planillas": "node tests/test-planillas-contratos.mjs"
+  }
+}

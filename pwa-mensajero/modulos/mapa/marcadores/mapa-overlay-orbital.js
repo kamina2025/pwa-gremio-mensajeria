@@ -4,6 +4,8 @@
  * Arquitectura: Leaflet Custom Pane Overlay / Orbital UI ($0.00 COP)
  */
 
+import { abrirModalSugerirUbicacion } from "./sugerir-ubicacion-pedido.js";
+
 export function obtenerClaseMenuRadialOverlay() {
     if (window.MenuRadialOverlayClass) {
         return window.MenuRadialOverlayClass;
@@ -33,8 +35,8 @@ export function obtenerClaseMenuRadialOverlay() {
             this.posicion = { lat: coords.lat, lng: coords.lng };
             this.coordenadasValidas = coords.valida;
             this.handlers = handlers || {};
-            // Modo ruta pausado: forzar siempre la configuración orbital de pedido (6 botones)
-            this.modo = String(opciones.modo || "pedido").toLowerCase() === "ruta" ? "pedido" : "pedido";
+            this.parada = opciones.parada || null;
+            this.modo = "pedido";
             this.container = null;
             this.mapa = null;
             this._onMapMove = this.draw.bind(this);
@@ -53,8 +55,8 @@ export function obtenerClaseMenuRadialOverlay() {
             style.textContent = `
                 .cyberpunk-cross-menu {
                     position: absolute;
-                    width: 156px;
-                    height: 156px;
+                    width: 172px;
+                    height: 172px;
                     transform: translate3d(-50%, -50%, 0);
                     pointer-events: none;
                     z-index: 99999 !important;
@@ -65,8 +67,8 @@ export function obtenerClaseMenuRadialOverlay() {
                     position: absolute;
                     top: 50%;
                     left: 50%;
-                    width: 118px;
-                    height: 118px;
+                    width: 130px;
+                    height: 130px;
                     transform: translate3d(-50%, -50%, 0);
                     border: 1px dashed rgba(57, 255, 20, 0.55);
                     border-radius: 50%;
@@ -75,10 +77,10 @@ export function obtenerClaseMenuRadialOverlay() {
                 }
                 .cyber-btn {
                     position: absolute;
-                    width: 38px;
-                    height: 38px;
-                    margin-left: -19px;
-                    margin-top: -19px;
+                    width: 42px;
+                    height: 42px;
+                    margin-left: -21px;
+                    margin-top: -21px;
                     background: #0d1117;
                     border: 2px solid var(--neon-cyan, #00e5ff);
                     color: var(--neon-cyan, #00e5ff);
@@ -87,7 +89,7 @@ export function obtenerClaseMenuRadialOverlay() {
                     align-items: center;
                     justify-content: center;
                     font-family: 'Fira Code', monospace;
-                    font-size: 14px;
+                    font-size: 15px;
                     font-weight: bold;
                     cursor: pointer;
                     pointer-events: auto;
@@ -129,10 +131,39 @@ export function obtenerClaseMenuRadialOverlay() {
             return [
                 { key: "edit", icono: "✏️", titulo: "Editar Parada", clase: "", handler: this.handlers.onEdit },
                 { key: "move", icono: "📍", titulo: "Mover Punto Geodésico", clase: "", handler: this.handlers.onMove },
+                {
+                    key: "suggest",
+                    icono: "🎯",
+                    titulo: "Sugerir Nueva Ubicación al Cliente",
+                    clase: "amber",
+                    handler: (parada, posicion) => {
+                        if (typeof this.handlers.onSuggestLocation === "function") {
+                            this.handlers.onSuggestLocation(parada, posicion);
+                        } else if (typeof abrirModalSugerirUbicacion === "function") {
+                            abrirModalSugerirUbicacion(parada, posicion);
+                        } else if (typeof window.abrirModalSugerirUbicacion === "function") {
+                            window.abrirModalSugerirUbicacion(parada, posicion);
+                        } else {
+                            console.warn("⚠️ [MENU_ORBITAL]: abrirModalSugerirUbicacion no está disponible.");
+                        }
+                    }
+                },
                 { key: "call", icono: "📞", titulo: "Llamar Cliente", clase: "green", handler: this.handlers.onCall },
                 { key: "copy", icono: "📋", titulo: "Copiar Coordenadas", clase: "", handler: this.handlers.onCopyGPS },
-                { key: "report", icono: "📷", titulo: "Reportar Novedad y Evidencias", clase: "amber", handler: this.handlers.onReport },
-                { key: "nav", icono: "🧭", titulo: "Viajar con GPS", clase: "green", handler: this.handlers.onExternalNav }
+                {
+                    key: "report",
+                    icono: "📷",
+                    titulo: "Reportar Novedad y Evidencias",
+                    clase: "amber",
+                    handler: this.handlers.onReport
+                },
+                {
+                    key: "nav",
+                    icono: "🧭",
+                    titulo: "Viajar con GPS",
+                    clase: "green",
+                    handler: this.handlers.onExternalNav
+                }
             ];
         }
 
@@ -152,6 +183,15 @@ export function obtenerClaseMenuRadialOverlay() {
         }
 
         onAdd() {
+            if (
+                window.overlayMenuActivo &&
+                window.overlayMenuActivo !== this &&
+                typeof window.overlayMenuActivo.cerrar === "function"
+            ) {
+                window.overlayMenuActivo.cerrar();
+            }
+            window.overlayMenuActivo = this;
+
             this.container = document.createElement("div");
             this.container.className = "cyberpunk-cross-menu modo-pedido";
 
@@ -161,11 +201,11 @@ export function obtenerClaseMenuRadialOverlay() {
 
             const acciones = this.obtenerAccionesOrbitales();
             const total = acciones.length;
-            const centro = 78;
-            const radio = 58;
+            const centro = 86;
+            const radio = 65;
 
             acciones.forEach((acc, idx) => {
-                const anguloRad = (-Math.PI / 2) + (idx * (2 * Math.PI)) / total;
+                const anguloRad = -Math.PI / 2 + (idx * (2 * Math.PI)) / total;
                 const left = Math.round(centro + radio * Math.cos(anguloRad));
                 const top = Math.round(centro + radio * Math.sin(anguloRad));
 
@@ -183,7 +223,9 @@ export function obtenerClaseMenuRadialOverlay() {
                     e.stopPropagation();
                     if (navigator.vibrate) navigator.vibrate(25);
                     console.log(`📢 [MENU_ORBITAL:PEDIDO]: ${acc.titulo}`);
-                    if (typeof acc.handler === "function") acc.handler();
+                    if (typeof acc.handler === "function") {
+                        acc.handler(this.parada, this.posicion);
+                    }
                     this.cerrar();
                 });
 
@@ -238,8 +280,8 @@ export function obtenerClaseMenuRadialOverlay() {
             const point = this.mapa.latLngToLayerPoint([this.posicion.lat, this.posicion.lng]);
             if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
 
-            const margenSuperior = 84;
-            const margenInferior = 148;
+            const margenSuperior = 92;
+            const margenInferior = 156;
             const size = typeof this.mapa.getSize === "function" ? this.mapa.getSize() : null;
             let x = point.x;
             let y = point.y;

@@ -269,7 +269,7 @@ window.confirmarYGenerarPlanillaZona = async function (zonaInput) {
 
   const idPlanilla = String(Date.now());
   const sccCadena = paradasZona.map(p => String(p.ssc || p.contratoId || p.id).trim()).join(', ');
-  const tipoContrato = paradasZona.length > 1 ? TIPOS_CONTRATO.RUTA_BODEGA : detectarTipoContrato(paradasZona[0]);
+  const tipoContrato = detectarTipoContrato({ ...paradasZona[0], paradas: paradasZona });
 
   const nuevaPlanilla = construirActaSegunTipo({
     planilla: {

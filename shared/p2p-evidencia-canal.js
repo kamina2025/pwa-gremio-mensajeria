@@ -16,6 +16,9 @@
         "wss://tracker.webtorrent.dev"
     ];
     const MAX_POLL_INTENTOS = 48; // ~2 minutos máximo buscando par SDP
+    const RECONNECT_DELAY_MS = 2500;
+    const DISCONNECT_GRACE_MS = 3000;
+    const OFFER_WATCH_INTERVAL_MS = 3500;
 
     const canalesActivos = new Map();
     let clienteWebTorrent = null;
@@ -70,9 +73,6 @@
             .replace(/'/g, "&#39;");
     }
 
-    /**
-     * Calcula el hash SHA-256 real de un File o Blob fotográfico
-     */
     async function calcularSha256Archivo(fileOrBlob) {
         const buffer = await fileOrBlob.arrayBuffer();
         const hashBuf = await global.crypto.subtle.digest("SHA-256", buffer);
@@ -81,9 +81,6 @@
             .join("");
     }
 
-    /**
-     * Comprime ligeramente la imagen en cliente antes de sembrarla por WebTorrent
-     */
     async function optimizarImagenEvidencia(file, maxAncho = 1280, calidad = 0.82) {
         if (!file || !file.type?.startsWith("image/")) return file;
         return new Promise((resolve) => {
@@ -119,9 +116,6 @@
         });
     }
 
-    /**
-     * Inicia o recupera la instancia singleton de WebTorrent si la librería está disponible
-     */
     function obtenerClienteWebTorrent() {
         if (clienteWebTorrent) return clienteWebTorrent;
         if (typeof global.WebTorrent === "function") {
@@ -135,9 +129,6 @@
         return clienteWebTorrent;
     }
 
-    /**
-     * Sella una evidencia fotográfica con SHA-256 y la siembra vía WebTorrent con timeout de resiliencia
-     */
     async function sellarYCompartirEvidenciaFoto(fileOriginal, metadata = {}, timeoutSeedMs = 4500) {
         const archivoOpt = await optimizarImagenEvidencia(fileOriginal);
         const sha256 = await calcularSha256Archivo(archivoOpt);
@@ -217,9 +208,6 @@
         });
     }
 
-    /**
-     * Descarga y verifica integridad SHA-256 de una evidencia desde su magnetURI (para Auditores o contraparte)
-     */
     async function descargarYVerificarEvidenciaMagnet(magnetURI, sha256Esperado = "", timeoutMs = 15000) {
         const wt = obtenerClienteWebTorrent();
         if (!wt || !magnetURI) {
@@ -303,9 +291,6 @@
         });
     }
 
-    /**
-     * Abre un canal de chat P2P directo por WebRTC DataChannel usando Firebase solo para señalización SDP
-     */
     async function iniciarCanalChatP2P({
         contratoId,
         rolEnPedido = "MENSAJERO",
@@ -334,11 +319,35 @@
         let cbEstado = typeof onEstadoCambio === "function" ? onEstadoCambio : null;
         let dataChannel = null;
         let pollTimer = null;
+        let watcherOfferTimer = null;
+        let timerReconexion = null;
+        let ultimoOfferSessionId = "";
         let intentosPoll = 0;
         let procesandoPoll = false;
         let cerrado = false;
         let estadoActual = "INICIANDO_P2P";
         let candidatosLocales = 0;
+
+        const detenerPolling = () => {
+            if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+            }
+        };
+
+        const detenerWatcherOffer = () => {
+            if (watcherOfferTimer) {
+                clearInterval(watcherOfferTimer);
+                watcherOfferTimer = null;
+            }
+        };
+
+        const limpiarTimerReconexion = () => {
+            if (timerReconexion) {
+                clearTimeout(timerReconexion);
+                timerReconexion = null;
+            }
+        };
 
         const cerrarPcSeguro = () => {
             if (dataChannel) {
@@ -359,16 +368,40 @@
             }
         };
 
-        const detenerPolling = () => {
-            if (pollTimer) {
-                clearInterval(pollTimer);
-                pollTimer = null;
-            }
-        };
-
         const notificarEstado = (estado) => {
             estadoActual = estado;
             if (typeof cbEstado === "function") cbEstado(estado);
+        };
+
+        const detenerCanalPorContratoCerrado = (motivo) => {
+            if (cerrado) return;
+            cerrado = true;
+            detenerPolling();
+            detenerWatcherOffer();
+            limpiarTimerReconexion();
+            cerrarPcSeguro();
+            if (canalesActivos.get(claveMapa) === apiCanal) {
+                canalesActivos.delete(claveMapa);
+            }
+            console.info(`ℹ️ [P2P_SIG][${rolEnPedido}]: Canal detenido (${motivo}). Contrato cerrado o sin permisos de señalización.`);
+            notificarEstado("P2P_CERRADO_REMOTO");
+        };
+
+        const programarReconexionP2P = (motivo) => {
+            if (cerrado || timerReconexion) return;
+            notificarEstado("P2P_RECONECTANDO");
+            console.warn(`🔄 [P2P_RETRY][${rolEnPedido}]: Reintentando en ${RECONNECT_DELAY_MS}ms (${motivo})...`);
+            timerReconexion = setTimeout(() => {
+                timerReconexion = null;
+                if (cerrado) return;
+                iniciarCanalChatP2P({
+                    contratoId,
+                    rolEnPedido,
+                    canalSubClave: subClaveNorm,
+                    onMensajeRecibido: cbMensaje,
+                    onEstadoCambio: cbEstado
+                });
+            }, RECONNECT_DELAY_MS);
         };
 
         const guardarMensajeLocal = (msgObj) => {
@@ -459,14 +492,20 @@
         const notificarMensajeEntrante = (msgObj) => {
             if (!msgObj) return;
             const esEvidenciaFoto = Boolean(msgObj.evidencia?.sha256);
-            const etapaLabel = msgObj.evidencia?.etapa === "RECOGIDA_ORIGEN" ? "Recogida" : "P2P";
+            const etapaRaw = msgObj.evidencia?.etapa || "";
+            const etapaLabel =
+                etapaRaw === "RECOGIDA_ORIGEN"
+                    ? "Recogida"
+                    : etapaRaw === "ENTREGA_DESTINO"
+                      ? "Entrega"
+                      : "P2P";
             const texto = esEvidenciaFoto
-                ? (msgObj.texto || `Nueva evidencia fotográfica (${etapaLabel})`)
-                : (msgObj.texto || "Nuevo mensaje P2P");
+                ? msgObj.texto || `Nueva evidencia fotográfica (${etapaLabel})`
+                : msgObj.texto || "Nuevo mensaje P2P";
             const subParaLabel = msgObj.subClave || subClaveNorm;
             const emisorLabel = obtenerEtiquetaEmisor(msgObj.rol, subParaLabel);
 
-            if (navigator.vibrate) {
+            if (navigator.userActivation?.hasBeenActive && navigator.vibrate) {
                 try {
                     navigator.vibrate(esEvidenciaFoto ? [120, 50, 120, 50, 160] : [90, 40, 90]);
                 } catch {
@@ -535,12 +574,7 @@
         };
 
         const vaciarColaPendiente = () => {
-            if (!dataChannel || dataChannel.readyState !== "open") {
-                console.warn(
-                    `⚠️ [P2P_COLA][${rolEnPedido}]: Canal no abierto (${dataChannel?.readyState}). Pendientes: ${colaPendienteP2P.length}`
-                );
-                return;
-            }
+            if (!dataChannel || dataChannel.readyState !== "open") return;
             if (colaPendienteP2P.length === 0) return;
 
             console.log(`📤 [P2P_COLA][${rolEnPedido}]: Vaciando ${colaPendienteP2P.length} mensaje(s) pendiente(s)...`);
@@ -583,6 +617,7 @@
             dataChannel = dc;
             dc.onopen = () => {
                 if (cerrado) return;
+                limpiarTimerReconexion();
                 console.log(`✅ [P2P_DC][${rolEnPedido}]: DataChannel abierto. Cola=${colaPendienteP2P.length}`);
                 notificarEstado("P2P_CONECTADO");
                 vaciarColaPendiente();
@@ -592,14 +627,17 @@
             };
             dc.onerror = (err) => {
                 if (cerrado) return;
-                console.warn(`⚠️ [P2P_DC][${rolEnPedido}]: Error en DataChannel:`, err?.message || err);
-                notificarEstado("P2P_RECONECTANDO");
+                const msgErr = String(err?.error?.message || err?.message || "");
+                if (/User-Initiated Abort|Close called/i.test(msgErr)) return;
+                console.warn(`⚠️ [P2P_DC][${rolEnPedido}]: Error en DataChannel:`, msgErr || err);
+                programarReconexionP2P("DC_ERROR");
             };
             dc.onmessage = (ev) => {
                 procesarTramaEntrante(ev.data);
             };
 
             if (dc.readyState === "open") {
+                limpiarTimerReconexion();
                 console.log(
                     `✅ [P2P_DC][${rolEnPedido}]: DataChannel ya estaba abierto al enlazar. Cola=${colaPendienteP2P.length}`
                 );
@@ -611,12 +649,22 @@
         pc.oniceconnectionstatechange = () => {
             if (cerrado) return;
             console.log(`🧊 [P2P_ICE][${rolEnPedido}]: ${pc.iceConnectionState}`);
-            if (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed") {
-                notificarEstado("P2P_RECONECTANDO");
+            if (pc.iceConnectionState === "failed") {
+                programarReconexionP2P("ICE_FAILED");
+            } else if (pc.iceConnectionState === "disconnected") {
+                setTimeout(() => {
+                    if (
+                        !cerrado &&
+                        (pc.iceConnectionState === "disconnected" || pc.iceConnectionState === "failed")
+                    ) {
+                        programarReconexionP2P("ICE_DISCONNECTED");
+                    }
+                }, DISCONNECT_GRACE_MS);
             } else if (
                 (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") &&
                 dataChannel?.readyState === "open"
             ) {
+                limpiarTimerReconexion();
                 notificarEstado("P2P_CONECTADO");
                 vaciarColaPendiente();
             }
@@ -668,179 +716,15 @@
                 pc.addEventListener("icegatheringstatechange", check);
             });
 
-        if (rolEnPedido === "MENSAJERO") {
-            const dc = pc.createDataChannel("macondo-chat-pedido", { ordered: true });
-            enlazarDataChannel(dc);
-
-            const offer = await pc.createOffer();
-            if (cerrado) {
-                cerrarPcSeguro();
-                return null;
-            }
-            await pc.setLocalDescription(offer);
-            await esperarIceCompleto();
-            if (cerrado) {
-                cerrarPcSeguro();
-                return null;
-            }
-
-            const totalCandOffer = contarCandidatosEnSdp(pc.localDescription?.sdp);
-            if (totalCandOffer === 0) {
-                console.warn(
-                    "⚠️ [P2P_SIG][MENSAJERO]: offer SDP tiene 0 candidatos ICE. Verifica extensiones/VPN/política WebRTC del navegador."
-                );
-                notificarEstado("P2P_SIN_CANDIDATOS_ICE");
-            }
-
-            await fetch(`${rutaSig}/answer.json`, { method: "DELETE" }).catch(() => null);
-
-            try {
-                const putOfferResp = await fetch(`${rutaSig}/offer.json`, {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        sdp: pc.localDescription.sdp,
-                        type: pc.localDescription.type,
-                        sessionId,
-                        emisor: obtenerCodigoLocal(),
-                        candidatosSdp: totalCandOffer,
-                        ts: Date.now()
-                    })
-                });
-                if (!putOfferResp.ok) {
-                    console.warn(`⚠️ [P2P_SIG][MENSAJERO]: HTTP ${putOfferResp.status} publicando offer.json`);
-                } else {
-                    console.log(
-                        `📤 [P2P_SIG][MENSAJERO]: offer publicado (${sessionId}, ${totalCandOffer} candidatos SDP).`
-                    );
-                }
-            } catch (err) {
-                console.warn("⚠️ [P2P_SIG][MENSAJERO]: Error publicando offer:", err?.message || err);
-            }
-
-            if (cerrado) {
-                cerrarPcSeguro();
-                return null;
-            }
-            if (totalCandOffer > 0) notificarEstado("ESPERANDO_PAR_P2P");
-
-            const revisarAnswer = async () => {
-                if (cerrado || pc.remoteDescription) {
-                    detenerPolling();
-                    return;
-                }
-                if (procesandoPoll) return;
-                if (++intentosPoll > MAX_POLL_INTENTOS) {
-                    detenerPolling();
-                    notificarEstado("P2P_TIMEOUT_PAR");
-                    return;
-                }
-                procesandoPoll = true;
-                try {
-                    const resp = await fetch(`${rutaSig}/answer.json`, { cache: "no-store" });
-                    if (!resp.ok) return;
-                    const answer = await resp.json();
-                    if (!answer || !answer.sdp) return;
-
-                    if (answer.offerSessionId && answer.offerSessionId !== sessionId) {
-                        console.warn(
-                            `⚠️ [P2P_SIG][MENSAJERO]: answer descartado por sessionId distinto (${answer.offerSessionId} !== ${sessionId})`
-                        );
-                        return;
-                    }
-                    if (!cerrado && !pc.remoteDescription) {
-                        await pc.setRemoteDescription(new RTCSessionDescription(answer));
-                        console.log("✅ [P2P_SIG][MENSAJERO]: answer remoto aplicado.");
-                        notificarEstado("NEGOCIANDO_ICE_P2P");
-                        detenerPolling();
-                    }
-                } catch (err) {
-                    console.warn("⚠️ [P2P_SIG][MENSAJERO]: Error aplicando answer:", err?.message || err);
-                } finally {
-                    procesandoPoll = false;
-                }
-            };
-
-            pollTimer = setInterval(revisarAnswer, 1500);
-            revisarAnswer();
-        } else {
-            pc.ondatachannel = (ev) => enlazarDataChannel(ev.channel);
-            notificarEstado("BUSCANDO_SENAL_MENSAJERO");
-
-            const revisarOffer = async () => {
-                if (cerrado || pc.remoteDescription) {
-                    detenerPolling();
-                    return;
-                }
-                if (procesandoPoll) return;
-                if (++intentosPoll > MAX_POLL_INTENTOS) {
-                    detenerPolling();
-                    notificarEstado("P2P_TIMEOUT_PAR");
-                    return;
-                }
-                procesandoPoll = true;
-                try {
-                    const resp = await fetch(`${rutaSig}/offer.json`, { cache: "no-store" });
-                    if (!resp.ok) return;
-                    const offer = await resp.json();
-                    if (!cerrado && offer && offer.sdp && !pc.remoteDescription) {
-                        await pc.setRemoteDescription(new RTCSessionDescription(offer));
-                        const answer = await pc.createAnswer();
-                        if (cerrado) {
-                            cerrarPcSeguro();
-                            return;
-                        }
-                        await pc.setLocalDescription(answer);
-                        await esperarIceCompleto();
-                        if (cerrado) {
-                            cerrarPcSeguro();
-                            return;
-                        }
-
-                        const totalCandAnswer = contarCandidatosEnSdp(pc.localDescription?.sdp);
-                        if (totalCandAnswer === 0) {
-                            console.warn(
-                                "⚠️ [P2P_SIG][CLIENTE]: answer SDP tiene 0 candidatos ICE. Verifica extensiones/VPN/política WebRTC del navegador."
-                            );
-                            notificarEstado("P2P_SIN_CANDIDATOS_ICE");
-                        }
-
-                        const putAnswerResp = await fetch(`${rutaSig}/answer.json`, {
-                            method: "PUT",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                sdp: pc.localDescription.sdp,
-                                type: pc.localDescription.type,
-                                offerSessionId: offer.sessionId || "",
-                                emisor: obtenerCodigoLocal(),
-                                candidatosSdp: totalCandAnswer,
-                                ts: Date.now()
-                            })
-                        });
-                        if (!putAnswerResp.ok) {
-                            console.warn(`⚠️ [P2P_SIG][CLIENTE]: HTTP ${putAnswerResp.status} publicando answer.json`);
-                            return;
-                        }
-
-                        console.log(
-                            `✅ [P2P_SIG][CLIENTE]: offer aplicado y answer publicado (${offer.sessionId || "sin-sessionId"}, ${totalCandAnswer} candidatos SDP).`
-                        );
-                        if (totalCandAnswer > 0) notificarEstado("NEGOCIANDO_ICE_P2P");
-                        detenerPolling();
-                    }
-                } catch (err) {
-                    console.warn("⚠️ [P2P_SIG][CLIENTE]: Error procesando offer:", err?.message || err);
-                } finally {
-                    procesandoPoll = false;
-                }
-            };
-
-            pollTimer = setInterval(revisarOffer, 1500);
-            revisarOffer();
-        }
+        const obtenerInstanciaVigente = () => canalesActivos.get(claveMapa) || apiCanal;
 
         const apiCanal = {
             enviarTexto(texto, adjuntoEvidencia = null) {
+                const vigente = obtenerInstanciaVigente();
+                if (vigente !== apiCanal) {
+                    return vigente.enviarTexto(texto, adjuntoEvidencia);
+                }
+
                 const limpio = String(texto || "").trim();
                 if (!limpio && !adjuntoEvidencia) return { ok: false, motivo: "MENSAJE_VACIO" };
 
@@ -884,13 +768,22 @@
                 return { ok: true, enviadoP2P: false, bufferedLocal: true, encoladoP2P: true, mensaje: paquete };
             },
             actualizarCallbacks({ onMensajeRecibido: nuevoCbMsg, onEstadoCambio: nuevoCbEst } = {}) {
+                const vigente = obtenerInstanciaVigente();
+                if (vigente !== apiCanal) {
+                    vigente.actualizarCallbacks({ onMensajeRecibido: nuevoCbMsg, onEstadoCambio: nuevoCbEst });
+                    return;
+                }
                 if (typeof nuevoCbMsg === "function") cbMensaje = nuevoCbMsg;
                 if (typeof nuevoCbEst === "function") cbEstado = nuevoCbEst;
             },
             enviarColaAhora() {
+                const vigente = obtenerInstanciaVigente();
+                if (vigente !== apiCanal) return vigente.enviarColaAhora();
                 vaciarColaPendiente();
             },
             obtenerCantidadPendientes() {
+                const vigente = obtenerInstanciaVigente();
+                if (vigente !== apiCanal) return vigente.obtenerCantidadPendientes();
                 return colaPendienteP2P.length;
             },
             obtenerHistorialLocal() {
@@ -901,24 +794,255 @@
                 }
             },
             estaConectado() {
+                const vigente = obtenerInstanciaVigente();
+                if (vigente !== apiCanal) return vigente.estaConectado();
                 return Boolean(dataChannel && dataChannel.readyState === "open");
             },
             obtenerEstado() {
+                const vigente = obtenerInstanciaVigente();
+                if (vigente !== apiCanal) return vigente.obtenerEstado();
                 return estadoActual;
             },
             cerrar(limpiarSenalRemota = true) {
                 cerrado = true;
                 detenerPolling();
+                detenerWatcherOffer();
+                limpiarTimerReconexion();
                 cerrarPcSeguro();
                 if (limpiarSenalRemota) {
                     fetch(`${rutaSig}.json`, { method: "DELETE" }).catch(() => null);
                 }
-                canalesActivos.delete(claveMapa);
+                if (canalesActivos.get(claveMapa) === apiCanal) {
+                    canalesActivos.delete(claveMapa);
+                }
             }
         };
 
         canalesActivos.set(claveMapa, apiCanal);
+
+        if (rolEnPedido === "MENSAJERO") {
+            const dc = pc.createDataChannel("macondo-chat-pedido", { ordered: true });
+            enlazarDataChannel(dc);
+
+            const offer = await pc.createOffer();
+            if (cerrado) {
+                cerrarPcSeguro();
+                return null;
+            }
+            await pc.setLocalDescription(offer);
+            await esperarIceCompleto();
+            if (cerrado) {
+                cerrarPcSeguro();
+                return null;
+            }
+
+            const totalCandOffer = contarCandidatosEnSdp(pc.localDescription?.sdp);
+            if (totalCandOffer === 0) {
+                console.warn(
+                    "⚠️ [P2P_SIG][MENSAJERO]: offer SDP tiene 0 candidatos ICE. Verifica extensiones/VPN/política WebRTC."
+                );
+                notificarEstado("P2P_SIN_CANDIDATOS_ICE");
+            }
+
+            await fetch(`${rutaSig}/answer.json`, { method: "DELETE" }).catch(() => null);
+
+            try {
+                const putOfferResp = await fetch(`${rutaSig}/offer.json`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        sdp: pc.localDescription.sdp,
+                        type: pc.localDescription.type,
+                        sessionId,
+                        emisor: obtenerCodigoLocal(),
+                        candidatosSdp: totalCandOffer,
+                        ts: Date.now()
+                    })
+                });
+                if (!putOfferResp.ok) {
+                    if (putOfferResp.status === 401 || putOfferResp.status === 403) {
+                        detenerCanalPorContratoCerrado(`HTTP_${putOfferResp.status}_PUT_OFFER`);
+                        return null;
+                    }
+                    console.warn(`⚠️ [P2P_SIG][MENSAJERO]: HTTP ${putOfferResp.status} publicando offer.json`);
+                } else {
+                    console.log(
+                        `📤 [P2P_SIG][MENSAJERO]: offer publicado (${sessionId}, ${totalCandOffer} candidatos SDP).`
+                    );
+                }
+            } catch (err) {
+                console.warn("⚠️ [P2P_SIG][MENSAJERO]: Error publicando offer:", err?.message || err);
+            }
+
+            if (cerrado) {
+                cerrarPcSeguro();
+                return null;
+            }
+            if (totalCandOffer > 0) notificarEstado("ESPERANDO_PAR_P2P");
+
+            const revisarAnswer = async () => {
+                if (cerrado || pc.remoteDescription) {
+                    detenerPolling();
+                    return;
+                }
+                if (procesandoPoll) return;
+                if (++intentosPoll > MAX_POLL_INTENTOS) {
+                    detenerPolling();
+                    notificarEstado("P2P_TIMEOUT_PAR");
+                    return;
+                }
+                procesandoPoll = true;
+                try {
+                    const resp = await fetch(`${rutaSig}/answer.json`, { cache: "no-store" });
+                    if (resp.status === 401 || resp.status === 403) {
+                        detenerCanalPorContratoCerrado(`HTTP_${resp.status}_GET_ANSWER`);
+                        return;
+                    }
+                    if (!resp.ok) return;
+                    const answer = await resp.json();
+                    if (!answer || !answer.sdp) return;
+
+                    if (answer.offerSessionId && answer.offerSessionId !== sessionId) {
+                        console.warn(
+                            `⚠️ [P2P_SIG][MENSAJERO]: answer descartado por sessionId distinto (${answer.offerSessionId} !== ${sessionId})`
+                        );
+                        return;
+                    }
+                    if (!cerrado && !pc.remoteDescription) {
+                        await pc.setRemoteDescription(new RTCSessionDescription(answer));
+                        console.log("✅ [P2P_SIG][MENSAJERO]: answer remoto aplicado.");
+                        notificarEstado("NEGOCIANDO_ICE_P2P");
+                        detenerPolling();
+                    }
+                } catch (err) {
+                    console.warn("⚠️ [P2P_SIG][MENSAJERO]: Error aplicando answer:", err?.message || err);
+                } finally {
+                    procesandoPoll = false;
+                }
+            };
+
+            pollTimer = setInterval(revisarAnswer, 1500);
+            revisarAnswer();
+        } else {
+            pc.ondatachannel = (ev) => enlazarDataChannel(ev.channel);
+            notificarEstado("BUSCANDO_SENAL_MENSAJERO");
+
+            const iniciarWatcherNuevoOffer = () => {
+                detenerWatcherOffer();
+                watcherOfferTimer = setInterval(async () => {
+                    if (cerrado || !navigator.onLine) return;
+                    try {
+                        const resp = await fetch(`${rutaSig}/offer.json`, { cache: "no-store" });
+                        if (resp.status === 401 || resp.status === 403) {
+                            detenerCanalPorContratoCerrado(`HTTP_${resp.status}_WATCH_OFFER`);
+                            return;
+                        }
+                        if (!resp.ok) return;
+                        const offer = await resp.json();
+                        const nuevoSession = offer?.sessionId || "";
+                        if (nuevoSession && ultimoOfferSessionId && nuevoSession !== ultimoOfferSessionId) {
+                            console.log(
+                                `🔄 [P2P_SIG][CLIENTE]: Detectado nuevo offer (${nuevoSession} != ${ultimoOfferSessionId}). Renegociando...`
+                            );
+                            detenerWatcherOffer();
+                            programarReconexionP2P("NUEVO_OFFER_SESSION");
+                        }
+                    } catch {
+                        /* silencioso */
+                    }
+                }, OFFER_WATCH_INTERVAL_MS);
+            };
+
+            const revisarOffer = async () => {
+                if (cerrado || pc.remoteDescription) {
+                    detenerPolling();
+                    return;
+                }
+                if (procesandoPoll) return;
+                if (++intentosPoll > MAX_POLL_INTENTOS) {
+                    detenerPolling();
+                    notificarEstado("P2P_TIMEOUT_PAR");
+                    return;
+                }
+                procesandoPoll = true;
+                try {
+                    const resp = await fetch(`${rutaSig}/offer.json`, { cache: "no-store" });
+                    if (resp.status === 401 || resp.status === 403) {
+                        detenerCanalPorContratoCerrado(`HTTP_${resp.status}_GET_OFFER`);
+                        return;
+                    }
+                    if (!resp.ok) return;
+                    const offer = await resp.json();
+                    if (!cerrado && offer && offer.sdp && !pc.remoteDescription) {
+                        ultimoOfferSessionId = offer.sessionId || "";
+                        await pc.setRemoteDescription(new RTCSessionDescription(offer));
+                        const answer = await pc.createAnswer();
+                        if (cerrado) {
+                            cerrarPcSeguro();
+                            return;
+                        }
+                        await pc.setLocalDescription(answer);
+                        await esperarIceCompleto();
+                        if (cerrado) {
+                            cerrarPcSeguro();
+                            return;
+                        }
+
+                        const totalCandAnswer = contarCandidatosEnSdp(pc.localDescription?.sdp);
+                        if (totalCandAnswer === 0) {
+                            console.warn(
+                                "⚠️ [P2P_SIG][CLIENTE]: answer SDP tiene 0 candidatos ICE. Verifica extensiones/VPN/política WebRTC."
+                            );
+                            notificarEstado("P2P_SIN_CANDIDATOS_ICE");
+                        }
+
+                        const putAnswerResp = await fetch(`${rutaSig}/answer.json`, {
+                            method: "PUT",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                                sdp: pc.localDescription.sdp,
+                                type: pc.localDescription.type,
+                                offerSessionId: ultimoOfferSessionId,
+                                emisor: obtenerCodigoLocal(),
+                                candidatosSdp: totalCandAnswer,
+                                ts: Date.now()
+                            })
+                        });
+                        if (!putAnswerResp.ok) {
+                            if (putAnswerResp.status === 401 || putAnswerResp.status === 403) {
+                                detenerCanalPorContratoCerrado(`HTTP_${putAnswerResp.status}_PUT_ANSWER`);
+                                return;
+                            }
+                            console.warn(`⚠️ [P2P_SIG][CLIENTE]: HTTP ${putAnswerResp.status} publicando answer.json`);
+                            return;
+                        }
+
+                        console.log(
+                            `✅ [P2P_SIG][CLIENTE]: offer aplicado y answer publicado (${ultimoOfferSessionId || "sin-sessionId"}, ${totalCandAnswer} candidatos SDP).`
+                        );
+                        if (totalCandAnswer > 0) notificarEstado("NEGOCIANDO_ICE_P2P");
+                        detenerPolling();
+                        iniciarWatcherNuevoOffer();
+                    }
+                } catch (err) {
+                    console.warn("⚠️ [P2P_SIG][CLIENTE]: Error procesando offer:", err?.message || err);
+                } finally {
+                    procesandoPoll = false;
+                }
+            };
+
+            pollTimer = setInterval(revisarOffer, 1500);
+            revisarOffer();
+        }
+
         return apiCanal;
+    }
+
+    function obtenerCanalChatP2P(contratoId, canalSubClave = "") {
+        const clave = normalizarClaveContrato(contratoId);
+        const subClaveNorm = String(canalSubClave || "").trim().toLowerCase();
+        const claveMapa = subClaveNorm ? `${clave}__${subClaveNorm}` : clave;
+        return canalesActivos.get(claveMapa) || null;
     }
 
     function cerrarCanalChatP2P(contratoId, limpiarSenalRemota = true, canalSubClave = "") {
@@ -929,11 +1053,24 @@
         if (canal) canal.cerrar(limpiarSenalRemota);
     }
 
+    function cerrarCanalesDeContrato(contratoId, limpiarSenalRemota = false) {
+        const clave = normalizarClaveContrato(contratoId);
+        if (!clave) return;
+        const prefijo = `${clave}__`;
+        const llaves = Array.from(canalesActivos.keys()).filter((k) => k === clave || k.startsWith(prefijo));
+        llaves.forEach((k) => {
+            const canal = canalesActivos.get(k);
+            if (canal) canal.cerrar(limpiarSenalRemota);
+        });
+    }
+
     global.MacondoP2PEvidencia = {
         calcularSha256Archivo,
         sellarYCompartirEvidenciaFoto,
         descargarYVerificarEvidenciaMagnet,
         iniciarCanalChatP2P,
-        cerrarCanalChatP2P
+        obtenerCanalChatP2P,
+        cerrarCanalChatP2P,
+        cerrarCanalesDeContrato
     };
 })(window);

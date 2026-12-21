@@ -145,16 +145,22 @@ async function resolverDireccionInversaOSM(lat, lng, fnServicioInverso = null) {
         }
     }
 
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 5000) : null;
+
     try {
         const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
         const res = await fetch(url, {
-            headers: { "Accept-Language": "es-CO,es;q=0.9" }
+            headers: { "Accept-Language": "es-CO,es;q=0.9" },
+            signal: controller ? controller.signal : undefined
         });
         if (!res.ok) return null;
         const data = await res.json();
         return data?.display_name || null;
     } catch {
         return null;
+    } finally {
+        if (timeoutId) clearTimeout(timeoutId);
     }
 }
 
@@ -270,6 +276,11 @@ export function activarArrastreMarcador(marker, pedido, fnGeocodificarInversa, c
 
             if (typeof callbackActualizacion === "function") {
                 callbackActualizacion(pedido);
+            }
+
+            // Abrir modal para sugerir la nueva ubicación y esperar aprobación del cliente
+            if (typeof window.abrirModalSugerirUbicacion === "function" && !pedido.__omitirModalSugerencia) {
+                window.abrirModalSugerirUbicacion(pedido, { lat: nuevaLat, lng: nuevaLng });
             }
         } finally {
             limpiarEscuchas();

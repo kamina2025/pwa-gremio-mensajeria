@@ -1,5 +1,5 @@
 /**
- * PROTOCOLO MACONDO - SERVICIO UNIFICADO DE CIERRE, REDENCIÓN Y CONTABILIDAD
+ * PROTOCOLO MACONDO - SERVICIO UNIFICADO DE CIERRE, REDENCIÓN, ACTA INMUTABLE Y CONTABILIDAD
  * Ubicación: pwa-mensajero/modulos/persistencia/contrato-liquidacion-service.js
  */
 
@@ -58,10 +58,6 @@ function normalizarCodigoMcn(valor) {
     return /^MCN-[A-Z0-9]{4,}$/.test(limpio) ? limpio : "";
 }
 
-/**
- * Verifica si el destinatario ya confirmó la recepción física del pedido
- * (compatible con esquema plano legado y esquema canónico cierre/tiempos).
- */
 function estaConfirmadoPorDestinatario(contrato) {
     if (!contrato || typeof contrato !== "object") return false;
     return Boolean(
@@ -75,8 +71,8 @@ function estaConfirmadoPorDestinatario(contrato) {
 }
 
 /**
- * Fusiona los metadatos de confirmación que el destinatario pudo haber escrito
- * en /transito_pedidos después de que el mensajero tomó custodia del pedido.
+ * Fusiona los metadatos remotos del contrato en /transito_pedidos
+ * (confirmación del destinatario, novedad territorial, liquidación actualizada y evidencias P2P).
  */
 async function hidratarConfirmacionRemotaTransito(claveFirebase, contratoBase) {
     if (!navigator.onLine) return contratoBase;
@@ -104,12 +100,51 @@ async function hidratarConfirmacionRemotaTransito(claveFirebase, contratoBase) {
                 ? new Date(Number(remoto.tiempos.confirmacionDestinatarioMs)).toISOString()
                 : "");
 
+        const novedadRemota = remoto.novedadTerritorial || null;
+        const novedadesExistentes = Array.isArray(contratoBase.novedades) ? [...contratoBase.novedades] : [];
+        if (novedadRemota && novedadesExistentes.every((n) => n?.creadoMs !== novedadRemota.creadoMs)) {
+            novedadesExistentes.push({
+                tipo: novedadRemota.tipo || "NOVEDAD_TERRITORIAL",
+                detalle:
+                    novedadRemota.motivo ||
+                    novedadRemota.nota ||
+                    novedadRemota.nuevaDireccion ||
+                    "Ajuste territorial",
+                nuevoTotal:
+                    novedadRemota.liquidacionFinal?.cobro_total_cliente_cop ??
+                    novedadRemota.liquidacionPropuesta?.cobro_total_cliente_cop ??
+                    null,
+                nuevoHonorario:
+                    novedadRemota.liquidacionFinal?.honorario_mensajero_cop ??
+                    novedadRemota.liquidacionPropuesta?.honorario_mensajero_cop ??
+                    null,
+                distanciaKm:
+                    novedadRemota.liquidacionFinal?.distancia_km ??
+                    novedadRemota.liquidacionPropuesta?.distancia_km ??
+                    null,
+                aprobadoPor: novedadRemota.aprobadoPor || "CLIENTE",
+                firma: novedadRemota.estado || "REGISTRADO",
+                creadoMs: novedadRemota.creadoMs || null,
+                fecha: novedadRemota.aprobadoMs
+                    ? new Date(Number(novedadRemota.aprobadoMs)).toISOString()
+                    : new Date(Number(novedadRemota.creadoMs || Date.now())).toISOString()
+            });
+        }
+
         return {
             ...contratoBase,
             ...(emisorCodigoRemoto ? { emisorCodigoMcn: emisorCodigoRemoto } : {}),
             ...(destinatarioCodigoRemoto ? { destinatarioCodigoMcn: destinatarioCodigoRemoto } : {}),
             ...(confirmadoRemoto ? { confirmadoPorDestinatario: true } : {}),
             ...(fechaConfirmacionRemota ? { fechaConfirmacionDestinatario: fechaConfirmacionRemota } : {}),
+            ...(remoto.liquidacion
+                ? { liquidacion: { ...(contratoBase.liquidacion || {}), ...remoto.liquidacion } }
+                : {}),
+            ...(novedadRemota ? { novedadTerritorial: novedadRemota } : {}),
+            ...(novedadesExistentes.length > 0 ? { novedades: novedadesExistentes } : {}),
+            ...(remoto.evidenciaRecogida ? { evidenciaRecogida: remoto.evidenciaRecogida } : {}),
+            ...(remoto.evidenciaOrigen ? { evidenciaOrigen: remoto.evidenciaOrigen } : {}),
+            ...(remoto.evidenciaEntrega ? { evidenciaEntrega: remoto.evidenciaEntrega } : {}),
             ...(remoto.cierre ? { cierre: { ...(contratoBase.cierre || {}), ...remoto.cierre } } : {}),
             ...(remoto.tiempos ? { tiempos: { ...(contratoBase.tiempos || {}), ...remoto.tiempos } } : {}),
             ...(remoto.actaRecepcion ? { actaRecepcion: remoto.actaRecepcion } : {}),
@@ -123,10 +158,6 @@ async function hidratarConfirmacionRemotaTransito(claveFirebase, contratoBase) {
     }
 }
 
-/**
- * Publica aristas SERVICIO_LIMPIO en wot-keyserver hacia los actores con Carné PGP
- * involucrados en el contrato (emisor/cliente y/o destinatario).
- */
 async function publicarAristasServicioLimpioDesdeMensajero(contratoFinalizado, evidenciaPrevalidada = null) {
     if (typeof window.MacondoWoTKeyserver?.publicarAristaFirmada !== "function") {
         console.warn("⚠️ [WOT_CIERRE]: MacondoWoTKeyserver.publicarAristaFirmada no está disponible.");
@@ -275,10 +306,6 @@ export function validarTokenCierreInteractivo(contrato) {
     );
 }
 
-/**
- * Pipeline único e idempotente para liquidar un contrato desde cualquier vista
- * (Asfalto/Tránsito, Consola Operativa, HUD de Mapa o Ruta Zonificada).
- */
 export async function ejecutarCierreContratoUnificado({
     contratoCrudo,
     claveOriginal = null,
@@ -308,7 +335,6 @@ export async function ejecutarCierreContratoUnificado({
     liquidacionesEnCurso.add(claveFirebase);
 
     try {
-        // 0. Recuperar confirmación y código PGP del destinatario antes de permitir cerrar
         const contratoHidratado = await hidratarConfirmacionRemotaTransito(claveFirebase, contrato);
 
         if (!permitirSinConfirmacionDestinatario && !estaConfirmadoPorDestinatario(contratoHidratado)) {
@@ -345,6 +371,16 @@ export async function ejecutarCierreContratoUnificado({
             normalizarCodigoMcn(contratoHidratado.mensajeroCodigo || contratoHidratado.custodioCodigo);
 
         const ahoraIso = new Date().toISOString();
+        const evidenciaEntregaObj = evidenciaPrevalidada
+            ? {
+                  sha256: evidenciaPrevalidada.hashSha256 || null,
+                  hashSha256: evidenciaPrevalidada.hashSha256 || null,
+                  magnetURI: evidenciaPrevalidada.magnetURI || "",
+                  infoHash: evidenciaPrevalidada.infoHash || "",
+                  capturadaEn: evidenciaPrevalidada.capturadaEn || ahoraIso
+              }
+            : contratoHidratado.evidenciaEntrega || null;
+
         const contratoFinalizado = {
             ...contratoHidratado,
             id: baseId,
@@ -359,14 +395,11 @@ export async function ejecutarCierreContratoUnificado({
                           carneMensajero?.nombre || contratoHidratado.mensajeroNombre || "Mensajero Macondo"
                   }
                 : {}),
+            ...(evidenciaEntregaObj ? { evidenciaEntrega: evidenciaEntregaObj } : {}),
             ...(evidenciaPrevalidada
                 ? {
                       tokenCierreValidado: evidenciaPrevalidada.tokenValidado || contratoHidratado.tokenCierre || "",
-                      testigoOpticoEntrega: {
-                          hashSha256: evidenciaPrevalidada.hashSha256 || null,
-                          magnetURI: evidenciaPrevalidada.magnetURI || "",
-                          capturadaEn: evidenciaPrevalidada.capturadaEn || ahoraIso
-                      },
+                      testigoOpticoEntrega: evidenciaEntregaObj,
                       gpsEntrega: evidenciaPrevalidada.gpsEntrega || gpsCierre,
                       verificacionTransferenciaBancaria: Boolean(
                           evidenciaPrevalidada.verificacionTransferenciaBancaria
@@ -375,6 +408,12 @@ export async function ejecutarCierreContratoUnificado({
                   }
                 : {})
         };
+
+        if (typeof window.MacondoActaRuta?.construirDatosActa === "function") {
+            const acta = window.MacondoActaRuta.construirDatosActa(contratoFinalizado);
+            contratoFinalizado.actaInmutable = acta;
+            contratoFinalizado.chatBitacora = acta.chatBitacora || [];
+        }
 
         // 1. Purgar de Tránsito Local
         const transitoLocal = leerDiccionarioLocalSeguro(CLAVE_TRANSITO_LOCAL);

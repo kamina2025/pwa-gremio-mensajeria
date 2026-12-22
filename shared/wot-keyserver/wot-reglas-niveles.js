@@ -23,19 +23,31 @@
         { id: "MAESTRO", orden: 3, etiqueta: "Mensajero Maestro", permisos: ["MODO_EXPRES", "MODO_SHOPPER", "PEDIDOS_NEGOCIOS", "PEDIDOS_BODEGAS", "VOZ_DESARROLLO", "VOTO_DESARROLLO", "VOZ_COOPERATIVA", "VOTO_COOPERATIVA", "CERTIFICADOR", "AVALAR_MAESTRO"] }
     ];
 
+    function normalizarTexto(val) {
+        return String(val || "").trim().toUpperCase();
+    }
+
     /**
      * Evalúa si una sanción Mita por incidentes confirmados sigue vigente
      */
     function calcularEstadoMita(incidentesConfirmados = [], ahoraMs = Date.now()) {
-        const activos = incidentesConfirmados.filter((inc) => inc && inc.estado === "CONFIRMADO");
+        const lista = Array.isArray(incidentesConfirmados) ? incidentesConfirmados : [];
+        const activos = lista.filter((inc) => inc && normalizarTexto(inc.estado) === "CONFIRMADO");
         const total = activos.length;
 
         if (total === 0) {
-            return { enMita: false, totalIncidentes: 0, nivelesDegradados: 0, forzarIniciado: false, diasRestantes: 0, motivo: null };
+            return {
+                enMita: false,
+                totalIncidentes: 0,
+                nivelesDegradados: 0,
+                forzarIniciado: false,
+                diasRestantes: 0,
+                motivo: null
+            };
         }
 
-        const ordenados = [...activos].sort((a, b) => (b.ts || 0) - (a.ts || 0));
-        const ultimoTs = ordenados[0].ts || ahoraMs;
+        const ordenados = [...activos].sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+        const ultimoTs = Number(ordenados[0].ts) || ahoraMs;
 
         let diasSancion = 0;
         let nivelesDegradados = 0;
@@ -67,13 +79,19 @@
     }
 
     /**
-     * Cuenta emisores únicos verificados de un tipo de arista hacia el nodo destino
+     * Cuenta emisores únicos verificados (descartando auto-firmas) hacia el nodo destino
      */
-    function contarFirmasUnicas(aristasEntrantes, filtroFn) {
+    function contarFirmasUnicas(aristasEntrantes, filtroFn, codigoDestino = "") {
+        const lista = Array.isArray(aristasEntrantes) ? aristasEntrantes : [];
+        const destNorm = normalizarTexto(codigoDestino);
         const emisoresUnicos = new Set();
-        for (const a of aristasEntrantes) {
-            if (a && a.origen && filtroFn(a)) {
-                emisoresUnicos.add(a.origen);
+
+        for (const a of lista) {
+            if (!a) continue;
+            const origenNorm = normalizarTexto(a.origen);
+            if (!origenNorm || (destNorm && origenNorm === destNorm)) continue;
+            if (filtroFn(a)) {
+                emisoresUnicos.add(origenNorm);
             }
         }
         return emisoresUnicos.size;
@@ -83,7 +101,9 @@
      * Calcula el estado completo de un nodo dentro del Árbol de Confianza
      */
     function evaluarEstadoNodo(nodo, aristasEntrantes = [], incidentesConfirmados = [], ahoraMs = Date.now()) {
-        if (!nodo || !(nodo.codigo || nodo.id_firma_nodal)) {
+        const codigoNodo = normalizarTexto(nodo?.codigo || nodo?.id_firma_nodal);
+
+        if (!nodo || !codigoNodo) {
             return {
                 rol: "CIUDADANO",
                 nivelId: "INVITADO",
@@ -92,32 +112,43 @@
                 permisos: ["DESTINATARIO"],
                 esAuditorMinga: false,
                 esCertificador: false,
-                mita: { enMita: false, totalIncidentes: 0, diasRestantes: 0 },
+                mita: { enMita: false, totalIncidentes: 0, nivelesDegradados: 0, forzarIniciado: false, diasRestantes: 0, motivo: null },
                 metricas: { firmasValidas: 0, diasActivo: 0, firmasMaestros: 0, auditoriasCompletadas: 0 },
                 siguienteNivel: { objetivo: "Crear Carné PGP", progresoPct: 0, faltante: "Activa tu Carné Digital" }
             };
         }
 
-        const rol = (nodo.rol || nodo.tipo || "CIUDADANO").toUpperCase();
-        const creadoMs = nodo.creado_ts || Date.parse(nodo.fecha_creacion || "") || ahoraMs;
-        const diasActivo = Math.floor((ahoraMs - creadoMs) / MS_DIA);
+        const aristas = Array.isArray(aristasEntrantes) ? aristasEntrantes : [];
+        const rol = normalizarTexto(nodo.rol || nodo.tipo || "CIUDADANO");
+        const esNodoSemilla = nodo.es_nodo_semilla === true;
+        const creadoMs = Number(nodo.creado_ts) || Date.parse(nodo.fecha_creacion || "") || ahoraMs;
+        const diasActivo = Math.max(0, Math.floor((ahoraMs - creadoMs) / MS_DIA));
         const auditoriasCompletadas = Number(nodo.auditorias_completadas || 0);
         const mita = calcularEstadoMita(incidentesConfirmados, ahoraMs);
 
-        // 2. Evaluación para CLIENTES / CIUDADANOS
+        // 1. Evaluación para CLIENTES / CIUDADANOS
         if (rol === "CIUDADANO" || rol === "CLIENTE") {
             const firmasMensajeros = contarFirmasUnicas(
-                aristasEntrantes,
-                (a) => a.tipo === "SERVICIO_LIMPIO" && (a.rol_origen === "MENSAJERO" || a.rol_origen === "NEGOCIO")
+                aristas,
+                (a) => {
+                    const tipo = normalizarTexto(a.tipo);
+                    const rolOrigen = normalizarTexto(a.rol_origen);
+                    return tipo === "SERVICIO_LIMPIO" && (rolOrigen === "MENSAJERO" || rolOrigen === "NEGOCIO");
+                },
+                codigoNodo
             );
 
             let idxNivel = 1;
-            if (firmasMensajeros >= 10) idxNivel = 3;
+            if (esNodoSemilla && !mita.enMita) idxNivel = 3;
+            else if (firmasMensajeros >= 10) idxNivel = 3;
             else if (firmasMensajeros >= 3) idxNivel = 2;
 
             const def = NIVELES_CLIENTE[idxNivel];
-            const esCertificador = idxNivel === 3 || auditoriasCompletadas >= 10;
+            const esCertificador = !mita.enMita && (idxNivel === 3 || auditoriasCompletadas >= 10 || esNodoSemilla);
             const esAuditorMinga = !mita.enMita;
+            const etiqueta = esNodoSemilla && !mita.enMita
+                ? "Cliente Nivel 3 (Semilla Fundador)"
+                : def.etiqueta;
 
             let siguienteNivel = { objetivo: "Nivel Máximo Alcanzado", progresoPct: 100, faltante: "Voz y voto activos" };
             if (idxNivel === 1) {
@@ -134,12 +165,17 @@
                 };
             }
 
+            const permisos = esCertificador && !def.permisos.includes("CERTIFICADOR")
+                ? [...def.permisos, "CERTIFICADOR"]
+                : [...def.permisos];
+
             return {
                 rol: "CIUDADANO",
                 nivelId: def.id,
-                etiqueta: def.etiqueta,
+                etiqueta,
                 orden: def.orden,
-                permisos: esCertificador ? [...def.permisos, "CERTIFICADOR"] : def.permisos,
+                esNodoSemilla,
+                permisos,
                 esAuditorMinga,
                 esCertificador,
                 mita,
@@ -148,28 +184,49 @@
             };
         }
 
-        // 3. Evaluación para MENSAJEROS
+        // 2. Evaluación para MENSAJEROS
         if (rol === "MENSAJERO") {
+            const invitadoPor = normalizarTexto(nodo.invitado_por);
             const tienePadrino = Boolean(
-                nodo.es_nodo_semilla ||
-                (nodo.invitado_por && nodo.invitado_por !== "NODO_SEMILLA" && nodo.invitado_por !== "AUTOREGISTRO") ||
-                aristasEntrantes.some((a) => a.tipo === "PADRINO" || a.tipo === "CERTIFICACION")
+                esNodoSemilla ||
+                (invitadoPor && invitadoPor !== "NODO_SEMILLA" && invitadoPor !== "AUTOREGISTRO") ||
+                aristas.some((a) => {
+                    if (!a) return false;
+                    const tipo = normalizarTexto(a.tipo);
+                    return tipo === "PADRINO" || tipo === "CERTIFICACION";
+                })
             );
 
             const firmasClientes = contarFirmasUnicas(
-                aristasEntrantes,
-                (a) => a.tipo === "SERVICIO_LIMPIO" && (a.rol_origen === "CIUDADANO" || a.rol_origen === "CLIENTE" || a.rol_origen === "NEGOCIO" || a.rol_origen === "BODEGA")
+                aristas,
+                (a) => {
+                    const tipo = normalizarTexto(a.tipo);
+                    const rolOrigen = normalizarTexto(a.rol_origen);
+                    return (
+                        tipo === "SERVICIO_LIMPIO" &&
+                        (rolOrigen === "CIUDADANO" || rolOrigen === "CLIENTE" || rolOrigen === "NEGOCIO" || rolOrigen === "BODEGA")
+                    );
+                },
+                codigoNodo
             );
 
             const firmasMaestros = contarFirmasUnicas(
-                aristasEntrantes,
-                (a) =>
-                    a.nivel_origen === "MAESTRO" &&
-                    (a.tipo === "AVAL_MAESTRO" || a.tipo === "AVAL_ARBOL" || a.tipo === "AVAL_CONFIANZA_WOT")
+                aristas,
+                (a) => {
+                    const tipo = normalizarTexto(a.tipo);
+                    const nivelOrigen = normalizarTexto(a.nivel_origen);
+                    return (
+                        nivelOrigen === "MAESTRO" &&
+                        (tipo === "AVAL_MAESTRO" || tipo === "AVAL_ARBOL" || tipo === "AVAL_CONFIANZA_WOT")
+                    );
+                },
+                codigoNodo
             );
 
             let idxBase = 0;
-            if (firmasClientes >= 15 && diasActivo >= DIAS_SEMESTRE && firmasMaestros >= 3) {
+            if (esNodoSemilla) {
+                idxBase = 3;
+            } else if (firmasClientes >= 15 && diasActivo >= DIAS_SEMESTRE && firmasMaestros >= 3) {
                 idxBase = 3;
             } else if (firmasClientes >= 5) {
                 idxBase = 2;
@@ -183,8 +240,11 @@
             }
 
             const def = NIVELES_MENSAJERO[idxEfectivo];
-            const esCertificador = !mita.enMita && (idxEfectivo >= 2 || auditoriasCompletadas >= 10);
+            const esCertificador = !mita.enMita && (idxEfectivo >= 2 || auditoriasCompletadas >= 10 || esNodoSemilla);
             const esAuditorMinga = !mita.enMita;
+            const etiqueta = esNodoSemilla && !mita.enMita
+                ? "Mensajero Maestro (Semilla Fundador)"
+                : def.etiqueta;
 
             let siguienteNivel = { objetivo: "Rango Maestro Activo", progresoPct: 100, faltante: "Bodegas + Voto Cooperativa" };
             if (!tienePadrino && idxEfectivo === 0) {
@@ -217,13 +277,18 @@
                 };
             }
 
+            const permisos = esCertificador && !def.permisos.includes("CERTIFICADOR")
+                ? [...def.permisos, "CERTIFICADOR"]
+                : [...def.permisos];
+
             return {
                 rol: "MENSAJERO",
                 nivelId: def.id,
-                etiqueta: def.etiqueta,
+                etiqueta,
                 orden: def.orden,
                 tienePadrino,
-                permisos: esCertificador && !def.permisos.includes("CERTIFICADOR") ? [...def.permisos, "CERTIFICADOR"] : def.permisos,
+                esNodoSemilla,
+                permisos,
                 esAuditorMinga,
                 esCertificador,
                 mita,
@@ -232,10 +297,10 @@
             };
         }
 
-        // 4. Evaluación para NEGOCIOS y BODEGAS
+        // 3. Evaluación para NEGOCIOS y BODEGAS
         const certificado = Boolean(
-            nodo.es_nodo_semilla ||
-            aristasEntrantes.some((a) => a.tipo === "CERTIFICACION")
+            esNodoSemilla ||
+            aristas.some((a) => a && normalizarTexto(a.tipo) === "CERTIFICACION")
         );
 
         return {
@@ -243,14 +308,15 @@
             nivelId: certificado ? "NODO_CERTIFICADO" : "NODO_PENDIENTE_CERTIFICACION",
             etiqueta: certificado ? `${rol} Certificado` : `${rol} (Pendiente Certificador)`,
             orden: certificado ? 2 : 1,
+            esNodoSemilla,
             permisos: certificado ? ["PUBLICAR_PEDIDOS", "VOZ_COOPERATIVA", "VOTO_COOPERATIVA"] : ["PUBLICAR_PEDIDOS_LIMITADO"],
             esAuditorMinga: !mita.enMita,
             esCertificador: false,
             mita,
-            metricas: { firmasValidas: aristasEntrantes.length, diasActivo, firmasMaestros: 0, auditoriasCompletadas },
+            metricas: { firmasValidas: aristas.length, diasActivo, firmasMaestros: 0, auditoriasCompletadas },
             siguienteNivel: certificado
                 ? { objetivo: "Nodo Operativo Verificado", progresoPct: 100, faltante: "Certificado en el árbol" }
-                : { objetivo: "Certificación Presencial", progresoPct: aristasEntrantes.length > 0 ? 50 : 10, faltante: "Solicita visita QR de un Certificador" }
+                : { objetivo: "Certificación Presencial", progresoPct: aristas.length > 0 ? 50 : 10, faltante: "Solicita visita QR de un Certificador" }
         };
     }
 
@@ -259,7 +325,8 @@
      */
     function tienePermisoOperativo(estadoEvaluado, permisoRequerido) {
         if (!estadoEvaluado || !Array.isArray(estadoEvaluado.permisos)) return false;
-        return estadoEvaluado.permisos.includes(permisoRequerido);
+        const req = normalizarTexto(permisoRequerido);
+        return estadoEvaluado.permisos.some((p) => normalizarTexto(p) === req);
     }
 
     global.MacondoWoTReglas = {

@@ -22,7 +22,6 @@ export function sanitizarClaveFirebase(idContrato) {
 // ============================================================================
 function sanitizarPayloadPoolParaNube(pedido) {
     const copia = { ...pedido };
-    // Garantizar que si hay voucher adjunto, su dataUrl no exceda ~180 KB en RTDB
     const dataUrl = copia.finanzasExternas?.voucherMercancia?.dataUrl;
     if (typeof dataUrl === "string" && dataUrl.length > 240000) {
         copia.finanzasExternas = {
@@ -173,6 +172,77 @@ export async function guardarPedidoEnPool(pedido, sincronizarNube = true) {
 
 export function limpiarEnviosLocales() {
     localStorage.removeItem(STORAGE_KEYS.POOL_PEDIDOS);
+}
+
+// ============================================================================
+// ATAJOS UX: ÚLTIMO ENVÍO, LUGARES FRECUENTES Y DESTINATARIOS RECIENTES
+// ============================================================================
+export function obtenerUltimoEnvioRemitente() {
+    const envios = obtenerEnviosLocales();
+    return envios.find((e) => e && e.puntoRecogida && (e.direccion || e.destino)) || null;
+}
+
+export function obtenerLugaresFrecuentes(maxItems = 4) {
+    const vistos = new Set();
+    const resultado = [];
+
+    const perfil = obtenerPerfilCiudadano();
+    if (perfil.direccion) {
+        const clavePerfil = perfil.direccion.trim().toLowerCase();
+        vistos.add(clavePerfil);
+        resultado.push({
+            etiqueta: "Mi dirección",
+            direccion:
+                perfil.barrio && !perfil.direccion.includes("(")
+                    ? `${perfil.direccion} (${perfil.barrio})`
+                    : perfil.direccion,
+            nombre: perfil.nombre || "",
+            telefono: perfil.telefono || ""
+        });
+    }
+
+    for (const e of obtenerEnviosLocales()) {
+        const dir = String(e?.puntoRecogida || "").trim();
+        if (!dir) continue;
+        const clave = dir.toLowerCase();
+        if (vistos.has(clave)) continue;
+        vistos.add(clave);
+        resultado.push({
+            etiqueta: dir.split(",")[0].slice(0, 22),
+            direccion: dir,
+            nombre: e.remitente || "",
+            telefono: e.telefonoRemitente || ""
+        });
+        if (resultado.length >= maxItems) break;
+    }
+
+    return resultado;
+}
+
+export function obtenerDestinatariosRecientes(maxItems = 4) {
+    const vistos = new Set();
+    const resultado = [];
+
+    for (const e of obtenerEnviosLocales()) {
+        const nombre = String(e?.destinatario || "").trim();
+        const dir = String(e?.direccion || e?.destino || "").trim();
+        const tel = String(e?.telefono || e?.telefonoDestinatario || "").replace(/\D/g, "");
+        if (!nombre || !dir) continue;
+
+        const clave = `${nombre.toLowerCase()}|${tel}|${dir.toLowerCase()}`;
+        if (vistos.has(clave)) continue;
+        vistos.add(clave);
+
+        resultado.push({
+            etiqueta: nombre.split(" ")[0].slice(0, 18),
+            nombre,
+            telefono: tel,
+            direccion: dir
+        });
+        if (resultado.length >= maxItems) break;
+    }
+
+    return resultado;
 }
 
 // ============================================================================

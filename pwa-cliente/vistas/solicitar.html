@@ -1,20 +1,19 @@
-<div class="banner-solarpunk">
-  <div class="banner-icono" aria-hidden="true">☀️</div>
-  <div class="banner-contenido">
-    <strong>Envíos ciudadanos y encargos Shopper</strong>
-    <p>
-      Conecta directo con mensajeros de tu barrio. La PWA no intermedia dinero: todo pago es en efectivo o por tus
-      canales externos.
-    </p>
+<!-- ESTADO COMPACTO: MODALIDAD P2P + CARNÉ PGP -->
+<div class="solicitar-top-bar" role="region" aria-label="Estado de red y firma PGP">
+  <div class="banner-solarpunk banner-compacto">
+    <span class="banner-icono" aria-hidden="true">☀️</span>
+    <span class="banner-texto-inline">
+      <strong>Directo y sin intermediación:</strong> pagos en efectivo o por tus canales externos.
+    </span>
   </div>
-</div>
 
-<!-- ESTADO DEL CARNÉ PGP DEL REMITENTE -->
-<div id="banner-estado-pgp-remitente" class="banner-solarpunk" aria-live="polite">
-  <div class="banner-icono" aria-hidden="true">🔐</div>
-  <div class="banner-contenido">
-    <strong>Verificando Carné Digital PGP del Remitente...</strong>
-    <p>Comprobando firma nodal local antes de habilitar el despacho.</p>
+  <!-- ESTADO DEL CARNÉ PGP DEL REMITENTE (se mantiene el mismo ID para el JS) -->
+  <div id="banner-estado-pgp-remitente" class="banner-solarpunk banner-compacto" aria-live="polite">
+    <div class="banner-icono" aria-hidden="true">🔐</div>
+    <div class="banner-contenido">
+      <strong>Verificando Carné PGP...</strong>
+      <p>Comprobando firma nodal local.</p>
+    </div>
   </div>
 </div>
 
@@ -22,7 +21,17 @@
 <div class="card-solar mb-3" role="group" aria-label="Modalidad del servicio de mensajería">
   <div class="acordeon-toolbar-superior">
     <strong>1. Elige cómo trabajará el mensajero:</strong>
-    <span class="pill-telemetria" id="badge-submodalidad-activa">Modo 1 · Punto a Punto</span>
+    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+      <button
+        type="button"
+        id="btn-repetir-ultimo-pedido"
+        class="btn-pill-accion"
+        data-action="repetir-ultimo-pedido"
+        style="display: none;">
+        ↻ Repetir último
+      </button>
+      <span class="pill-telemetria" id="badge-submodalidad-activa">Modo 1 · Punto a Punto</span>
+    </div>
   </div>
   <div class="form-grid-2 mt-2">
     <button
@@ -31,7 +40,7 @@
       class="btn-solar btn-solar-primario"
       data-action="seleccionar-submodalidad"
       data-submodalidad="ENVIO_DIRECTO">
-      📦 Modo 1: Recoge / Entrega
+      📦 Recoge / Entrega
     </button>
     <button
       type="button"
@@ -39,7 +48,7 @@
       class="btn-solar btn-solar-secundario"
       data-action="seleccionar-submodalidad"
       data-submodalidad="SHOPPER_TAREAS">
-      🛒 Modo 2: Shopper (Lista de Tareas)
+      🛒 Shopper (Tareas)
     </button>
   </div>
   <p class="telemetria-texto mt-2" id="descripcion-submodalidad">
@@ -47,7 +56,7 @@
   </p>
 </div>
 
-<form id="form-solicitar-envio" novalidate>
+<form id="form-solicitar-envio" novalidate style="padding-bottom: 84px;">
   <!-- PASO 01: PUNTO DE RECOGIDA / COMPRA (ORIGEN) -->
   <details class="card-solar acordeon-paso" id="paso-solicitar-1" data-paso="1" open>
     <summary class="acordeon-paso-summary">
@@ -63,11 +72,14 @@
 
     <div class="acordeon-paso-body">
       <div class="acordeon-toolbar-superior">
-        <span class="telemetria-texto" id="subtitulo-paso-1">Quien entrega el paquete o local donde se realiza la gestión</span>
+        <span class="telemetria-texto" id="subtitulo-paso-1">Quien entrega el paquete o local de gestión</span>
         <button type="button" class="btn-pill-accion" data-action="autocompletar-perfil">🌻 Usar mi perfil</button>
       </div>
 
-      <div class="form-grid-2">
+      <!-- Slot opcional para chips de lugares/direcciones guardadas -->
+      <div id="chips-lugares-frecuentes" class="filtros-categorias-row mt-2" aria-label="Lugares frecuentes"></div>
+
+      <div class="form-grid-2 mt-2">
         <div class="campo-grupo">
           <label for="remitente-nombre">Nombre de contacto en origen / tuyo</label>
           <input
@@ -140,6 +152,9 @@
     </summary>
 
     <div class="acordeon-paso-body">
+      <!-- Slot opcional para chips de destinatarios recientes -->
+      <div id="chips-destinatarios-recientes" class="filtros-categorias-row mb-2" aria-label="Destinatarios recientes"></div>
+
       <div class="form-grid-2">
         <div class="campo-grupo">
           <label for="destinatario-nombre">Nombre de quien recibe</label>
@@ -206,7 +221,7 @@
         <span class="paso-num">03</span>
         <div>
           <h2>Verificación Territorial de Ruta (A → B)</h2>
-          <span class="acordeon-resumen-dato" id="resumen-paso-3">OpenStreetMap · Cali</span>
+          <span class="acordeon-resumen-dato" id="resumen-paso-3">OpenStreetMap · Cali (opcional ajustar pines)</span>
         </div>
       </div>
       <span class="acordeon-estado-badge" id="badge-paso-3">Mapa</span>
@@ -242,8 +257,8 @@
       <div class="acordeon-paso-titulo">
         <span class="paso-num">04</span>
         <div>
-          <h2>Tareas, Manejo de Dinero y Aporte Justo</h2>
-          <span class="acordeon-resumen-dato" id="resumen-paso-4">Carga, pagos externos y publicación</span>
+          <h2>Carga, Tareas y Aporte Justo</h2>
+          <span class="acordeon-resumen-dato" id="resumen-paso-4">Detalles finales y publicación</span>
         </div>
       </div>
       <span class="acordeon-estado-badge" id="badge-paso-4">Final</span>
@@ -251,7 +266,7 @@
 
     <div class="acordeon-paso-body">
       <!-- BLOQUE EXCLUSIVO MODO 2: LISTA DE TAREAS SHOPPER -->
-      <div id="panel-shopper-tareas" class="desglose-caja mb-3" style="display: none">
+      <div id="panel-shopper-tareas" class="desglose-caja mb-3" style="display: none;">
         <div class="acordeon-toolbar-superior">
           <h3>🛒 Lista de Tareas para el Mensajero (Shopper)</h3>
           <button type="button" class="btn-pill-accion" data-action="agregar-tarea-shopper">+ Añadir tarea</button>
@@ -262,11 +277,11 @@
         <div id="lista-tareas-shopper-inputs"></div>
 
         <div class="mt-2">
-          <label class="telemetria-texto" style="display: flex; align-items: center; gap: 8px; cursor: pointer">
+          <label class="telemetria-texto" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
             <input type="checkbox" id="shopper-requiere-adelanto" data-change="toggle-adelanto-shopper" />
             <span>El mensajero debe adelantar dinero en barra/caja (Tope máximo $30.000 COP)</span>
           </label>
-          <div id="grupo-adelanto-shopper" class="campo-grupo mt-2" style="display: none">
+          <div id="grupo-adelanto-shopper" class="campo-grupo mt-2" style="display: none;">
             <label for="shopper-monto-adelanto">Monto estimado a adelantar en origen (COP)</label>
             <input
               type="number"
@@ -293,7 +308,7 @@
         </div>
 
         <div class="campo-grupo">
-          <label for="comun-distancia-est">Distancia estimada del recorrido</label>
+          <label for="comun-distancia-est">Distancia estimada (se ajusta con el mapa)</label>
           <select class="input-solar" id="comun-distancia-est" data-change="recalcular-tarifa">
             <option value="2.5">Trayecto Cercano (~2.5 km · Mismo sector)</option>
             <option value="5.0" selected>Trayecto Urbano (~5.0 km · Interbarrios)</option>
@@ -315,7 +330,7 @@
 
         <!-- REGLA FINANCIERA 1 Y 3: PAGO AL MENSAJERO -->
         <div class="campo-grupo">
-          <label for="comun-pago">Pago del servicio al mensajero (Sin intermediación PWA)</label>
+          <label for="comun-pago">Pago del servicio al mensajero</label>
           <select class="input-solar" id="comun-pago" data-change="cambiar-metodo-pago-mensajero">
             <option value="EFECTIVO_ORIGEN">💵 Efectivo en Origen (Punto A)</option>
             <option value="EFECTIVO_DESTINO">💵 Efectivo contra entrega (Punto B)</option>
@@ -328,7 +343,7 @@
       <div
         id="alerta-transferencia-mensajero"
         class="banner-solarpunk mt-2"
-        style="display: none; border-color: var(--solar-amber)">
+        style="display: none; border-color: var(--solar-amber);">
         <div class="banner-icono" aria-hidden="true">🛡️</div>
         <div class="banner-contenido">
           <strong>Regla de Transferencia Directa al Mensajero:</strong>
@@ -339,60 +354,65 @@
         </div>
       </div>
 
-      <!-- REGLA FINANCIERA 2: PAGO PREVIO DEL REMITENTE AL DESTINATARIO / COMERCIO + VOUCHER -->
-      <div class="desglose-caja mt-3">
-        <h3>💳 Estado del pago del producto / mercancía (Canales externos)</h3>
-        <div class="form-grid-2 mt-2">
-          <div class="campo-grupo">
-            <label for="comun-estado-pago-mercancia">¿Ya pagaste el producto al destinatario o comercio?</label>
-            <select class="input-solar" id="comun-estado-pago-mercancia" data-change="cambiar-estado-pago-mercancia">
-              <option value="NO_APLICA">📦 No aplica (Solo traslado de paquete propio)</option>
-              <option value="YA_PAGADO_POR_REMITENTE">✅ Sí, ya transferí / pagué por fuera (Adjuntar Voucher)</option>
-              <option value="PAGO_EN_SITIO">💵 Se paga en efectivo en el sitio</option>
-            </select>
-          </div>
-
-          <div class="campo-grupo" id="grupo-canal-pago-mercancia" style="display: none">
-            <label for="comun-canal-mercancia">Canal externo utilizado</label>
-            <select class="input-solar" id="comun-canal-mercancia">
-              <option value="NEQUI">Nequi</option>
-              <option value="DAVIPLATA">Daviplata</option>
-              <option value="BANCOLOMBIA">Bancolombia / A la Mano</option>
-              <option value="BRE_B">Llave Bre-B / Transferencia Interbancaria</option>
-              <option value="OTRO">Otro canal bancario</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="grupo-voucher-mercancia" class="mt-2" style="display: none">
+      <!-- REGLA FINANCIERA 2 COLAPSABLE: PAGO PREVIO DE MERCANCÍA + VOUCHER -->
+      <details class="desglose-caja mt-3" id="panel-pago-mercancia-opcional">
+        <summary class="acordeon-summary" style="cursor: pointer;">
+          <span class="acordeon-titulo">💳 ¿Ya pagaste el producto por fuera? (Opcional / Voucher)</span>
+          <span class="acordeon-meta">Desplegar</span>
+        </summary>
+        <div class="mt-2">
           <div class="form-grid-2">
             <div class="campo-grupo">
-              <label for="comun-voucher-file">Subir Voucher / Comprobante de pago (Obligatorio)</label>
-              <input
-                type="file"
-                class="input-solar"
-                id="comun-voucher-file"
-                accept="image/*"
-                data-change="cargar-voucher-mercancia" />
+              <label for="comun-estado-pago-mercancia">Estado del pago del producto</label>
+              <select class="input-solar" id="comun-estado-pago-mercancia" data-change="cambiar-estado-pago-mercancia">
+                <option value="NO_APLICA">📦 No aplica (Solo traslado de paquete propio)</option>
+                <option value="YA_PAGADO_POR_REMITENTE">✅ Sí, ya transferí / pagué por fuera (Adjuntar Voucher)</option>
+                <option value="PAGO_EN_SITIO">💵 Se paga en efectivo en el sitio</option>
+              </select>
             </div>
-            <div class="campo-grupo">
-              <label for="comun-voucher-ref">Número de aprobación o referencia (Opcional)</label>
-              <input
-                type="text"
-                class="input-solar"
-                id="comun-voucher-ref"
-                placeholder="Ej: M123456"
-                autocomplete="off" />
+
+            <div class="campo-grupo" id="grupo-canal-pago-mercancia" style="display: none;">
+              <label for="comun-canal-mercancia">Canal externo utilizado</label>
+              <select class="input-solar" id="comun-canal-mercancia">
+                <option value="NEQUI">Nequi</option>
+                <option value="DAVIPLATA">Daviplata</option>
+                <option value="BANCOLOMBIA">Bancolombia / A la Mano</option>
+                <option value="BRE_B">Llave Bre-B / Transferencia Interbancaria</option>
+                <option value="OTRO">Otro canal bancario</option>
+              </select>
             </div>
           </div>
-          <span class="telemetria-texto mt-1" id="voucher-hash-status" aria-live="polite">
-            ⚠️ Adjunta la captura del comprobante para respaldar al mensajero en origen/destino.
-          </span>
+
+          <div id="grupo-voucher-mercancia" class="mt-2" style="display: none;">
+            <div class="form-grid-2">
+              <div class="campo-grupo">
+                <label for="comun-voucher-file">Subir Voucher / Comprobante de pago (Obligatorio)</label>
+                <input
+                  type="file"
+                  class="input-solar"
+                  id="comun-voucher-file"
+                  accept="image/*"
+                  data-change="cargar-voucher-mercancia" />
+              </div>
+              <div class="campo-grupo">
+                <label for="comun-voucher-ref">Número de aprobación o referencia (Opcional)</label>
+                <input
+                  type="text"
+                  class="input-solar"
+                  id="comun-voucher-ref"
+                  placeholder="Ej: M123456"
+                  autocomplete="off" />
+              </div>
+            </div>
+            <span class="telemetria-texto mt-1" id="voucher-hash-status" aria-live="polite">
+              ⚠️ Adjunta la captura del comprobante para respaldar al mensajero en origen/destino.
+            </span>
+          </div>
         </div>
-      </div>
+      </details>
 
       <!-- DESGLOSE DE COTIZACIÓN SOLARPUNK -->
-      <div class="panel-cotizacion-solar" id="modulo-contra-monopolio" style="display: none" aria-live="polite">
+      <div class="panel-cotizacion-solar mt-3" id="modulo-contra-monopolio" style="display: none;" aria-live="polite">
         <div class="cotizacion-top">
           <span class="cotizacion-titulo">☀️ Semilla de Cotización Transparente</span>
           <span class="pill-telemetria" id="badge-telemetria-ruta">Estimación urbana</span>
@@ -413,38 +433,47 @@
           </div>
         </div>
 
-        <div class="desglose-caja">
-          <h3>Distribución abierta de tu aporte:</h3>
-          <div class="desglose-linea">
-            <span>• Energía y rodamiento (combustible / mantenimiento):</span>
-            <span id="calc-rodamiento">$0 COP</span>
-          </div>
-          <div class="desglose-linea">
-            <span>• Tiempo vital y labor del mensajero:</span>
-            <span id="calc-tiempo">$0 COP</span>
-          </div>
-          <div class="desglose-linea" id="fila-calc-shopper" style="display: none">
-            <span>• Gestión Shopper y fila/tareas en punto:</span>
-            <span id="calc-shopper">$0 COP</span>
-          </div>
-          <div class="desglose-linea desglose-destacado verde">
-            <span>= Honorario íntegro para el mensajero (100%):</span>
-            <span id="calc-honorario">$0 COP</span>
-          </div>
-          <div class="desglose-divider"></div>
-          <div class="desglose-linea">
-            <span>• Aporte al desarrollador y código libre:</span>
-            <span id="calc-dev">$250 COP</span>
-          </div>
-          <div class="desglose-linea">
-            <span>• Aporte al fondo común cooperativo (Arca):</span>
-            <span id="calc-arca">$250 COP</span>
-          </div>
-          <div class="desglose-linea desglose-destacado dorado">
-            <span>= Sostenibilidad de red (reportada por mensajero):</span>
-            <span id="calc-servicio">$500 COP</span>
-          </div>
-        </div>
+       <div class="desglose-caja desglose-simple">
+  <div class="desglose-simple-header">
+    <h3>¿A dónde va tu dinero?</h3>
+    <span class="badge-etica-mini">Sin comisiones</span>
+  </div>
+
+  <!-- Barra visual proporcional (verde mensajero vs ámbar red) -->
+  <div class="barra-reparto" aria-hidden="true">
+    <div class="barra-reparto-mensajero" style="width: 91%;"></div>
+    <div class="barra-reparto-red" style="width: 9%;"></div>
+  </div>
+
+  <!-- Bloque 1: Lo que se lleva el mensajero -->
+  <div class="reparto-item reparto-verde">
+    <div class="reparto-info">
+      <strong>🛵 Directo al mensajero (100%)</strong>
+      <span>
+        Recorrido y labor
+        <span id="fila-calc-shopper" style="display: none;">
+          · Shopper: <b id="calc-shopper">$0 COP</b>
+        </span>
+      </span>
+    </div>
+    <span class="reparto-valor verde" id="calc-honorario">$0 COP</span>
+  </div>
+
+  <!-- Bloque 2: Sostenibilidad fija de la red -->
+  <div class="reparto-item reparto-dorado">
+    <div class="reparto-info">
+      <strong>🌱 Sostenibilidad de red</strong>
+      <span>
+        <b id="calc-dev">$250 COP</b> app · <b id="calc-arca">$250 COP</b> fondo común
+      </span>
+    </div>
+    <span class="reparto-valor dorado" id="calc-servicio">$500 COP</span>
+  </div>
+
+  <!-- Contenedores ocultos para mantener compatibilidad con el JS actual -->
+  <span id="calc-rodamiento" hidden>$0 COP</span>
+  <span id="calc-tiempo" hidden>$0 COP</span>
+</div>
 
         <p class="nota-etica">
           🌿 El mensajero recibe el 100% de sus honorarios sin comisiones abusivas. La PWA no recauda transferencias;
@@ -456,9 +485,10 @@
         Calcula el aporte justo para habilitar la publicación en la red.
       </p>
 
-      <div class="acciones-formulario">
+      <!-- BARRA DE ACCIONES STICKY INFERIOR -->
+      <div class="acciones-formulario acciones-sticky-solicitar">
         <button type="button" class="btn-solar btn-solar-secundario" data-action="calcular-tarifa">
-          🧮 Calcular Aporte Justo
+          🧮 Cotizar
         </button>
         <button type="submit" class="btn-solar btn-solar-primario" id="btn-comun-lanzar" disabled>
           🌱 Publicar y Llamar Mensajero
@@ -469,12 +499,22 @@
 </form>
 
 <!-- TARJETA DE CONFIRMACIÓN POST-ENVÍO -->
-<article class="card-solar card-exito" id="panel-contrato-activo" style="display: none" aria-live="polite">
+<article class="card-solar card-exito" id="panel-contrato-activo" style="display: none;" aria-live="polite">
   <div class="card-header-solar">
     <h2><span>✅</span> Envío Sembrado en la Red</h2>
-    <span class="badge-contrato" id="contrato-id-badge">#SOL-0000</span>
+    <button
+      type="button"
+      class="badge-contrato badge-contrato-btn"
+      id="contrato-id-badge"
+      title="Abrir y monitorear este pedido en Recibir"
+      aria-label="Monitorear pedido en la vista Recibir">
+      #SOL-0000
+    </button>
   </div>
   <p class="texto-exito" id="contrato-resumen-texto"></p>
+  <p class="telemetria-texto mt-2">
+    💡 Toca el botón amarillo <strong>#SOL-...</strong> arriba para ir directo a <strong>Recibir</strong> y monitorear el pedido en vivo.
+  </p>
   <div class="acciones-formulario">
     <a id="btn-whatsapp-directo" href="#" target="_blank" rel="noopener noreferrer" class="btn-solar btn-solar-primario">
       📲 1. Enviar Orden por WhatsApp al Mensajero

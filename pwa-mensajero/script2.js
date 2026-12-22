@@ -38,6 +38,7 @@ import {
 import { procesarCargaManualEnlace } from "./modulos/importer/carga-manual-handler.js";
 import {
     inicializarControlSidebar,
+    sincronizarEstadoActivoSidebar,
     manejarClicSubmenu,
     manejarNavegacionSidebar
 } from "./modulos/mensajero-sidebar.js";
@@ -48,6 +49,7 @@ import { cambiarPestanaPlanillas, cargarPlanillasReportadasUI } from "./modulos/
 import { exportarYRespaldarPlanillaPDF } from "./modulos/planilla/planillas-pdf-sync.js";
 import { guardarPlanillaReportada } from "./modulos/procesamiento-datos/planillas-db.js";
 import { cargarPerfilUI, manejarGuardarPerfil } from "./modulos/perfil-ui.js";
+import { generarQRSVG } from "../shared/carne-ui/qr-svg-generator.js";
 
 // --- 1. CONFIGURACIÓN DE ENDPOINT API ---
 if (typeof window !== "undefined") {
@@ -72,6 +74,7 @@ const MAPA_ALIASES_VISTAS = {
     reportes: "pestana-notificaciones-reportes",
     conductor: "pestana-perfil-conductor",
     carne: "pestana-perfil-conductor",
+    "invitar-qr": "pestana-invitar-qr",
     "selector-modalidad": "pestana-selector-modalidad",
     "pedido-actual": "pestana-pedido-actual",
     "pedidos-en-pool": "pestana-en-pool",
@@ -116,6 +119,34 @@ function montarCarneDigitalMensajeroUI() {
                 if (inpTel && !inpTel.value && carne?.telefono) inpTel.value = carne.telefono;
             }
         });
+    }
+}
+
+// --- HELPER: RENDERIZAR PANEL INVITAR CON QR (invitar-qr.html) ---
+function obtenerUrlsInvitacionQR() {
+    return {
+        cliente: new URL("../pwa-cliente/", window.location.href).href,
+        mensajero: new URL("./", window.location.href).href
+    };
+}
+
+function inicializarVistaInvitarQR() {
+    const contenedorCliente = document.getElementById("qr-invitar-cliente");
+    const contenedorMensajero = document.getElementById("qr-invitar-mensajero");
+    if (!contenedorCliente && !contenedorMensajero) return;
+
+    const urls = obtenerUrlsInvitacionQR();
+
+    if (contenedorCliente) {
+        contenedorCliente.innerHTML = generarQRSVG(urls.cliente, 196);
+        const label = contenedorCliente.closest(".invitar-qr-card")?.querySelector(".invitar-qr-url");
+        if (label) label.textContent = urls.cliente;
+    }
+
+    if (contenedorMensajero) {
+        contenedorMensajero.innerHTML = generarQRSVG(urls.mensajero, 196);
+        const label = contenedorMensajero.closest(".invitar-qr-card")?.querySelector(".invitar-qr-url");
+        if (label) label.textContent = urls.mensajero;
     }
 }
 
@@ -238,15 +269,15 @@ export function alternarVistaPestaña(targetInput, forzarNavegacion = false) {
         }
     }
 
-    document.querySelectorAll(".sidebar .nav-btn").forEach((b) => b.classList.remove("active"));
-    const sidebarNavBtn = document.querySelector(`.sidebar .nav-btn[data-target="${targetId}"]`);
-    if (sidebarNavBtn) sidebarNavBtn.classList.add("active");
+    sincronizarEstadoActivoSidebar(targetId);
 
     if (targetId === "pestana-notificaciones-planillas") {
         cargarPlanillasReportadasUI();
     } else if (targetId === "pestana-perfil-conductor") {
         cargarPerfilUI();
         montarCarneDigitalMensajeroUI();
+    } else if (targetId === "pestana-invitar-qr") {
+        inicializarVistaInvitarQR();
     } else if (targetId === "pestana-monedero-saldo" || targetId === "pestana-monedero-historial") {
         if (typeof window.calcularYRenderizarLibro === "function") {
             window.calcularYRenderizarLibro();
@@ -343,6 +374,7 @@ Object.assign(window, {
     cargarPerfilUI,
     manejarGuardarPerfil,
     montarCarneDigitalMensajeroUI,
+    inicializarVistaInvitarQR,
     cambiarPestanaPlanillas,
     cargarPlanillasReportadasUI,
     ejecutarPasoAceptarPedido,
@@ -370,6 +402,7 @@ async function inicializarConsolaYMenu() {
         const vistaInicial = resolverVistaInicialPorModalidad();
         inicializarControlSidebar();
         montarCarneDigitalMensajeroUI();
+        inicializarVistaInvitarQR();
 
         if (ImportadorMasivoMensajero?.vincularEscuchas) {
             ImportadorMasivoMensajero.vincularEscuchas();
@@ -396,12 +429,16 @@ async function inicializarConsolaYMenu() {
     }
 }
 
-document.addEventListener("modulosCargados", inicializarConsolaYMenu);
-document.addEventListener("DOMContentLoaded", () => {
-    if (!document.querySelector("[data-include]")) {
-        inicializarConsolaYMenu();
-    }
-});
+if (window.__MODULOS_CARGADOS__) {
+    inicializarConsolaYMenu();
+} else {
+    document.addEventListener("modulosCargados", inicializarConsolaYMenu, { once: true });
+    document.addEventListener("DOMContentLoaded", () => {
+        if (window.__MODULOS_CARGADOS__ || !document.querySelector("[data-include]")) {
+            inicializarConsolaYMenu();
+        }
+    });
+}
 
 window.addEventListener("hashchange", () => {
     const hashRaw = window.location.hash ? window.location.hash.replace("#", "").trim() : "";
@@ -424,6 +461,35 @@ document.addEventListener("click", (e) => {
     const btnNav = e.target.closest(".sidebar .nav-btn:not(.btn-submenu-toggle)");
     if (btnNav) {
         window.manejarNavegacionSidebar(btnNav);
+        return;
+    }
+
+    const btnCopiarQR = e.target.closest("[data-qr-copiar]");
+    if (btnCopiarQR) {
+        const tipo = btnCopiarQR.getAttribute("data-qr-copiar");
+        const url = obtenerUrlsInvitacionQR()[tipo];
+        if (!url) return;
+        navigator.clipboard
+            ?.writeText(url)
+            .then(() => notificarTactico("Enlace Copiado", `Listo para compartir: ${url}`, "exito", 2000))
+            .catch(() => prompt("Copia este enlace:", url));
+        return;
+    }
+
+    const btnCompartirQR = e.target.closest("[data-qr-compartir]");
+    if (btnCompartirQR) {
+        const tipo = btnCompartirQR.getAttribute("data-qr-compartir");
+        const url = obtenerUrlsInvitacionQR()[tipo];
+        if (!url) return;
+        const titulo = tipo === "cliente" ? "Macondo · App para Clientes" : "Macondo · App para Mensajeros";
+        if (navigator.share) {
+            navigator.share({ title: titulo, text: titulo, url }).catch(() => {});
+        } else {
+            navigator.clipboard
+                ?.writeText(url)
+                .then(() => notificarTactico("Enlace Copiado", "Tu navegador no soporta compartir nativo; enlace copiado.", "info", 2400))
+                .catch(() => prompt("Comparte este enlace:", url));
+        }
         return;
     }
 
@@ -508,6 +574,17 @@ function sincronizarListaGlobalYRAM(paradas = []) {
 
 function resolverClaveParada(parada) {
     return String(parada?.id || parada?.ssc || parada?.scc || "").trim();
+}
+
+function cerrarModalGestionParada() {
+    const modalDialog = document.getElementById("modal-gestion-parada");
+    if (!modalDialog) return;
+    modalDialog.classList.remove("active");
+    if (modalDialog.open && typeof modalDialog.close === "function") {
+        modalDialog.close();
+    } else {
+        modalDialog.style.display = "none";
+    }
 }
 
 function obtenerDatosConductorLocal() {
@@ -712,10 +789,7 @@ window.guardarParadaManualUI = async () => {
         }
 
         window.limpiarFormularioParadaUI();
-        const modalDialog = document.getElementById("modal-gestion-parada");
-        if (modalDialog?.open && typeof modalDialog.close === "function") {
-            modalDialog.close();
-        }
+        cerrarModalGestionParada();
         window.actualizarProgresoProceso?.(toastId, 100, "¡Parada guardada con éxito!", "exito");
         window.cerrarAvisoProceso?.(toastId, 1500);
     } catch (err) {

@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - ADAPTADOR FIREBASE REALTIME DATABASE (PLAN SPARK)
- * Incluye saneamiento automático de campos prohibidos por reglas (.validate: false)
- * y diagnóstico detallado de errores HTTP.
+ * Incluye saneamiento automático de campos prohibidos por reglas (.validate: false),
+ * deduplicación de logs en polling y diagnóstico detallado de errores HTTP.
  * Ubicación: pwa-mensajero/modulos/firebase-pool-config.js
  */
 
@@ -18,6 +18,9 @@ const CAMPOS_PROHIBIDOS_RTDB = new Set([
     "fotoEntregaBase64",
     "fotoRecogidaBase64"
 ]);
+
+const ultimoConteoColeccion = new Map();
+const ultimoEstadoRegistro = new Map();
 
 /**
  * Convierte IDs con caracteres prohibidos por Firebase (#, ., $, [, ], /)
@@ -115,7 +118,12 @@ export async function leerColeccionFirebase(coleccion) {
     if (!res.ok) await lanzarErrorFirebase("GET", coleccion, res);
     const data = await res.json();
     const total = data && typeof data === "object" ? Object.keys(data).length : 0;
-    console.log(`📡 [FIREBASE_ADAPTER]: GET /${coleccion} -> ${total} registro(s)`);
+
+    if (ultimoConteoColeccion.get(coleccion) !== total) {
+        ultimoConteoColeccion.set(coleccion, total);
+        console.log(`📡 [FIREBASE_ADAPTER]: GET /${coleccion} -> ${total} registro(s)`);
+    }
+
     return data && typeof data === "object" ? data : {};
 }
 
@@ -125,7 +133,14 @@ export async function leerRegistroFirebase(coleccion, idRegistro) {
     const res = await fetchFirebaseConTimeout(url, { cache: "no-store" });
     if (!res.ok) await lanzarErrorFirebase("GET", `${coleccion}/${claveSegura}`, res);
     const data = await res.json();
-    console.log(`🔎 [FIREBASE_ADAPTER]: GET /${coleccion}/${claveSegura} ->`, data ? "ENCONTRADO" : "NULL");
+    const estado = data ? "ENCONTRADO" : "NULL";
+    const llaveLog = `${coleccion}/${claveSegura}`;
+
+    if (ultimoEstadoRegistro.get(llaveLog) !== estado) {
+        ultimoEstadoRegistro.set(llaveLog, estado);
+        console.log(`🔎 [FIREBASE_ADAPTER]: GET /${llaveLog} ->`, estado);
+    }
+
     return data && typeof data === "object" ? data : null;
 }
 
@@ -140,6 +155,7 @@ export async function guardarRegistroFirebase(coleccion, idRegistro, payload) {
         body: JSON.stringify(payloadLimpio)
     });
     if (!res.ok) await lanzarErrorFirebase("PUT", `${coleccion}/${claveSegura}`, res);
+    ultimoEstadoRegistro.delete(`${coleccion}/${claveSegura}`);
     console.log(`💾 [FIREBASE_ADAPTER]: PUT /${coleccion}/${claveSegura} OK`);
     return await res.json();
 }
@@ -166,6 +182,7 @@ export async function eliminarRegistroFirebase(coleccion, idRegistro) {
         method: "DELETE"
     });
     if (!res.ok) await lanzarErrorFirebase("DELETE", `${coleccion}/${claveSegura}`, res);
+    ultimoEstadoRegistro.delete(`${coleccion}/${claveSegura}`);
     console.log(`🗑️ [FIREBASE_ADAPTER]: DELETE /${coleccion}/${claveSegura} OK`);
     return true;
 }

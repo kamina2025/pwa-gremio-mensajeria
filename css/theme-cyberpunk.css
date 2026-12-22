@@ -1,0 +1,49 @@
+:root {
+  --bg-page: #050911;
+  --bg-surface: #0b1220;
+  --bg-elevated: #0f192d;
+  --bg-card: #080e1a;
+  --bg-pattern:
+    linear-gradient(rgba(0, 229, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 229, 255, 0.05) 1px, transparent 1px);
+  --bg-pattern-size: 24px 24px;
+
+  --text-heading: #e0f7ff;
+  --text-main: #cbd5e1;
+  --text-muted: #7f97b0;
+  --text-on-accent: #041019;
+
+  --accent-primary: #00e5ff;
+  --accent-soft: rgba(0, 229, 255, 0.14);
+  --accent-secondary: #00ff87;
+  --secondary-soft: rgba(0, 255, 135, 0.12);
+  --accent-warn: #ffb703;
+  --warn-soft: rgba(255, 183, 3, 0.15);
+
+  --color-cliente: #00ff87;
+  --color-mensajero: #00e5ff;
+  --color-negocios: #ffb703;
+  --color-bodega: #b359ff;
+  --color-wot: #ff3366;
+
+  --border-main: 1px solid #1e3a5f;
+  --border-subtle: 1px solid #162a45;
+  --badge-border: 2px dashed rgba(0, 255, 135, 0.65);
+  --badge-radius: 6px;
+
+  --stripe-height: 3px;
+  --stripe-bg: linear-gradient(90deg, #00e5ff, #b359ff, #00ff87);
+
+  --radius-lg: 4px;
+  --radius-md: 4px;
+  --radius-sm: 2px;
+  --radius-pill: 2px;
+
+  --shadow-surface: 0 0 24px rgba(0, 229, 255, 0.08);
+  --shadow-card-hover: 0 0 18px rgba(0, 229, 255, 0.18);
+  --shadow-btn: 0 0 12px rgba(0, 229, 255, 0.25);
+
+  --font-display: "Fira Code", "JetBrains Mono", monospace;
+  --font-body: system-ui, -apple-system, sans-serif;
+  --font-mono: "Fira Code", "JetBrains Mono", "Courier New", monospace;
+}

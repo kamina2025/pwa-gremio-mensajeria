@@ -26,10 +26,17 @@ export const TIPOS_NOVEDAD = {
     }
 };
 
-const VALOR_KM_RODAMIENTO_COP = 1100;
-const VALOR_MINUTO_OPERATIVO_COP = 150;
-const HONORARIO_MINIMO_MENSAJERO_COP = 6000;
+const PISO_BASE_COP = 3000;
+const KM_PISO_BASE = 3.0;
+const VALOR_KM_COP = 1000;
+const REDONDEO_COP = 100;
 const SERVICIO_RED_COP = 500;
+const PARADA_EXTRA_RUTA_EXPRES_COP = 500;
+const PARADAS_INCLUIDAS_SIN_RECARGO = 2; // Opción A: cobra desde la 3ra parada
+
+function redondearA100(valor) {
+    return Math.round(Number(valor || 0) / REDONDEO_COP) * REDONDEO_COP;
+}
 
 function normalizarClaveContrato(contratoId) {
     const limpio = String(contratoId || "")
@@ -74,24 +81,34 @@ function extraerCoord(obj) {
 export function calcularNuevaLiquidacion(distanciaKm, liquidacionPrevia = {}) {
     const distSegura = Math.max(0.3, Number(distanciaKm) || 0.3);
     const minutosEstimados = Math.round(distSegura * 2.8 + 6);
-    const recargoShopper = Number(liquidacionPrevia?.recargo_shopper_tareas_cop ?? 0);
+    const recargoShopper = Number(
+        liquidacionPrevia?.recargo_shopper_tareas_cop ?? liquidacionPrevia?.recargoShopperTareasCop ?? 0
+    );
 
-    const costoRodamiento = Math.round((distSegura * VALOR_KM_RODAMIENTO_COP) / 100) * 100;
-    let costoTiempo = Math.round((minutosEstimados * VALOR_MINUTO_OPERATIVO_COP) / 100) * 100;
+    const numParadas = Math.max(1, Number(liquidacionPrevia?.paradas ?? 1));
+    const paradasCobrables = Math.max(0, numParadas - PARADAS_INCLUIDAS_SIN_RECARGO);
+    const recargoParadas = Number(
+        liquidacionPrevia?.recargo_paradas_cop ?? paradasCobrables * PARADA_EXTRA_RUTA_EXPRES_COP
+    );
 
-    if (costoRodamiento + costoTiempo < HONORARIO_MINIMO_MENSAJERO_COP) {
-        costoTiempo = HONORARIO_MINIMO_MENSAJERO_COP - costoRodamiento;
-    }
+    const baseCruda =
+        distSegura <= KM_PISO_BASE
+            ? PISO_BASE_COP
+            : PISO_BASE_COP + (distSegura - KM_PISO_BASE) * VALOR_KM_COP;
+    const honorarioDistancia = redondearA100(baseCruda);
+    const honorarioCop = redondearA100(honorarioDistancia + recargoShopper + recargoParadas);
 
-    const honorarioBase = Math.round((costoRodamiento + costoTiempo) / 500) * 500;
-    const honorarioCop = honorarioBase + recargoShopper;
-    const servicioRedCop = Number(liquidacionPrevia?.tarifa_servicio_cop ?? SERVICIO_RED_COP);
+    const servicioRedCop = Number(
+        liquidacionPrevia?.tarifa_servicio_cop ?? liquidacionPrevia?.tarifaServicioCop ?? SERVICIO_RED_COP
+    );
     const cobroTotalCop = honorarioCop + servicioRedCop;
 
     return {
         ...liquidacionPrevia,
         distancia_km: Number(distSegura.toFixed(1)),
         minutos_estimados: minutosEstimados,
+        paradas: numParadas,
+        recargo_paradas_cop: recargoParadas,
         recargo_shopper_tareas_cop: recargoShopper,
         honorario_mensajero_cop: honorarioCop,
         tarifa_servicio_cop: servicioRedCop,
@@ -101,17 +118,13 @@ export function calcularNuevaLiquidacion(distanciaKm, liquidacionPrevia = {}) {
     };
 }
 
-/**
- * 1. El mensajero emite la novedad: PRIMERO lee el pedido y pre-calcula la nueva tarifa
- *    (liquidacionPropuesta) para que remitente/destinatario vean el precio antes de aprobar.
- */
 export async function reportarNovedadTerritorial({
     firebaseDbUrl,
     contratoId,
     faseActual,
     tipoNovedad,
-    puntoAfectado = "DESTINO", // "ORIGEN" | "DESTINO"
-    destinatarioNotificacion = "AMBOS", // "REMITENTE" | "DESTINATARIO" | "AMBOS"
+    puntoAfectado = "DESTINO",
+    destinatarioNotificacion = "AMBOS",
     nota = "",
     mensajeroId = "",
     coordsPropuestas = null
@@ -148,7 +161,10 @@ export async function reportarNovedadTerritorial({
 
         if (coordOrigen && coordDestino) {
             const distKm = calcularDistanciaHaversineKm(coordOrigen, coordDestino);
-            liquidacionPropuesta = calcularNuevaLiquidacion(distKm, liquidacionAnterior || {});
+            liquidacionPropuesta = calcularNuevaLiquidacion(distKm, {
+                ...(liquidacionAnterior || {}),
+                paradas: Number(pedidoActual.paradas ?? liquidacionAnterior?.paradas ?? 1)
+            });
         }
     }
 
@@ -188,18 +204,14 @@ export async function reportarNovedadTerritorial({
     return novedad;
 }
 
-/**
- * 2. El remitente o destinatario aprueba la nueva dirección y la tarifa ya mostrada en el modal,
- *    guarda el aprendizaje en /mapa_territorial y acredita Nano / Minga / Humanidad.
- */
 export async function aprobarNovedadYRecompensar({
     firebaseDbUrl,
     contratoId,
     novedadActual,
     nuevaDireccion,
     barrio = "",
-    nuevasCoords, // { lat, lng }
-    nuevoTrayecto = null, // { distanciaKm, honorarioCop, cobroTotalCop }
+    nuevasCoords,
+    nuevoTrayecto = null,
     aprobadoPor = "CLIENTE"
 }) {
     const clave = normalizarClaveContrato(contratoId);
@@ -253,7 +265,10 @@ export async function aprobarNovedadYRecompensar({
 
         if (coordOrigen && coordDestino) {
             const distKm = calcularDistanciaHaversineKm(coordOrigen, coordDestino);
-            liquidacionFinal = calcularNuevaLiquidacion(distKm, liquidacionPrevia);
+            liquidacionFinal = calcularNuevaLiquidacion(distKm, {
+                ...liquidacionPrevia,
+                paradas: Number(pedidoActual.paradas ?? liquidacionPrevia?.paradas ?? 1)
+            });
         }
     }
 
@@ -322,7 +337,7 @@ export async function aprobarNovedadYRecompensar({
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     contratoId,
-                    tipo: recompensa.tipo, // "NANO" | "MINGA" | "HUMANIDAD"
+                    tipo: recompensa.tipo,
                     cantidad: recompensa.cantidad,
                     motivo: novedadActual.motivo,
                     timestamp: Date.now()

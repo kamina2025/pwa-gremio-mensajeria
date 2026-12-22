@@ -54,12 +54,15 @@
                 if (!url) return Promise.reject(new Error("Librería no registrada: " + clave));
                 const existente = document.querySelector(`script[data-lib-key="${clave}"]`);
                 if (existente) {
-                    return existente.dataset.loaded === "true"
-                        ? Promise.resolve()
-                        : new Promise((res, rej) => {
-                              existente.addEventListener("load", res, { once: true });
-                              existente.addEventListener("error", rej, { once: true });
-                          });
+                    if (existente.dataset.loaded === "true") return Promise.resolve();
+                    if (existente.dataset.error === "true") {
+                        existente.remove();
+                    } else {
+                        return new Promise((res, rej) => {
+                            existente.addEventListener("load", res, { once: true });
+                            existente.addEventListener("error", rej, { once: true });
+                        });
+                    }
                 }
                 return new Promise((resolve, reject) => {
                     const s = document.createElement("script");
@@ -70,31 +73,43 @@
                         s.dataset.loaded = "true";
                         resolve();
                     };
-                    s.onerror = () => reject(new Error("Fallo cargando librería offline/red: " + clave));
+                    s.onerror = () => {
+                        s.dataset.error = "true";
+                        s.remove();
+                        reject(new Error("Fallo cargando librería offline/red: " + clave));
+                    };
                     document.head.appendChild(s);
                 });
             };
 
             // Puente Diferido Resiliente para Inicialización del Lienzo Leaflet
             window.inicializarMapaMensajero = function (idContenedor = "mapa-mensajero-view") {
+                let timer = null;
                 const intentarArranque = () => {
                     if (
                         typeof window.L !== "undefined" &&
                         typeof window.inicializarMapaMensajeroModulo === "function"
                     ) {
+                        if (timer) {
+                            clearInterval(timer);
+                            timer = null;
+                        }
                         window.inicializarMapaMensajeroModulo(idContenedor);
                         return true;
                     }
                     return false;
                 };
                 if (!intentarArranque()) {
-                    document.addEventListener("modulosCargados", intentarArranque, { once: true });
+                    if (!window.__MODULOS_CARGADOS__) {
+                        document.addEventListener("modulosCargados", intentarArranque, { once: true });
+                    }
                     window.addEventListener("load", intentarArranque, { once: true });
                     let intentos = 0;
-                    const timer = setInterval(() => {
+                    timer = setInterval(() => {
                         intentos++;
                         if (intentarArranque() || intentos >= 20) {
                             clearInterval(timer);
+                            timer = null;
                         }
                     }, 150);
                 }
@@ -198,6 +213,12 @@
                     class="contenedor-pestana oculto"
                     style="display: none"
                     data-include="vistas/perfil/conductor.html"></div>
+
+                <div
+                    id="pestana-invitar-qr"
+                    class="contenedor-pestana oculto"
+                    style="display: none"
+                    data-include="vistas/perfil/invitar-qr.html"></div>
             </main>
         </div>
 
@@ -229,8 +250,13 @@
         <script src="../shared/wot-keyserver/wot-reglas-niveles.js" defer></script>
         <script src="../shared/wot-keyserver/wot-firebase-sync.js" defer></script>
         <script src="../shared/wot-keyserver/wot-permisos-guard.js" defer></script>
-        <!-- Librería local WebTorrent (ruta raíz libs/) -->
+
+        <!-- Librería local WebTorrent + Submódulos P2P (Orden estricto con defer) -->
         <script src="../libs/webtorrent.min.js" defer></script>
+        <script src="../shared/p2p/p2p-config-utils.js" defer></script>
+        <script src="../shared/p2p/p2p-webtorrent.js" defer></script>
+        <script src="../shared/p2p/p2p-notificaciones-ui.js" defer></script>
+        <script src="../shared/p2p/p2p-signaling-rtdb.js" defer></script>
         <script src="../shared/p2p-evidencia-canal.js" defer></script>
         <script src="../shared/p2p-chat-ui.js" defer></script>
 

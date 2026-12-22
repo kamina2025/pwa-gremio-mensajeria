@@ -39,7 +39,8 @@ const CONFIG_NAVEGACION_MODALIDADES = {
                 { id: "pestana-notificaciones-reportes", titulo: "Reportes" }
             ]
         },
-        { id: "pestana-perfil-conductor", icono: "fa-id-card", titulo: "Perfil" }
+        { id: "pestana-perfil-conductor", icono: "fa-id-card", titulo: "Perfil" },
+        { id: "pestana-invitar-qr", icono: "fa-qrcode", titulo: "Invitar con QR", destacado: true }
     ],
 
     restaurante: [
@@ -55,7 +56,8 @@ const CONFIG_NAVEGACION_MODALIDADES = {
         },
         { id: "pestana-ruta-crear", icono: "fa-plus-circle", titulo: "Nueva Orden" },
         { id: "pestana-notificaciones-reportes", icono: "fa-chart-line", titulo: "Reportes" },
-        { id: "pestana-monedero-saldo", icono: "fa-wallet", titulo: "Billetera" }
+        { id: "pestana-monedero-saldo", icono: "fa-wallet", titulo: "Billetera" },
+        { id: "pestana-invitar-qr", icono: "fa-qrcode", titulo: "Invitar con QR", destacado: true }
     ],
 
     bodega: [
@@ -63,13 +65,15 @@ const CONFIG_NAVEGACION_MODALIDADES = {
         { id: "pestana-ruta-activa", icono: "fa-route", titulo: "Rutas Zonificadas" },
         { id: "mapa-fullscreen-container", icono: "fa-map-location-dot", titulo: "Monitoreo Mapa" },
         { id: "pestana-notificaciones-planillas", icono: "fa-file-contract", titulo: "Planillas" },
-        { id: "pestana-monedero-saldo", icono: "fa-vault", titulo: "Billetera" }
+        { id: "pestana-monedero-saldo", icono: "fa-vault", titulo: "Billetera" },
+        { id: "pestana-invitar-qr", icono: "fa-qrcode", titulo: "Invitar con QR", destacado: true }
     ]
 };
 
 const ALIAS_VISTAS_LEGADAS = {
     "pestana-ruta-activa": "pestana-pedido-actual",
-    "pestana-pedidos-pool": "pestana-en-pool"
+    "pestana-pedidos-pool": "pestana-en-pool",
+    "invitar-qr": "pestana-invitar-qr"
 };
 
 function escaparAtributo(valor) {
@@ -78,6 +82,55 @@ function escaparAtributo(valor) {
         .replace(/"/g, "&quot;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;");
+}
+
+function escaparSelector(valor) {
+    if (typeof CSS !== "undefined" && typeof CSS.escape === "function") {
+        return CSS.escape(valor);
+    }
+    return String(valor).replace(/([^\w-])/g, "\\$1");
+}
+
+/**
+ * Abre el modal presencial de Aval QR (WoT) si el usuario ya tiene Carné Digital.
+ */
+export function abrirInvitacionQRSidebar() {
+    const tieneCarne = Boolean(localStorage.getItem("MACONDO_MI_CEDULA"));
+
+    if (!tieneCarne) {
+        if (typeof window.mostrarAvisoProceso === "function") {
+            const id = `aviso-qr-${Date.now()}`;
+            window.mostrarAvisoProceso({
+                id,
+                titulo: "Carné Digital Requerido",
+                mensaje: "Activa primero tu Carné Digital en Perfil para generar o escanear QRs de aval.",
+                estado: "info",
+                progreso: 100
+            });
+            window.cerrarAvisoProceso?.(id, 3000);
+        } else {
+            alert("🪪 Activa primero tu Carné Digital en 'Perfil' para generar o escanear códigos QR de aval.");
+        }
+
+        if (typeof window.alternarVistaPestaña === "function") {
+            window.alternarVistaPestaña("pestana-perfil-conductor", true);
+        }
+        return;
+    }
+
+    if (typeof window.abrirModalActoQRMacondo === "function") {
+        window.abrirModalActoQRMacondo("GENERAR", "AVAL_ARBOL", {}, () => {
+            if (typeof window.montarCarneDigitalMensajeroUI === "function") {
+                window.montarCarneDigitalMensajeroUI();
+            }
+        });
+        return;
+    }
+
+    if (typeof window.alternarVistaPestaña === "function") {
+        window.alternarVistaPestaña("pestana-perfil-conductor", true);
+    }
+    console.warn("⚠️ [SIDEBAR_QR]: window.abrirModalActoQRMacondo no está disponible todavía.");
 }
 
 /**
@@ -117,7 +170,7 @@ export function sincronizarEstadoActivoSidebar(vistaId = null) {
 
     botones.forEach((b) => b.classList.remove("active"));
 
-    const btnActivo = document.querySelector(`.sidebar .nav-btn[data-target="${CSS.escape(vistaActiva)}"]`);
+    const btnActivo = document.querySelector(`.sidebar .nav-btn[data-target="${escaparSelector(vistaActiva)}"]`);
     if (!btnActivo) return;
 
     btnActivo.classList.add("active");
@@ -183,8 +236,23 @@ export function renderizarMenuPorModalidad() {
                 `;
             }
 
+            const estiloDestacado = item.destacado ? ' style="border-color: #00e5ff; color: #00e5ff;"' : "";
+
+            if (item.accion) {
+                return `
+                    <button
+                        id="${escaparAtributo(item.id)}"
+                        class="nav-btn nav-btn-accion"
+                        type="button"
+                        data-action="${escaparAtributo(item.accion)}"${estiloDestacado}>
+                        <i class="fa-solid ${escaparAtributo(item.icono)}" aria-hidden="true"></i>
+                        <span>${escaparAtributo(item.titulo)}</span>
+                    </button>
+                `;
+            }
+
             return `
-                <button class="nav-btn" type="button" data-target="${escaparAtributo(item.id)}">
+                <button class="nav-btn" type="button" data-target="${escaparAtributo(item.id)}"${estiloDestacado}>
                     <i class="fa-solid ${escaparAtributo(item.icono)}" aria-hidden="true"></i>
                     <span>${escaparAtributo(item.titulo)}</span>
                 </button>
@@ -332,6 +400,7 @@ export function manejarClicSubmenu(btnSubmenu, event = null) {
 export function manejarNavegacionSidebar(btnNav, callbackCambioPestana = null) {
     if (!btnNav) return;
 
+    const accion = btnNav.getAttribute("data-action");
     const targetId = btnNav.getAttribute("data-target");
     const textoBoton = (btnNav.textContent || "").trim().toLowerCase();
 
@@ -345,10 +414,20 @@ export function manejarNavegacionSidebar(btnNav, callbackCambioPestana = null) {
         return;
     }
 
-    if (!targetId) return;
-
     const dashboardContainer = document.querySelector(".dashboard-container");
     const toggleMenuBtn = document.getElementById("toggle-menu-btn");
+
+    if (accion === "invitar-qr") {
+        if (dashboardContainer && window.innerWidth < 768) {
+            dashboardContainer.classList.add("collapsed");
+            if (toggleMenuBtn) toggleMenuBtn.setAttribute("aria-expanded", "false");
+            cerrarTodosLosSubmenus();
+        }
+        abrirInvitacionQRSidebar();
+        return;
+    }
+
+    if (!targetId) return;
 
     if (dashboardContainer && window.innerWidth < 768) {
         dashboardContainer.classList.add("collapsed");
@@ -356,8 +435,7 @@ export function manejarNavegacionSidebar(btnNav, callbackCambioPestana = null) {
         cerrarTodosLosSubmenus();
     }
 
-    document.querySelectorAll(".sidebar .nav-btn").forEach((b) => b.classList.remove("active"));
-    btnNav.classList.add("active");
+    sincronizarEstadoActivoSidebar(targetId);
 
     const targetElement = document.getElementById(targetId);
 
@@ -371,6 +449,7 @@ export function manejarNavegacionSidebar(btnNav, callbackCambioPestana = null) {
 }
 
 if (typeof window !== "undefined") {
+    window.abrirInvitacionQRSidebar = abrirInvitacionQRSidebar;
     window.cerrarTodosLosSubmenus = cerrarTodosLosSubmenus;
     window.renderizarMenuPorModalidad = renderizarMenuPorModalidad;
     window.sincronizarEstadoActivoSidebar = sincronizarEstadoActivoSidebar;
@@ -379,6 +458,6 @@ if (typeof window !== "undefined") {
     window.manejarNavegacionSidebar = manejarNavegacionSidebar;
     window.cerrarVentanaPWA = cerrarVentanaPWA;
 
-    document.addEventListener("modulosCargados", inicializarControlSidebar);
+    // La inicialización de modulosCargados la coordina script2.js para evitar doble render.
     document.addEventListener("modalidadCambiada", renderizarMenuPorModalidad);
 }

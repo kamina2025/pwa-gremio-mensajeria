@@ -10,10 +10,7 @@ let delegacionUIInicializada = false;
 
 export function inicializarDelegacionEventosUI(handlers = {}) {
     const ejecutarHandler = (nombreHandler, ...args) => {
-        const fn =
-            handlers?.[nombreHandler] ||
-            window.__MACONDO_CLIENTE__?.[nombreHandler] ||
-            window[nombreHandler];
+        const fn = handlers?.[nombreHandler] || window.__MACONDO_CLIENTE__?.[nombreHandler] || window[nombreHandler];
 
         if (typeof fn === "function") {
             return fn(...args);
@@ -47,6 +44,31 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
 
     // 2. Delegación centralizada de clics (navegación, filtros, roles y acciones)
     document.addEventListener("click", (e) => {
+        const btnAbrirReceptor = e.target.closest("[data-abrir-receptor]");
+        if (btnAbrirReceptor) {
+            e.preventDefault();
+            const rawId = String(btnAbrirReceptor.getAttribute("data-abrir-receptor") || "")
+                .trim()
+                .replace(/^#+/, "")
+                .toUpperCase();
+            if (!rawId) return;
+
+            const idContrato = `#${rawId}`;
+            const navegarFn = (vista) => ejecutarHandler("navegarVista", vista);
+
+            if (typeof window.abrirEnEstacionRecepcion === "function") {
+                window.abrirEnEstacionRecepcion(idContrato, navegarFn);
+            } else if (typeof handlers?.abrirEnEstacionRecepcion === "function") {
+                handlers.abrirEnEstacionRecepcion(idContrato);
+            } else {
+                navegarFn("vista-recibir");
+                const inputBuscar = document.getElementById("id-contrato-buscar");
+                if (inputBuscar) inputBuscar.value = idContrato;
+                ejecutarHandler("buscarContratoEntrante", idContrato);
+            }
+            return;
+        }
+
         const btnVista = e.target.closest("[data-vista]");
         if (btnVista) {
             if (btnVista.tagName === "A") e.preventDefault();
@@ -93,6 +115,7 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             "eliminar-tarea-shopper": () =>
                 ejecutarHandler("eliminarTareaShopper", Number(btnAccion.getAttribute("data-index"))),
             "autocompletar-perfil": () => ejecutarHandler("autocompletarDesdePerfil"),
+            "repetir-ultimo-pedido": () => ejecutarHandler("repetirUltimoPedido"),
             "completar-paso-solicitar": () => ejecutarHandler("completarPasoSolicitar", btnAccion),
             "gps-campo": () => ejecutarHandler("capturarGeolocalizacion", btnAccion.getAttribute("data-campo")),
             "calcular-tarifa": () => ejecutarHandler("calcularTarifaSoberanaReal"),
@@ -102,6 +125,24 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             "confirmar-recepcion": () => ejecutarHandler("confirmarRecepcionDestinatario"),
             "copiar-token": () => ejecutarHandler("copiarTokenDestinatario", btnAccion),
             "exportar-datos": () => ejecutarHandler("exportarDatosLocales"),
+            "importar-datos": () => document.getElementById("input-importar-respaldo")?.click(),
+            "limpiar-cache-sw": async () => {
+                btnAccion.disabled = true;
+                try {
+                    if ("caches" in window) {
+                        const keys = await caches.keys();
+                        await Promise.all(keys.map((k) => caches.delete(k)));
+                    }
+                    if ("serviceWorker" in navigator) {
+                        const regs = await navigator.serviceWorker.getRegistrations();
+                        await Promise.all(regs.map((r) => r.update()));
+                    }
+                    window.location.reload();
+                } catch (err) {
+                    console.warn("⚠️ [UI_ROUTER]: Error limpiando caché del Service Worker:", err);
+                    btnAccion.disabled = false;
+                }
+            },
             "limpiar-historial": () => ejecutarHandler("limpiarHistorialEnvios")
         };
 
@@ -116,17 +157,24 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
     document.addEventListener("change", (e) => {
         const elCambio = e.target.closest("[data-change]");
         if (!elCambio) return;
-        const cambio = elCambio.getAttribute("data-change");
 
-        if (cambio === "recalcular-tarifa") ejecutarHandler("recalcularSiActivo");
-        if (cambio === "toggle-adelanto-shopper") ejecutarHandler("toggleAdelantoShopper", elCambio.checked);
-        if (cambio === "cambiar-metodo-pago-mensajero")
-            ejecutarHandler("cambiarMetodoPagoMensajero", elCambio.value);
-        if (cambio === "cambiar-estado-pago-mercancia")
-            ejecutarHandler("cambiarEstadoPagoMercancia", elCambio.value);
-        if (cambio === "cargar-voucher-mercancia") ejecutarHandler("procesarVoucherPagoExterno", elCambio);
-        if (cambio === "actualizar-resumen-negocio") ejecutarHandler("actualizarResumenPedidoNegocio");
-        if (cambio === "guardar-config") ejecutarHandler("guardarConfiguraciones");
+        const cambio = elCambio.getAttribute("data-change");
+        const mapaCambios = {
+            "recalcular-tarifa": () => ejecutarHandler("recalcularSiActivo"),
+            "toggle-adelanto-shopper": () => ejecutarHandler("toggleAdelantoShopper", elCambio.checked),
+            "cambiar-metodo-pago-mensajero": () =>
+                ejecutarHandler("cambiarMetodoPagoMensajero", elCambio.value),
+            "cambiar-estado-pago-mercancia": () =>
+                ejecutarHandler("cambiarEstadoPagoMercancia", elCambio.value),
+            "cargar-voucher-mercancia": () => ejecutarHandler("procesarVoucherPagoExterno", elCambio),
+            "actualizar-resumen-negocio": () => ejecutarHandler("actualizarResumenPedidoNegocio"),
+            "guardar-config": () => ejecutarHandler("guardarConfiguraciones"),
+            "importar-respaldo": () => ejecutarHandler("importarRespaldoLocal", elCambio)
+        };
+
+        if (mapaCambios[cambio]) {
+            mapaCambios[cambio]();
+        }
     });
 
     document.addEventListener("input", (e) => {

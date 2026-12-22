@@ -135,3 +135,125 @@
     background: rgba(255, 51, 102, 0.16);
     color: #ffffff;
 }
+/* BOTÓN SIDEBAR */
+.sidebar-btn-invitar {
+  width: 100%;
+  margin-top: 10px;
+  min-height: 46px;
+  padding: 10px 14px;
+  border: 1px solid #00e5ff;
+  background: rgba(0, 229, 255, 0.08);
+  color: #00e5ff;
+  font-family: inherit;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.sidebar-btn-invitar:hover,
+.sidebar-btn-invitar:active {
+  background: rgba(0, 229, 255, 0.2);
+  box-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
+}
+
+/* VISTA DE CÓDIGOS QR */
+.invitar-qr-panel {
+  padding: 14px;
+  color: #ecfdf5;
+}
+
+.invitar-qr-header h2 {
+  margin: 0 0 6px 0;
+  color: #00e5ff;
+  font-size: 1.05rem;
+  letter-spacing: 0.6px;
+}
+
+.invitar-qr-header p {
+  margin: 0 0 16px 0;
+  color: #9ca3af;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.invitar-qr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.invitar-qr-card {
+  background: #0c1218;
+  border: 1px solid #291f33;
+  border-radius: 8px;
+  padding: 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.invitar-qr-cliente {
+  border-top: 3px solid #10b981;
+}
+
+.invitar-qr-mensajero {
+  border-top: 3px solid #00e5ff;
+}
+
+.invitar-qr-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.invitar-qr-cliente .invitar-qr-badge {
+  color: #10b981;
+}
+
+.invitar-qr-mensajero .invitar-qr-badge {
+  color: #00e5ff;
+}
+
+.invitar-qr-card h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  color: #f1f5f9;
+}
+
+.invitar-qr-box {
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 10px;
+  box-shadow: 0 0 0 4px #ffffff;
+  max-width: 240px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.invitar-qr-box svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.invitar-qr-url {
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+
+.invitar-qr-acciones {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+}

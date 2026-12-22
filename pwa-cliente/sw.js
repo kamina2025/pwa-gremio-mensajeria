@@ -1,10 +1,10 @@
 /**
  * PROTOCOLO MACONDO SOLAR - SERVICE WORKER LOCAL-FIRST
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/sw.js
- * Estrategia: App Shell Precache + WoT Keyserver + P2P Evidencia + Bypass Firebase RTDB
+ * Estrategia: App Shell Precache + WoT Keyserver + P2P Modular + Bypass Firebase RTDB
  */
 const CACHE_PREFIX = "macondo-cliente-solar-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.1.6`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.2.7`;
 const PRECACHE_TIMEOUT_MS = 18000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -58,10 +58,14 @@ const CORE_ASSETS = [
   "./vistas/perfil.html",
   "./vistas/config.html",
 
-  // Identidad Nodal Compartida, Keyserver WoT y Canal P2P Offline
+  // Identidad Nodal Compartida, Keyserver WoT y Canal P2P Modular Offline
   "../shared/macondo-identidad-wot.js",
   "../shared/macondo-respaldo-ui.js",
   "../shared/macondo-perfil-carne-ui.js",
+  "../shared/p2p/p2p-config-utils.js",
+  "../shared/p2p/p2p-webtorrent.js",
+  "../shared/p2p/p2p-notificaciones-ui.js",
+  "../shared/p2p/p2p-signaling-rtdb.js",
   "../shared/p2p-evidencia-canal.js",
   "../shared/p2p-chat-ui.js",
   "../shared/wot-keyserver/wot-reglas-niveles.js",

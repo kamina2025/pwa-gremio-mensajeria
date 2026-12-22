@@ -43,7 +43,18 @@ const BASE_RTDB_URL = String(
     .trim()
     .replace(/\/+$/, "");
 
+const KEY_PRIVADA_MACONDO = "MACONDO_PRIV_KEY";
+
 export { clasificarRolUsuarioEnContrato };
+
+function tieneLlavePrivadaDisponible() {
+    try {
+        const raw = localStorage.getItem(KEY_PRIVADA_MACONDO);
+        return Boolean(raw && String(raw).trim().length > 0);
+    } catch {
+        return false;
+    }
+}
 
 export async function procesarEnlaceEntranteDestinatario(navegarFn) {
     const params = new URLSearchParams(window.location.search);
@@ -224,40 +235,52 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     const carneReceptor = obtenerCarnePGPLocal();
     const codigoReceptor = normalizarCodigoMcn(carneReceptor?.codigo || carneReceptor?.id_firma_nodal);
     const fechaEntrega = new Date().toISOString();
+    const privKeyOk = tieneLlavePrivadaDisponible();
 
     let actaCierre = {
         contratoId: id,
         confirmadoPor: codigoReceptor || "DESTINATARIO_INVITADO",
         ...(codigoReceptor ? { destinatarioCodigoMcn: codigoReceptor } : {}),
         tieneCarnePGP: Boolean(codigoReceptor),
+        estadoFirma: codigoReceptor
+            ? (privKeyOk ? "PENDIENTE_FIRMA" : "SIN_LLAVE_PRIVADA_LOCAL")
+            : "INVITADO_SIN_CARNE",
         esAutoenvio: rolContrato.esAutoenvio,
         fechaEntrega
     };
 
     if (codigoReceptor && encontrado && typeof window.MacondoIdentidad?.firmarDeclaracionLocal === "function") {
-        try {
-            const declaracionFirmada = await window.MacondoIdentidad.firmarDeclaracionLocal({
-                tipo: "CONFIRMACION_RECEPCION_ENTREGA",
-                contratoId: id,
-                mensajeroCodigo: normalizarCodigoMcn(
-                    encontrado.actores?.mensajeroCodigo ||
-                    encontrado.mensajeroCodigo ||
-                    encontrado.custodioCodigo ||
-                    encontrado.asignadoCodigo
-                ),
-                tratoHumano: "CORDIAL",
-                resultadoOperativo: "LIMPIO",
-                esAutoenvio: rolContrato.esAutoenvio,
-                fechaEntrega
-            });
-            actaCierre = {
-                ...actaCierre,
-                firma_criptografica: declaracionFirmada.firma_criptografica,
-                sello_publico: declaracionFirmada.sello_publico,
-                emisor_codigo: declaracionFirmada.emisor_codigo
-            };
-        } catch (err) {
-            console.warn("⚠️ [RECEPTOR_PGP_FIRMA]:", err);
+        if (!privKeyOk) {
+            console.warn(
+                `⚠️ [RECEPTOR_PGP_FIRMA]: Carné ${codigoReceptor} detectado pero falta ${KEY_PRIVADA_MACONDO} en localStorage. La recepción se registrará sin firma PGP local.`
+            );
+        } else {
+            try {
+                const declaracionFirmada = await window.MacondoIdentidad.firmarDeclaracionLocal({
+                    tipo: "CONFIRMACION_RECEPCION_ENTREGA",
+                    contratoId: id,
+                    mensajeroCodigo: normalizarCodigoMcn(
+                        encontrado.actores?.mensajeroCodigo ||
+                        encontrado.mensajeroCodigo ||
+                        encontrado.custodioCodigo ||
+                        encontrado.asignadoCodigo
+                    ),
+                    tratoHumano: "CORDIAL",
+                    resultadoOperativo: "LIMPIO",
+                    esAutoenvio: rolContrato.esAutoenvio,
+                    fechaEntrega
+                });
+                actaCierre = {
+                    ...actaCierre,
+                    estadoFirma: "FIRMADA_LOCAL",
+                    firma_criptografica: declaracionFirmada.firma_criptografica,
+                    sello_publico: declaracionFirmada.sello_publico,
+                    emisor_codigo: declaracionFirmada.emisor_codigo
+                };
+            } catch (err) {
+                actaCierre.estadoFirma = "ERROR_FIRMA_LOCAL";
+                console.warn("⚠️ [RECEPTOR_PGP_FIRMA]:", err);
+            }
         }
     }
 
@@ -325,8 +348,15 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
         : rolContrato.esAutoenvio
         ? " (autoenvío: no suma reputación en el Árbol de Confianza)"
         : "";
+    const sufijoFirma =
+        actaCierre.estadoFirma === "FIRMADA_LOCAL"
+            ? `, co-firmada con tu Carné PGP (${codigoReceptor})`
+            : codigoReceptor && !privKeyOk
+            ? ` (aviso: falta tu llave privada ${KEY_PRIVADA_MACONDO} en este dispositivo para co-firmar)`
+            : "";
+
     const mensaje = codigoReceptor
-        ? `✅ Recepción confirmada, co-firmada con tu Carné PGP (${codigoReceptor})${sufijoWoT} para ${id}.`
+        ? `✅ Recepción confirmada${sufijoFirma}${sufijoWoT} para ${id}.`
         : `✅ Recepción confirmada para ${id}. El contrato ha sido cerrado con éxito.`;
     alert(mensaje);
 }
@@ -376,10 +406,25 @@ export function renderizarMisEnviosUI(navegarFn) {
 }
 
 export function abrirEnEstacionRecepcion(idEnvio, navegarFn) {
-    aplicarModoRolCliente("DESTINATARIO", navegarFn);
-    cargarContratoEnReceptor(idEnvio);
+    const idLimpio = String(idEnvio || "").trim();
+    if (!idLimpio) return;
+
+    const navegar =
+        typeof navegarFn === "function"
+            ? navegarFn
+            : typeof window.navegarVista === "function"
+            ? window.navegarVista
+            : undefined;
+
+    if (typeof navegar === "function") {
+        navegar("vista-recibir");
+    } else {
+        aplicarModoRolCliente("DESTINATARIO", navegar);
+    }
+    cargarContratoEnReceptor(idLimpio);
 }
 
 if (typeof window !== "undefined") {
+    window.abrirEnEstacionRecepcion = abrirEnEstacionRecepcion;
     window.abrirActaDesdeBitacoraCliente = abrirActaDesdeBitacoraCliente;
 }

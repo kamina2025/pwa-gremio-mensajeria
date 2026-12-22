@@ -22,6 +22,29 @@ export function normalizarIdContratoBase(rawId) {
         .toUpperCase();
 }
 
+export function resolverTipoContratoNormalizado(raw = {}, idCanonico = "") {
+    const explicito = String(raw.tipoContrato || "").trim().toUpperCase();
+    if (["EXPRES", "SHOPPER", "RUTA_EXPRES", "BODEGA"].includes(explicito)) {
+        return explicito;
+    }
+
+    const idUpper = String(idCanonico || raw.id || "").trim().toUpperCase();
+    const origenUpper = String(raw.origenTipo || "").trim().toUpperCase();
+    const subUpper = String(raw.subModalidad || "").trim().toUpperCase();
+    const paradas = Number(raw.paradas || (Array.isArray(raw.puntos) ? raw.puntos.length : 1));
+    const rawTareas = raw.shopper?.tareas;
+    const tieneTareasShopper = Array.isArray(rawTareas)
+        ? rawTareas.length > 0
+        : rawTareas && typeof rawTareas === "object"
+          ? Object.keys(rawTareas).length > 0
+          : false;
+
+    if (/^#?BOD-/.test(idUpper) || origenUpper.includes("BODEGA")) return "BODEGA";
+    if (subUpper === "SHOPPER_TAREAS" || Boolean(raw.shopper?.habilitado) || tieneTareasShopper) return "SHOPPER";
+    if (/^#?(RUT|RUTA)-/.test(idUpper) || raw.esRutaExpres === true || paradas > 1) return "RUTA_EXPRES";
+    return "EXPRES";
+}
+
 export function buscarContratoEnDiccionario(diccionario, idBuscado) {
     if (!diccionario || typeof diccionario !== "object") return null;
     const claveSegura = sanitizarClaveFirebase(idBuscado);
@@ -107,7 +130,7 @@ function limpiarEvidenciaP2P(ev) {
 
 /**
  * Normaliza un contrato publicado por pwa-cliente preservando coordenadas verificadas,
- * el desglose financiero completo, la sub-modalidad Shopper, evidencias P2P,
+ * tipoContrato, el desglose financiero completo, la sub-modalidad Shopper, evidencias P2P,
  * actores MCN, confirmación bilateral y candado de transferencia.
  */
 export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
@@ -184,6 +207,10 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         Boolean(raw.shopper?.habilitado) ||
         tareasShopper.length > 0;
     const subModalidad = esShopperHabilitado ? "SHOPPER_TAREAS" : raw.subModalidad || "ENVIO_DIRECTO";
+    const tipoContrato = resolverTipoContratoNormalizado(
+        { ...raw, subModalidad, shopper: { ...(raw.shopper || {}), habilitado: esShopperHabilitado, tareas: tareasShopper } },
+        idCanonico
+    );
 
     const shopperNormalizado = {
         ...(raw.shopper || {}),
@@ -232,6 +259,7 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         _firebaseKey: claveFirebase,
         tokenCierre: raw.cierre?.tokenValidado || raw.tokenCierre || "",
         origenTipo: raw.origenTipo || "PARTICULAR",
+        tipoContrato,
         subModalidad,
         shopper: shopperNormalizado,
         metodoPago: metodoPagoCanonico,
@@ -291,6 +319,7 @@ export function serializarContratoLimpioParaFirebase(raw = {}, extras = {}) {
     const payload = {
         id: idCanonico,
         estado: String(extras.estado || c.estado || "TRANSITO").toUpperCase(),
+        tipoContrato: c.tipoContrato || resolverTipoContratoNormalizado(c, idCanonico),
         tipoEnvio: c.tipoEnvio || "paquete_pequeno",
         subModalidad: c.subModalidad || "ENVIO_DIRECTO",
         origenTipo: c.origenTipo || "PARTICULAR",
@@ -372,7 +401,7 @@ export function serializarContratoLimpioParaFirebase(raw = {}, extras = {}) {
 
 /**
  * Desdobla un contrato aceptado de la Pool en 2 paradas operativas (Recogida -> Entrega)
- * conservando coordenadas, tareas Shopper y candado de pago por transferencia.
+ * conservando tipoContrato, coordenadas, tareas Shopper y candado de pago por transferencia.
  */
 export function convertirContratoAParadasRuta(contratoRaw) {
     const c = normalizarContratoMacondo(contratoRaw);
@@ -387,6 +416,7 @@ export function convertirContratoAParadasRuta(contratoRaw) {
     const destVerificado = Math.abs(latFinal) > 0.1 && Math.abs(lngFinal) > 0.1;
 
     const metadatosOperativos = {
+        tipoContrato: c.tipoContrato || resolverTipoContratoNormalizado(c, c.id),
         subModalidad: c.subModalidad,
         shopper: c.shopper,
         metodoPago: c.metodoPago,

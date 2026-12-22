@@ -137,7 +137,7 @@
         </main>
 
         <!-- BARRA INFERIOR DE NAVEGACIÓN -->
-        <nav class="app-bottombar" aria-label="Navegación inferior">
+        <nav class="app-bottombar" id="app-bottombar" aria-label="Navegación inferior">
           <button type="button" class="bottom-tab active" data-vista="vista-recibir" aria-current="page">
             <span class="tab-ico" aria-hidden="true">📬</span>
             <span class="tab-lbl">Recibir</span>
@@ -154,7 +154,11 @@
             <span class="tab-ico" aria-hidden="true">🌻</span>
             <span class="tab-lbl">Carné</span>
           </button>
-          <button type="button" class="bottom-tab bottom-tab-pronto" data-vista="vista-negocios">
+          <button
+            type="button"
+            class="bottom-tab bottom-tab-pronto"
+            data-vista="vista-negocios"
+            data-requiere-pgp="true">
             <span class="tab-ico" aria-hidden="true">🏪</span>
             <span class="tab-lbl">Pronto</span>
           </button>
@@ -184,8 +188,12 @@
     <script src="../shared/wot-keyserver/wot-reglas-niveles.js"></script>
     <script src="../shared/wot-keyserver/wot-firebase-sync.js"></script>
     <script src="../shared/wot-keyserver/wot-permisos-guard.js"></script>
-    <!-- Librería local WebTorrent (ruta raíz libs/) -->
+    <!-- Librería local WebTorrent + Submódulos P2P (Orden estricto con defer) -->
     <script src="../libs/webtorrent.min.js" defer></script>
+    <script src="../shared/p2p/p2p-config-utils.js" defer></script>
+    <script src="../shared/p2p/p2p-webtorrent.js" defer></script>
+    <script src="../shared/p2p/p2p-notificaciones-ui.js" defer></script>
+    <script src="../shared/p2p/p2p-signaling-rtdb.js" defer></script>
     <script src="../shared/p2p-evidencia-canal.js" defer></script>
     <script src="../shared/p2p-chat-ui.js" defer></script>
     <!-- ORQUESTADOR PRINCIPAL DE CLIENTE -->

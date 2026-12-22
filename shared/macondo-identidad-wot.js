@@ -268,7 +268,11 @@
         },
         firmarDeclaracionLocal: async (datos) => {
             const m = await cargarModulosIdentidad();
-            return m.firmarDeclaracionLocal(datos, m.leerCarneBase());
+            const carne = m.leerCarneBase?.() || obtenerCarneNormalizado();
+            if (!carne) {
+                throw new Error("Identidad local no disponible para firmar (MACONDO_MI_CEDULA ausente).");
+            }
+            return m.firmarDeclaracionLocal(datos, carne);
         },
         generarPayloadQRMacondo: async (tipoActo, meta, ttl) =>
             (await cargarModulosIdentidad()).generarPayloadQRMacondo(tipoActo, meta, ttl),

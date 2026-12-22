@@ -1,5 +1,5 @@
 /**
- * PROTOCOLO MACONDO SOLAR - UI DE BITÁCORA, FILTROS Y CHIPS DEL RECEPTOR
+ * PROTOCOLO MACONDO SOLAR - UI DE BITÁCORA, FILTROS, BÚSQUEDA Y CHIPS DEL RECEPTOR
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/receptor/bitacora-envios-ui.js
  */
 
@@ -18,26 +18,149 @@ import {
 } from "./receptor-dominio.js";
 
 let filtroEstadoEnviosActivo = "TODOS";
+let terminoBusquedaActivo = "";
+let ultimoNavegarFn = null;
 let ultimoCallbackAbrirReceptor = null;
 
-function inicializarFiltrosBitacoraEnvios(navegarFn) {
+function normalizarTextoBusqueda(valor) {
+    return String(valor || "")
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+}
+
+function normalizarIdContrato(rawId) {
+    const limpio = String(rawId || "").trim().replace(/^#+/, "").toUpperCase();
+    return limpio ? `#${limpio}` : "";
+}
+
+function ejecutarAperturaEnReceptor(rawId) {
+    const idNormalizado = normalizarIdContrato(rawId);
+    if (!idNormalizado) return;
+
+    // 1. Vía principal: callback inyectado por cliente-receptor-bitacora.js
+    if (typeof ultimoCallbackAbrirReceptor === "function") {
+        ultimoCallbackAbrirReceptor(idNormalizado);
+        return;
+    }
+
+    // 2. Respaldo garantizado: handler global expuesto por script.js
+    if (typeof window.__MACONDO_CLIENTE__?.abrirEnEstacionRecepcion === "function") {
+        window.__MACONDO_CLIENTE__.abrirEnEstacionRecepcion(idNormalizado);
+        return;
+    }
+
+    // 3. Fallback directo al DOM si el orquestador aún no registró el handler
+    const navFn = typeof ultimoNavegarFn === "function" ? ultimoNavegarFn : window.navegarVista;
+    if (typeof navFn === "function") {
+        navFn("vista-recibir");
+    }
+
+    const inputBuscar = document.getElementById("id-contrato-buscar");
+    if (inputBuscar) {
+        inputBuscar.value = idNormalizado;
+    }
+
+    if (typeof window.__MACONDO_CLIENTE__?.buscarContratoEntrante === "function") {
+        window.__MACONDO_CLIENTE__.buscarContratoEntrante(idNormalizado);
+    }
+
+    if (typeof window.revisarNotificacionesPedidoCliente === "function") {
+        window.revisarNotificacionesPedidoCliente();
+    }
+}
+
+function envioCoincideConBusqueda(env, terminoNormalizado) {
+    if (!terminoNormalizado) return true;
+
+    const token =
+        env?.cierre?.tokenValidado ||
+        env?.tokenCierre ||
+        (env?.id ? generarTokenDeterminista(env.id) : "");
+
+    const campos = [
+        env?.id,
+        env?.carga,
+        env?.estadoOperativo,
+        env?.estado,
+        env?.ruta?.origen?.direccion,
+        env?.puntoRecogida,
+        env?.actores?.emisorNombre,
+        env?.remitente,
+        env?.ruta?.destino?.direccion,
+        env?.direccion,
+        env?.destino,
+        env?.actores?.destinatarioNombre,
+        env?.destinatario,
+        token
+    ];
+
+    return campos.some((campo) => normalizarTextoBusqueda(campo).includes(terminoNormalizado));
+}
+
+function actualizarContadoresChips(total, activos, entregados) {
     const grupo = document.getElementById("filtros-estado-envios");
-    if (!grupo || grupo.dataset.bound === "true") return;
+    if (!grupo) return;
 
-    grupo.dataset.bound = "true";
-    grupo.addEventListener("click", (e) => {
-        const btn = e.target.closest("[data-estado]");
-        if (!btn) return;
-        filtroEstadoEnviosActivo = String(btn.getAttribute("data-estado") || "TODOS").toUpperCase();
+    const etiquetas = {
+        TODOS: `📋 Todos (${total})`,
+        ACTIVOS: `🚲 En Curso (${activos})`,
+        ENTREGADOS: `✅ Entregados (${entregados})`
+    };
 
-        grupo.querySelectorAll("[data-estado]").forEach((chip) => {
-            const activo = chip === btn;
-            chip.classList.toggle("active", activo);
-            chip.setAttribute("aria-pressed", String(activo));
-        });
-
-        renderizarBitacoraEnvios(navegarFn, ultimoCallbackAbrirReceptor);
+    grupo.querySelectorAll("[data-estado]").forEach((chip) => {
+        const estado = String(chip.getAttribute("data-estado") || "").toUpperCase();
+        if (etiquetas[estado]) {
+            chip.textContent = etiquetas[estado];
+        }
     });
+}
+
+function inicializarFiltrosBitacoraEnvios() {
+    const grupo = document.getElementById("filtros-estado-envios");
+    if (grupo && grupo.dataset.bound !== "true") {
+        grupo.dataset.bound = "true";
+        grupo.addEventListener("click", (e) => {
+            const btn = e.target.closest("[data-estado]");
+            if (!btn) return;
+            filtroEstadoEnviosActivo = String(btn.getAttribute("data-estado") || "TODOS").toUpperCase();
+
+            grupo.querySelectorAll("[data-estado]").forEach((chip) => {
+                const activo = chip === btn;
+                chip.classList.toggle("active", activo);
+                chip.setAttribute("aria-pressed", String(activo));
+            });
+
+            renderizarBitacoraEnvios(ultimoNavegarFn, ultimoCallbackAbrirReceptor);
+        });
+    }
+
+    const inputBuscar = document.getElementById("input-buscar-envios");
+    if (inputBuscar && inputBuscar.dataset.bound !== "true") {
+        inputBuscar.dataset.bound = "true";
+        inputBuscar.addEventListener("input", () => {
+            terminoBusquedaActivo = inputBuscar.value || "";
+            renderizarBitacoraEnvios(ultimoNavegarFn, ultimoCallbackAbrirReceptor);
+        });
+        inputBuscar.addEventListener("search", () => {
+            terminoBusquedaActivo = inputBuscar.value || "";
+            renderizarBitacoraEnvios(ultimoNavegarFn, ultimoCallbackAbrirReceptor);
+        });
+    }
+
+    // Delegación única e idempotente para "Monitorear Envío" y "Abrir en Receptor"
+    const listaEnvios = document.getElementById("lista-mis-envios");
+    if (listaEnvios && listaEnvios.dataset.abrirBound !== "true") {
+        listaEnvios.dataset.abrirBound = "true";
+        listaEnvios.addEventListener("click", (e) => {
+            const btnAbrir = e.target.closest("[data-abrir-receptor]");
+            if (!btnAbrir) return;
+            e.preventDefault();
+            e.stopPropagation();
+            ejecutarAperturaEnReceptor(btnAbrir.getAttribute("data-abrir-receptor"));
+        });
+    }
 }
 
 export function renderizarChipsReceptor(onSeleccionarContrato) {
@@ -82,12 +205,14 @@ export function renderizarChipsReceptor(onSeleccionarContrato) {
 }
 
 export function renderizarBitacoraEnvios(navegarFn, onAbrirReceptor = null) {
+    if (typeof navegarFn === "function") {
+        ultimoNavegarFn = navegarFn;
+    }
     if (typeof onAbrirReceptor === "function") {
         ultimoCallbackAbrirReceptor = onAbrirReceptor;
     }
-    const callbackAbrir = onAbrirReceptor || ultimoCallbackAbrirReceptor;
 
-    inicializarFiltrosBitacoraEnvios(navegarFn);
+    inicializarFiltrosBitacoraEnvios();
 
     const contenedor = document.getElementById("lista-mis-envios");
     const envios = obtenerEnviosLocales();
@@ -104,6 +229,10 @@ export function renderizarBitacoraEnvios(navegarFn, onAbrirReceptor = null) {
         0
     );
 
+    const totalEntregados = envios.filter((env) => esContratoYaEntregado(env)).length;
+    const totalActivos = envios.length - totalEntregados;
+    actualizarContadoresChips(envios.length, totalActivos, totalEntregados);
+
     setTextoSeguro("stat-total-envios", envios.length);
     setTextoSeguro("stat-aporte-comunidad", `$${totalAporteRed.toLocaleString("es-CO")}`);
     setTextoSeguro("stat-ahorro-total", `$${totalAhorro.toLocaleString("es-CO")}`);
@@ -114,25 +243,56 @@ export function renderizarBitacoraEnvios(navegarFn, onAbrirReceptor = null) {
         contenedor.innerHTML = `
             <div class="envio-item-card" style="text-align:center; padding: 24px;">
                 <p class="texto-suave">Aún no tienes envíos ni domicilios registrados en este dispositivo.</p>
-                <button type="button" class="btn-solar btn-solar-primario" style="max-width:260px; margin-top:12px;" data-vista="vista-solicitar">
+                <button type="button" class="btn-solar btn-solar-primario" style="max-width:260px; margin-top:12px;" data-vista="vista-solicitar" data-requiere-pgp="true">
                     🚲 Solicitar mi primer mensajero
                 </button>
             </div>`;
+        contenedor.setAttribute("aria-busy", "false");
         return;
     }
 
+    const inputBuscar = document.getElementById("input-buscar-envios");
+    if (inputBuscar && inputBuscar.value !== terminoBusquedaActivo) {
+        terminoBusquedaActivo = inputBuscar.value || "";
+    }
+    const terminoNorm = normalizarTextoBusqueda(terminoBusquedaActivo);
+
     const enviosFiltrados = envios.filter((env) => {
-        if (filtroEstadoEnviosActivo === "ACTIVOS") return !esContratoYaEntregado(env);
-        if (filtroEstadoEnviosActivo === "ENTREGADOS") return esContratoYaEntregado(env);
-        return true;
+        if (filtroEstadoEnviosActivo === "ACTIVOS" && esContratoYaEntregado(env)) return false;
+        if (filtroEstadoEnviosActivo === "ENTREGADOS" && !esContratoYaEntregado(env)) return false;
+        return envioCoincideConBusqueda(env, terminoNorm);
     });
 
     if (enviosFiltrados.length === 0) {
-        const textoFiltro = filtroEstadoEnviosActivo === "ACTIVOS" ? "en curso" : "entregados";
+        const textoFiltro =
+            filtroEstadoEnviosActivo === "ACTIVOS"
+                ? "en curso"
+                : filtroEstadoEnviosActivo === "ENTREGADOS"
+                ? "entregados"
+                : "";
+        const mensajeVacio = terminoNorm
+            ? `No se encontraron envíos ${textoFiltro ? `${textoFiltro} ` : ""}para “${escaparHTML(terminoBusquedaActivo.trim())}”.`
+            : `No hay envíos ${textoFiltro} en tu bitácora local.`;
+
         contenedor.innerHTML = `
             <div class="envio-item-card" style="text-align:center; padding: 18px;">
-                <p class="texto-suave">No hay envíos ${textoFiltro} en tu bitácora local.</p>
+                <p class="texto-suave">${mensajeVacio}</p>
+                ${
+                    terminoNorm
+                        ? `<button type="button" class="btn-pill-accion" id="btn-limpiar-busqueda-envios" style="margin-top:8px;">
+                               ✕ Limpiar búsqueda
+                           </button>`
+                        : ""
+                }
             </div>`;
+
+        document.getElementById("btn-limpiar-busqueda-envios")?.addEventListener("click", () => {
+            terminoBusquedaActivo = "";
+            if (inputBuscar) inputBuscar.value = "";
+            renderizarBitacoraEnvios(ultimoNavegarFn, ultimoCallbackAbrirReceptor);
+        });
+
+        contenedor.setAttribute("aria-busy", "false");
         return;
     }
 
@@ -212,11 +372,5 @@ export function renderizarBitacoraEnvios(navegarFn, onAbrirReceptor = null) {
         })
         .join("");
 
-    contenedor.querySelectorAll("[data-abrir-receptor]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-            if (typeof callbackAbrir === "function") {
-                callbackAbrir(btn.getAttribute("data-abrir-receptor"));
-            }
-        });
-    });
+    contenedor.setAttribute("aria-busy", "false");
 }

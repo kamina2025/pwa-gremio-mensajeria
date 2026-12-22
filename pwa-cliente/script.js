@@ -7,7 +7,12 @@ import "./modulos/handshake-pedido-cliente.js";
 import { cargarVistasModulares } from "./modulos/cliente-view-loader.js";
 import { inicializarDelegacionEventosUI } from "./modulos/cliente-ui-router.js";
 import { FIREBASE_DB_URL, estadoCliente } from "./modulos/cliente-config.js";
-import { obtenerEnviosLocales } from "./modulos/cliente-persistencia.js";
+import {
+    obtenerEnviosLocales,
+    obtenerUltimoEnvioRemitente,
+    obtenerLugaresFrecuentes,
+    obtenerDestinatariosRecientes
+} from "./modulos/cliente-persistencia.js";
 import { aprobarNovedadYRecompensar } from "../shared/novedad-direccion-sync.js";
 import {
     obtenerCarnePGPLocal,
@@ -28,7 +33,8 @@ import {
 } from "./modulos/cliente-negocios.js";
 import {
     inicializarMapaVerificacionCliente,
-    actualizarMapaVerificacionCliente
+    actualizarMapaVerificacionCliente,
+    sincronizarDireccionesConMapa
 } from "./modulos/cliente-mapa-verificacion.js";
 import {
     iniciarRelojLocal,
@@ -79,12 +85,13 @@ const BASE_RTDB_URL = String(
     .trim()
     .replace(/\/+$/, "");
 
-const VISTAS_EXCLUSIVAS_PGP = new Set(["vista-solicitar"]);
+const VISTAS_EXCLUSIVAS_PGP = new Set(["vista-solicitar", "vista-negocios"]);
 const notificacionesMostradasCliente = new Set();
 const MAX_NOTIFICACIONES_CACHE = 200;
 let usarCanalRespaldoTransito = false;
 let appInicializada = false;
 let carneListenerRegistrado = false;
+let timerCotizacionReactiva = null;
 
 function sanitizarClaveFirebaseCliente(id) {
     return String(id || "").trim().replace(/[.#$\[\]\/]/g, "_");
@@ -111,6 +118,197 @@ function registrarHuellaNotificacion(huella) {
 
 function usuarioTieneCarnePGP() {
     return Boolean(obtenerCarnePGPLocal());
+}
+
+/**
+ * Inscribe el contrato en el estado global de monitoreo, navega a vista-recibir,
+ * rellena #id-contrato-buscar y dispara de inmediato la revisión en vivo.
+ */
+async function abrirYMonitorearContrato(idEnvio) {
+    const idLimpio = String(idEnvio || "").trim().replace(/^#+/, "").toUpperCase();
+    if (!idLimpio || idLimpio === "SOL-0000") return;
+    const idNormalizado = `#${idLimpio}`;
+
+    estadoCliente.contratoEnRecepcionId = idNormalizado;
+    abrirEnEstacionRecepcion(idNormalizado, navegarVistaApp);
+
+    const inputBuscar = document.getElementById("id-contrato-buscar");
+    if (inputBuscar) {
+        inputBuscar.value = idNormalizado;
+    }
+
+    await revisarNotificacionesPedidoCliente();
+}
+
+/**
+ * Sincroniza la barra inferior exclusivamente según la existencia del Carné PGP:
+ * - Sin Carné: 3 botones (Recibir, Bitácora, Carné)
+ * - Con Carné: 5 botones (Recibir, Enviar, Bitácora, Carné, Pronto), incluso al monitorear en Recibir
+ */
+function sincronizarBarraInferiorPorCarne(tienePGP) {
+    const barra = document.getElementById("app-bottombar") || document.querySelector(".app-bottombar");
+    if (!barra) return;
+
+    document.body.classList.toggle("con-carne-pgp", tienePGP);
+    document.body.classList.toggle("sin-carne-pgp", !tienePGP);
+
+    const tabsExclusivosCarne = barra.querySelectorAll(
+        '[data-vista="vista-solicitar"], [data-vista="vista-negocios"]'
+    );
+
+    tabsExclusivosCarne.forEach((btn) => {
+        btn.hidden = !tienePGP;
+        btn.style.display = tienePGP ? "" : "none";
+        btn.setAttribute("aria-hidden", String(!tienePGP));
+    });
+}
+
+// ============================================================================
+// MEJORAS UX EN SOLICITAR.HTML (CHIPS, REPETIR ÚLTIMO, AUTO-FOCO, COTIZACIÓN)
+// ============================================================================
+function renderizarAtajosSolicitarUI() {
+    const btnRepetir = document.getElementById("btn-repetir-ultimo-pedido");
+    if (btnRepetir) {
+        btnRepetir.style.display = obtenerUltimoEnvioRemitente() ? "inline-flex" : "none";
+    }
+
+    const contLugares = document.getElementById("chips-lugares-frecuentes");
+    if (contLugares) {
+        const lugares = obtenerLugaresFrecuentes(4);
+        contLugares.replaceChildren();
+        lugares.forEach((lugar) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-chip-rapido";
+            btn.textContent = `📍 ${lugar.etiqueta}`;
+            btn.addEventListener("click", async () => {
+                const elNom = document.getElementById("remitente-nombre");
+                const elTel = document.getElementById("remitente-tel");
+                const elDir = document.getElementById("comun-origen");
+                if (elNom && lugar.nombre) elNom.value = lugar.nombre;
+                if (elTel && lugar.telefono) elTel.value = lugar.telefono;
+                if (elDir) {
+                    elDir.value = lugar.direccion;
+                    estadoCliente.coordsOrigen = null;
+                    await sincronizarDireccionesConMapa(true);
+                }
+                setTextoSeguro("resumen-paso-1", `${elNom?.value || "Remitente"} · ${lugar.direccion}`);
+            });
+            contLugares.appendChild(btn);
+        });
+    }
+
+    const contDest = document.getElementById("chips-destinatarios-recientes");
+    if (contDest) {
+        const dests = obtenerDestinatariosRecientes(4);
+        contDest.replaceChildren();
+        dests.forEach((d) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn-chip-rapido";
+            btn.textContent = `👤 ${d.etiqueta}`;
+            btn.addEventListener("click", async () => {
+                const elNom = document.getElementById("destinatario-nombre");
+                const elTel = document.getElementById("destinatario-tel");
+                const elDir = document.getElementById("comun-destino");
+                if (elNom) elNom.value = d.nombre;
+                if (elTel && d.telefono) elTel.value = d.telefono;
+                if (elDir) {
+                    elDir.value = d.direccion;
+                    estadoCliente.coordsDestino = null;
+                    await sincronizarDireccionesConMapa(true);
+                }
+                setTextoSeguro("resumen-paso-2", `${d.nombre} · ${d.direccion}`);
+            });
+            contDest.appendChild(btn);
+        });
+    }
+}
+
+async function repetirUltimoPedido() {
+    const ultimo = obtenerUltimoEnvioRemitente();
+    if (!ultimo) return;
+
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el && val !== undefined && val !== null && val !== "") el.value = val;
+    };
+
+    setVal("remitente-nombre", ultimo.remitente);
+    setVal("remitente-tel", ultimo.telefonoRemitente);
+    setVal("comun-origen", ultimo.puntoRecogida);
+    setVal("destinatario-nombre", ultimo.destinatario);
+    setVal("destinatario-tel", ultimo.telefono || ultimo.telefonoDestinatario);
+    setVal("comun-destino", ultimo.direccion || ultimo.destino);
+    setVal("comun-carga", ultimo.carga);
+    setVal("comun-pago", ultimo.metodoPago || ultimo.finanzasExternas?.metodoPagoMensajero);
+
+    setTextoSeguro("resumen-paso-1", `${ultimo.remitente || "Remitente"} · ${ultimo.puntoRecogida}`);
+    setTextoSeguro("resumen-paso-2", `${ultimo.destinatario || "Destinatario"} · ${ultimo.direccion || ultimo.destino}`);
+
+    estadoCliente.coordsOrigen = null;
+    estadoCliente.coordsDestino = null;
+    await sincronizarDireccionesConMapa(true);
+
+    document.getElementById("paso-solicitar-4")?.setAttribute("open", "open");
+    calcularTarifaSoberanaReal();
+}
+
+function inicializarUXRapidaSolicitar() {
+    const form = document.getElementById("form-solicitar-envio");
+    if (!form || form.dataset.uxRapidaLista === "1") return;
+    form.dataset.uxRapidaLista = "1";
+
+    // Avance automático de foco cuando el celular llega a 10 dígitos
+    const vinculosFoco = [
+        ["remitente-tel", "comun-origen"],
+        ["destinatario-tel", "comun-destino"]
+    ];
+    vinculosFoco.forEach(([idTel, idSig]) => {
+        const inputTel = document.getElementById(idTel);
+        if (!inputTel) return;
+        inputTel.addEventListener("input", () => {
+            const digitos = inputTel.value.replace(/\D/g, "");
+            if (digitos.length === 10) {
+                document.getElementById(idSig)?.focus();
+            }
+        });
+    });
+
+    // Cotización reactiva debounced cuando ya existen origen y destino
+    const dispararRecalculo = () => {
+        if (timerCotizacionReactiva) clearTimeout(timerCotizacionReactiva);
+        timerCotizacionReactiva = setTimeout(() => {
+            const orig = document.getElementById("comun-origen")?.value?.trim();
+            const dest = document.getElementById("comun-destino")?.value?.trim();
+            if (orig && dest) {
+                recalcularSiActivo();
+            }
+        }, 350);
+    };
+
+    form.addEventListener("change", dispararRecalculo);
+    form.addEventListener("input", (e) => {
+        if (["comun-origen", "comun-destino", "shopper-monto-adelanto"].includes(e.target?.id)) {
+            dispararRecalculo();
+        }
+    });
+
+    // Evitar doble disparo si el botón ya posee data-action manejado por cliente-ui-router.js
+    const btnRepetir = document.getElementById("btn-repetir-ultimo-pedido");
+    if (btnRepetir && !btnRepetir.hasAttribute("data-action") && btnRepetir.dataset.repetirListo !== "1") {
+        btnRepetir.dataset.repetirListo = "1";
+        btnRepetir.addEventListener("click", repetirUltimoPedido);
+    }
+
+    // Redirigir desde el badge #SOL-... directo a vista-recibir y monitorear en vivo
+    const badgeContrato = document.getElementById("contrato-id-badge");
+    if (badgeContrato && badgeContrato.dataset.clickMonitorListo !== "1") {
+        badgeContrato.dataset.clickMonitorListo = "1";
+        badgeContrato.addEventListener("click", async () => {
+            await abrirYMonitorearContrato(badgeContrato.textContent);
+        });
+    }
 }
 
 function sincronizarUiSegunIdentidadPGP(establecerVistaInicial = false) {
@@ -140,6 +338,9 @@ function sincronizarUiSegunIdentidadPGP(establecerVistaInicial = false) {
         tienePGP ? "Nodo Ciudadano Dual · Cali" : "Modo Destinatario · Cali"
     );
 
+    // Mantener 3 botones sin carné o 5 botones con carné en todo momento
+    sincronizarBarraInferiorPorCarne(tienePGP);
+
     verificarRequisitosRemitentePGP(carne);
     actualizarEstadoReceptorPGP(carne);
 
@@ -161,18 +362,25 @@ function sincronizarUiSegunIdentidadPGP(establecerVistaInicial = false) {
 }
 
 const navegarVistaApp = (idVista) => {
-    if (VISTAS_EXCLUSIVAS_PGP.has(idVista) && !usuarioTieneCarnePGP()) {
+    const tienePGP = usuarioTieneCarnePGP();
+
+    if (VISTAS_EXCLUSIVAS_PGP.has(idVista) && !tienePGP) {
         alert(
-            "🪪 Estás en modo Destinatario.\n\nCrea o importa tu Carné Digital PGP en 'Mi Perfil y Carné' para habilitar los envíos punto a punto."
+            "🪪 Estás en modo Destinatario.\n\nCrea o importa tu Carné Digital PGP en 'Mi Perfil y Carné' para habilitar los envíos punto a punto y negocios aliados."
         );
+        sincronizarBarraInferiorPorCarne(false);
         return navegarVista("vista-perfil", {
             "vista-perfil": () => cargarPerfilCiudadanoUI()
         });
     }
 
+    // Garantizar siempre 3 botones sin carné o 5 botones con carné (incluido al monitorear en Recibir)
+    sincronizarBarraInferiorPorCarne(tienePGP);
+
     return navegarVista(idVista, {
         "vista-solicitar": () => {
             verificarRequisitosRemitentePGP();
+            renderizarAtajosSolicitarUI();
             actualizarMapaVerificacionCliente();
         },
         "vista-negocios": () => {
@@ -192,6 +400,7 @@ const navegarVistaApp = (idVista) => {
 const refrescarBitacoraYReceptor = () => {
     renderizarMisEnviosUI(navegarVistaApp);
     renderizarChipsRapidosReceptor();
+    renderizarAtajosSolicitarUI();
 };
 
 async function copiarTokenDestinatario(btnEl) {
@@ -348,21 +557,30 @@ function mostrarModalConfirmacionNovedad(idUpper, novedad, rolCliente) {
         });
     }
 
-    document.getElementById("btn-rechazar-novedad-cli")?.addEventListener("click", async () => {
-        await Promise.all([
-            fetch(`${BASE_RTDB_URL}/transito_pedidos/${encodedKey}/novedadTerritorial/estado.json`, {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify("RECHAZADO")
-            }).catch(() => null),
-            fetch(`${BASE_RTDB_URL}/notificaciones_pedidos/${encodedKey}/novedadTerritorial/estado.json`, {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify("RECHAZADO")
-            }).catch(() => null)
-        ]);
-        modal.remove();
-        mostrarBannerPresenciaMensajero(`↩️ Mantuviste la ubicación y tarifa original para #${idUpper}.`);
+    document.getElementById("btn-rechazar-novedad-cli")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = "Enviando...";
+        try {
+            await Promise.all([
+                fetch(`${BASE_RTDB_URL}/transito_pedidos/${encodedKey}/novedadTerritorial/estado.json`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify("RECHAZADO")
+                }).catch(() => null),
+                fetch(`${BASE_RTDB_URL}/notificaciones_pedidos/${encodedKey}/novedadTerritorial/estado.json`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify("RECHAZADO")
+                }).catch(() => null)
+            ]);
+            modal.remove();
+            mostrarBannerPresenciaMensajero(`↩️ Mantuviste la ubicación y tarifa original para #${idUpper}.`);
+        } catch (err) {
+            console.error("❌ [RECHAZAR_NOVEDAD_ERROR]:", err);
+            btn.disabled = false;
+            btn.textContent = "Rechazar";
+        }
     });
 
     document.getElementById("btn-aprobar-novedad-cli")?.addEventListener("click", async (e) => {
@@ -560,6 +778,7 @@ const handlersUI = {
     capturarGeolocalizacion,
     calcularTarifaSoberanaReal,
     recalcularSiActivo,
+    repetirUltimoPedido,
     lanzarPedidoComun: () => {
         if (!usuarioTieneCarnePGP()) {
             alert("⚠️ Como Remitente debes activar primero tu Carné Digital PGP en 'Mi Perfil y Carné'.");
@@ -573,7 +792,7 @@ const handlersUI = {
     cargarContratoEnReceptor,
     confirmarRecepcionDestinatario: () => confirmarRecepcionDestinatario(navegarVistaApp),
     copiarTokenDestinatario,
-    abrirEnEstacionRecepcion: (idEnvio) => abrirEnEstacionRecepcion(idEnvio, navegarVistaApp),
+    abrirEnEstacionRecepcion: abrirYMonitorearContrato,
     guardarPerfilCiudadano,
     autocompletarDesdePerfil: () => autocompletarDesdePerfil(navegarVistaApp),
     guardarConfiguraciones,
@@ -630,6 +849,8 @@ async function inicializarAppCliente() {
         cargarPerfilCiudadanoUI();
         aplicarPreferenciasIniciales();
         inicializarMapaVerificacionCliente(() => recalcularSiActivo());
+        inicializarUXRapidaSolicitar();
+        renderizarAtajosSolicitarUI();
         renderizarMisEnviosUI(navegarVistaApp);
 
         if (!carneListenerRegistrado) {

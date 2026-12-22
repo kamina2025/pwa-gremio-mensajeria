@@ -9,6 +9,7 @@ import {
     geocodificarDireccionEstructuradaCali
 } from "./cliente-constructor-direccion.js";
 import { registrarCoordenadaVerificada } from "./cliente-geocode-db.js";
+import { calcularDistanciaHaversineKm } from "./cliente-tarifas-gps.js";
 
 const CALI_CENTRO = [3.4372, -76.5225];
 const ZOOM_CRUCE_EXACTO = 18;
@@ -21,7 +22,6 @@ let callbackTarifa = null;
 let controladorOsrmActivo = null;
 let ticketRenderMapa = 0;
 
-// Seguimiento de precisión y confirmación explícita Pin vs. Dirección
 const coordsInicialesGeo = { ORIGEN: null, DESTINO: null };
 const confirmacionPuntos = { ORIGEN: false, DESTINO: false };
 const estadoGuardadoPin = { ORIGEN: "", DESTINO: "" };
@@ -37,6 +37,27 @@ function calcularDistanciaMetros(a, b) {
         Math.sin(dLat / 2) ** 2 +
         Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
     return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+
+function sincronizarSelectorDistanciaDesdePines(distanciaKmReal) {
+    const distKm = Number(distanciaKmReal);
+    if (!Number.isFinite(distKm) || distKm <= 0) return;
+
+    const selDist = document.getElementById("comun-distancia-est");
+    if (selDist) {
+        const opciones = Array.from(selDist.options).map((o) => Number(o.value));
+        if (opciones.length > 0) {
+            const masCercana = opciones.reduce((prev, curr) =>
+                Math.abs(curr - distKm) < Math.abs(prev - distKm) ? curr : prev
+            );
+            selDist.value = String(masCercana.toFixed(1));
+        }
+    }
+
+    const resumenPaso3 = document.getElementById("resumen-paso-3");
+    if (resumenPaso3) {
+        resumenPaso3.textContent = `Ruta calculada: ~${distKm.toFixed(1)} km · Cali`;
+    }
 }
 
 async function persistirAjustePinFirebase(tipoPunto, latFixed, lonFixed) {
@@ -103,13 +124,11 @@ async function asegurarLeafletCargado() {
 }
 
 function asegurarContenedorMapaDOM() {
-    // 1. Si solicitar.html ya incluye #mapa-verificacion-cliente (Paso 03), reutilizarlo sin duplicar IDs
     const mapaPreRenderizado = document.getElementById("mapa-verificacion-cliente");
     if (mapaPreRenderizado) {
         return mapaPreRenderizado.parentElement || mapaPreRenderizado;
     }
 
-    // 2. Fallback dinámico si el parcial HTML aún no define el contenedor
     let wrapper = document.getElementById("bloque-mapa-verificacion-cliente");
     if (wrapper) return wrapper;
 
@@ -253,12 +272,10 @@ function actualizarEstadoBotonConfirmar() {
 }
 
 function vincularEventosMarcador(marcador, tipoPunto) {
-    // 1. Click sobre el pin -> Zoom automático hasta ver el cruce exacto
     marcador.on("click", () => {
         enfocarCruceEnMapa(tipoPunto);
     });
 
-    // 2. Drag & Drop -> Actualiza coords, guarda en Firebase RTDB y recalcula ruta sin perder el zoom
     marcador.on("dragend", (e) => {
         const pos = e.target.getLatLng();
         const latFixed = Number(pos.lat.toFixed(6));
@@ -290,15 +307,20 @@ async function trazarPolilineaOSRM(coordsA, coordsB, ticketActual) {
         [coordsA.lat, coordsA.lon],
         [coordsB.lat, coordsB.lon]
     ];
+    let distanciaKm = calcularDistanciaHaversineKm(coordsA, coordsB);
 
     try {
         const url = `https://router.project-osrm.org/route/v1/driving/${coordsA.lon},${coordsA.lat};${coordsB.lon},${coordsB.lat}?overview=full&geometries=geojson`;
         const resp = await fetch(url, { signal: controladorOsrmActivo.signal });
         if (resp.ok) {
             const json = await resp.json();
-            const coordsGeo = json.routes?.[0]?.geometry?.coordinates;
+            const ruta0 = json.routes?.[0];
+            const coordsGeo = ruta0?.geometry?.coordinates;
             if (Array.isArray(coordsGeo) && coordsGeo.length > 1) {
                 puntosRuta = coordsGeo.map(([lon, lat]) => [lat, lon]);
+            }
+            if (Number.isFinite(Number(ruta0?.distance)) && ruta0.distance > 0) {
+                distanciaKm = Number((ruta0.distance / 1000).toFixed(1));
             }
         }
     } catch (err) {
@@ -306,6 +328,8 @@ async function trazarPolilineaOSRM(coordsA, coordsB, ticketActual) {
     }
 
     if (ticketActual !== ticketRenderMapa || !mapaVerificacion) return;
+
+    sincronizarSelectorDistanciaDesdePines(distanciaKm);
 
     if (polilineaTrayecto) {
         mapaVerificacion.removeLayer(polilineaTrayecto);

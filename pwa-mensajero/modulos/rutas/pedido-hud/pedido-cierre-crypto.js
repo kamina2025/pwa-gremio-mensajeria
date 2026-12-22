@@ -478,12 +478,21 @@ async function verificarConfirmacionDestinatario(ctx) {
         if (remoto?.confirmadoPorDestinatario === true) {
             const mcnRemoto = extraerCodigoMcnDeConfirmacion(remoto.confirmadoPor, remoto) || mcnLocal;
             if (!mcnRemoto) {
-                console.warn(
-                    "⚠️ [DEBUG_MCN_DEST] Confirmado sin MCN-. actaRecepcionDestinatario:",
-                    remoto.actaRecepcionDestinatario,
-                    "destinatarioCodigoMcn:",
-                    remoto.destinatarioCodigoMcn
-                );
+                const actaDest = remoto.actaRecepcionDestinatario;
+                const esInvitado =
+                    actaDest?.estadoFirma === "INVITADO_SIN_CARNE" ||
+                    actaDest?.confirmadoPor === "DESTINATARIO_INVITADO";
+
+                if (esInvitado) {
+                    console.info("ℹ️ [CIERRE_DEST]: Confirmado por destinatario invitado sin Carné MCN.");
+                } else {
+                    console.warn(
+                        "⚠️ [DEBUG_MCN_DEST] Confirmado sin MCN-. actaRecepcionDestinatario:",
+                        actaDest,
+                        "destinatarioCodigoMcn:",
+                        remoto.destinatarioCodigoMcn
+                    );
+                }
             }
             return {
                 ok: true,

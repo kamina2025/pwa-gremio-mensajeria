@@ -218,6 +218,11 @@ export function aplicarPreferenciasIniciales() {
             sincronizarValorEnConstructor("comun-origen", dirCompleta);
             estadoCliente.coordsOrigen = null;
         }
+
+        const resumenPaso1 = document.getElementById("resumen-paso-1");
+        if (resumenPaso1 && (elRemNombre?.value || elOrigen?.value)) {
+            resumenPaso1.textContent = `${elRemNombre?.value || "Remitente"} · ${elOrigen?.value || ""}`;
+        }
     }
 }
 

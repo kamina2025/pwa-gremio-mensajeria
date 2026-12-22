@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - RADAR DE PROXIMIDAD (3 NIVELES) Y NOTIFICADOR FORZOSO
  * Ubicación: pwa-mensajero/modulos/rutas/radar-pedidos.js
- * Discriminación: Excluye automáticamente servicios tipo RUTA (bodegas/negocios pausados).
+ * Distingue explícitamente: EXPRES (clientes/negocios), SHOPPER, RUTA_EXPRES (multi-parada) y BODEGA.
  */
 
 import { calcularDistanciaHaversine } from "../mapa/zonificacion/geo-utils.js";
@@ -55,14 +55,20 @@ function escaparHTMLSeguro(valor) {
 }
 
 /**
- * Discrimina registros clasificados como RUTA (bodegas, negocios multi-parada o carga masiva).
- * Solo pasan servicios compatibles con el entorno actual (Shopper y Exprés / P2P).
+ * Clasifica explícitamente el tipo de contrato para mostrarlo en el modal forzoso:
+ * - BODEGA: contratos logísticos de acopio / carga masiva.
+ * - SHOPPER: compra/encargo con checklist de artículos.
+ * - RUTA_EXPRES: pedido exprés con múltiples paradas.
+ * - EXPRES: envío punto a punto (cliente particular o negocio aliado).
  */
-export function esServicioTipoRuta(pedido) {
-    if (!pedido || typeof pedido !== "object") return false;
-    if (pedido.esRuta === true || pedido.tipoRuta === true) return true;
+export function clasificarTipoContrato(pedido) {
+    if (!pedido || typeof pedido !== "object") {
+        return { codigo: "EXPRES", etiqueta: "⚡ EXPRÉS", detalle: "Cliente", color: "#00e5ff", bg: "rgba(0,229,255,0.16)" };
+    }
 
-    const camposTexto = [
+    const explicito = String(pedido.tipoContrato || "").trim().toUpperCase();
+    const idUpper = String(pedido.id || pedido.contratoId || "").trim().toUpperCase();
+    const textos = [
         pedido.tipoServicio,
         pedido.modalidad,
         pedido.subModalidad,
@@ -72,21 +78,72 @@ export function esServicioTipoRuta(pedido) {
         .map((v) => String(v || "").trim().toUpperCase())
         .filter(Boolean);
 
+    const numParadas = Number(pedido.paradas || (Array.isArray(pedido.puntos) ? pedido.puntos.length : 1));
+    const numArticulos = Array.isArray(pedido.shopper?.tareas) ? pedido.shopper.tareas.length : 0;
+
     if (
-        camposTexto.some(
-            (t) =>
-                t === "RUTA" ||
-                t.includes("RUTA_ZONIFICADA") ||
-                t.includes("MULTI_PARADA") ||
-                t.includes("BODEGA") ||
-                t.includes("CARGA_MASIVA")
-        )
+        explicito === "BODEGA" ||
+        /^#?(BOD)-/.test(idUpper) ||
+        textos.some((t) => t.includes("BODEGA") || t.includes("CARGA_MASIVA"))
     ) {
-        return true;
+        return {
+            codigo: "BODEGA",
+            etiqueta: "🏭 BODEGA",
+            detalle: `${numParadas} punto(s) · Acopio`,
+            color: "#ff9900",
+            bg: "rgba(255,153,0,0.18)"
+        };
     }
 
-    const idUpper = String(pedido.id || pedido.contratoId || "").trim().toUpperCase();
-    return /^#?(RUT|RUTA|BOD)-/.test(idUpper);
+    if (
+        explicito === "SHOPPER" ||
+        pedido.subModalidad === "SHOPPER_TAREAS" ||
+        Boolean(pedido.shopper?.habilitado) ||
+        numArticulos > 0
+    ) {
+        const cant = numArticulos || 1;
+        return {
+            codigo: "SHOPPER",
+            etiqueta: "🛒 SHOPPER",
+            detalle: `${cant} artículo(s)${cant > 10 ? " · Mercado" : ""}`,
+            color: "#d966ff",
+            bg: "rgba(217,102,255,0.18)"
+        };
+    }
+
+    if (
+        explicito === "RUTA_EXPRES" ||
+        pedido.esRutaExpres === true ||
+        /^#?(RUT|RUTA)-/.test(idUpper) ||
+        numParadas > 1 ||
+        textos.some((t) => t.includes("MULTI_PARADA") || t === "RUTA_EXPRES")
+    ) {
+        return {
+            codigo: "RUTA_EXPRES",
+            etiqueta: "🗺️ RUTA EXPRÉS",
+            detalle: `${Math.max(2, numParadas)} paradas`,
+            color: "#00ffaa",
+            bg: "rgba(0,255,170,0.18)"
+        };
+    }
+
+    const esAliado = textos.some((t) => t.includes("NEGOCIO_ALIADO") || t.includes("ALIADO"));
+    return {
+        codigo: "EXPRES",
+        etiqueta: "⚡ EXPRÉS",
+        detalle: esAliado ? "Negocio Aliado" : "Cliente",
+        color: "#00e5ff",
+        bg: "rgba(0,229,255,0.16)"
+    };
+}
+
+/**
+ * Discrimina únicamente contratos de BODEGA (el antiguo bloqueo de "RUTA" ya no oculta RUTA_EXPRES).
+ */
+export function esServicioTipoRuta(pedido) {
+    if (!pedido || typeof pedido !== "object") return false;
+    const contrato = clasificarTipoContrato(pedido);
+    return contrato.codigo === "BODEGA";
 }
 
 function normalizarIdClaveRadar(idRaw) {
@@ -191,11 +248,14 @@ export function clasificarNivelRadar(distanciaKm) {
 }
 
 export function evaluarPedidoEnRadar(pedido, posMensajero = window.posicionActualMensajero) {
-    if (esServicioTipoRuta(pedido)) {
+    const tipoContratoInfo = clasificarTipoContrato(pedido);
+
+    if (tipoContratoInfo.codigo === "BODEGA" && pedido?.permitirBodegaEnRadar !== true) {
         return {
             visible: false,
+            tipoContratoInfo,
             distanciaMensajeroKm: Infinity,
-            motivo: "TIPO_RUTA_NO_IMPLEMENTADO"
+            motivo: "TIPO_BODEGA_PAUSADO"
         };
     }
 
@@ -233,6 +293,7 @@ export function evaluarPedidoEnRadar(pedido, posMensajero = window.posicionActua
         return {
             visible: true,
             pedido,
+            tipoContratoInfo,
             nivelRadar: NIVELES_RADAR[0],
             distanciaMensajeroKm: 0,
             sinTelemetriaExacta: true,
@@ -257,6 +318,7 @@ export function evaluarPedidoEnRadar(pedido, posMensajero = window.posicionActua
     if (!nivelRadar) {
         return {
             visible: false,
+            tipoContratoInfo,
             distanciaMensajeroKm,
             motivo: "FUERA_DE_RANGO_6KM"
         };
@@ -265,6 +327,7 @@ export function evaluarPedidoEnRadar(pedido, posMensajero = window.posicionActua
     return {
         visible: true,
         pedido,
+        tipoContratoInfo,
         nivelRadar,
         distanciaMensajeroKm,
         sinTelemetriaExacta: false,
@@ -281,8 +344,7 @@ export async function filtrarPedidosVisiblesEnRadar(listaPedidos = [], posOverri
 
     const posMensajero = posOverride || (await resolverPosicionMensajero());
 
-    const soloServiciosActivos = listaPedidos.filter((p) => !esServicioTipoRuta(p));
-    const evaluados = soloServiciosActivos
+    const evaluados = listaPedidos
         .map((p) => evaluarPedidoEnRadar(p, posMensajero))
         .filter((item) => item.visible)
         .sort((a, b) => a.distanciaMensajeroKm - b.distanciaMensajeroKm);
@@ -402,6 +464,15 @@ function inyectarEstilosNotificadorForzoso() {
             padding: 3px 8px;
             border-radius: 6px;
         }
+        .nf-contrato-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 14px;
+            font-size: 0.78rem;
+            font-weight: bold;
+            border-bottom: 1px solid #253042;
+        }
         .nf-precio-hero {
             text-align: center;
             padding: 14px 12px 10px;
@@ -516,6 +587,7 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
         direccionDestino
     } = evaluacion;
 
+    const contrato = evaluacion.tipoContratoInfo || clasificarTipoContrato(pedido);
     const idLimpio = normalizarIdClaveRadar(pedido?.id || pedido?.contratoId || "SOL-NUEVO");
     const idConNumeral = `#${idLimpio}`;
     const idSeguro = escaparHTMLSeguro(idConNumeral);
@@ -541,8 +613,13 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
                 <span class="nf-id">${idSeguro}</span>
             </div>
 
+            <div class="nf-contrato-bar" style="background: ${contrato.bg}; color: ${contrato.color};">
+                <span>CONTRATO: ${escaparHTMLSeguro(contrato.etiqueta)}</span>
+                <span>${escaparHTMLSeguro(contrato.detalle)}</span>
+            </div>
+
             <div class="nf-precio-hero">
-                <span class="nf-label">TARIFA DEL SERVICIO</span>
+                <span class="nf-label">HONORARIO DEL MENSAJERO</span>
                 <strong class="nf-valor-precio">${precioFormateado}</strong>
             </div>
 
@@ -590,7 +667,7 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
     }
     const vozDistancia = sinTelemetriaExacta ? "cercano a tu zona" : `a ${distanciaMensajeroKm} kilómetros`;
     hablarAlertaGps(
-        `Nuevo pedido en radar ${nivelRadar.codigo}, ${vozDistancia}. Tarifa ${precio} pesos.`
+        `Nuevo contrato ${contrato.codigo}, ${vozDistancia}. Honorario ${precio} pesos.`
     );
 
     const btnIgnorar = document.getElementById("btn-nf-ignorar");
@@ -614,6 +691,7 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
 }
 
 if (typeof window !== "undefined") {
+    window.clasificarTipoContrato = clasificarTipoContrato;
     window.esServicioTipoRuta = esServicioTipoRuta;
     window.evaluarPedidoEnRadar = evaluarPedidoEnRadar;
     window.filtrarPedidosVisiblesEnRadar = filtrarPedidosVisiblesEnRadar;

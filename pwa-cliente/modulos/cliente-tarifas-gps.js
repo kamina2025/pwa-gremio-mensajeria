@@ -11,10 +11,34 @@ const NOMINATIM_MIN_INTERVAL_MS = 1100;
 const NOMINATIM_TIMEOUT_MS = 6000;
 const FALLO_CACHE_TTL_MS = 30000;
 
+export const TARIFA_MODELO_CALLE = {
+    PISO_BASE_COP: 3000,
+    KM_PISO_BASE: 3.0,
+    VALOR_KM_COP: 1000,
+    REDONDEO_COP: 100,
+    SERVICIO_RED_COP: 500,
+    PARADA_EXTRA_RUTA_EXPRES_COP: 500,
+    PARADAS_INCLUIDAS_SIN_RECARGO: 2, // Opción A: cobra desde la 3ra parada (después de 1 adicional)
+    UMBRAL_EXENCION_ALIADO_NIVEL: 2   // Pendiente definir criterios de ascenso para negocios aliados
+};
+
+export const SHOPPER_TARIFAS = {
+    BASE_GESTION_COP: 2000,
+    UMBRAL_BONO_MEDIO_ARTICULOS: 5,   // > 5 artículos (6 a 10): +$500 COP
+    BONO_MEDIO_COP: 500,
+    UMBRAL_BONO_MERCADO_ARTICULOS: 10, // > 10 artículos (11+): +$1.000 COP (no acumulativo)
+    BONO_MERCADO_COP: 1000,
+    TOPE_ADELANTO_EFECTIVO_COP: 30000
+};
+
 const peticionesEnVuelo = new Map();
 const fallosRecientes = new Map();
 let colaNominatim = Promise.resolve();
 let ultimoRequestNominatimMs = 0;
+
+function redondearA100(valor) {
+    return Math.round(Number(valor || 0) / TARIFA_MODELO_CALLE.REDONDEO_COP) * TARIFA_MODELO_CALLE.REDONDEO_COP;
+}
 
 function esCoordenadaValida(lat, lon) {
     const nLat = Number(lat);
@@ -127,10 +151,6 @@ async function fetchJsonConTimeout(url, timeoutMs = NOMINATIM_TIMEOUT_MS) {
     }
 }
 
-/**
- * Geocodificación directa gratuita con OpenStreetMap Nominatim ($0 COP)
- * @returns {Promise<{lat: number, lon: number, lng: number}|null>}
- */
 export async function geocodificarDireccionGratis(direccion, ciudad = "Cali, Colombia") {
     if (!direccion || typeof direccion !== "string" || !direccion.trim()) return null;
 
@@ -140,19 +160,17 @@ export async function geocodificarDireccionGratis(direccion, ciudad = "Cali, Col
     const queryLimpia = construirQueryNormalizada(direccion, ciudad);
     const cache = obtenerCacheGeocode();
 
-    if (cache[queryLimpia] && esCoordenadaValida(cache[queryLimpia].lat, cache[queryLimpia].lng ?? cache[queryLimpia].lon)) {
+    if (
+        cache[queryLimpia] &&
+        esCoordenadaValida(cache[queryLimpia].lat, cache[queryLimpia].lng ?? cache[queryLimpia].lon)
+    ) {
         const lat = Number(cache[queryLimpia].lat);
         const lon = Number(cache[queryLimpia].lng ?? cache[queryLimpia].lon);
         return { lat, lon, lng: lon };
     }
 
-    if (tieneFalloReciente(queryLimpia)) {
-        return null;
-    }
-
-    if (peticionesEnVuelo.has(queryLimpia)) {
-        return peticionesEnVuelo.get(queryLimpia);
-    }
+    if (tieneFalloReciente(queryLimpia)) return null;
+    if (peticionesEnVuelo.has(queryLimpia)) return peticionesEnVuelo.get(queryLimpia);
 
     const promesa = encolarPeticionNominatim(async () => {
         try {
@@ -188,10 +206,6 @@ export async function geocodificarDireccionGratis(direccion, ciudad = "Cali, Col
     return promesa;
 }
 
-/**
- * Geocodificación inversa gratuita con OpenStreetMap Nominatim ($0 COP)
- * @returns {Promise<string|null>}
- */
 export async function geocodificarInversaGratis(lat, lon) {
     const numLat = parseFloat(lat);
     const numLon = parseFloat(lon);
@@ -203,13 +217,8 @@ export async function geocodificarInversaGratis(lat, lon) {
         return cache[cacheKey];
     }
 
-    if (tieneFalloReciente(cacheKey)) {
-        return null;
-    }
-
-    if (peticionesEnVuelo.has(cacheKey)) {
-        return peticionesEnVuelo.get(cacheKey);
-    }
+    if (tieneFalloReciente(cacheKey)) return null;
+    if (peticionesEnVuelo.has(cacheKey)) return peticionesEnVuelo.get(cacheKey);
 
     const promesa = encolarPeticionNominatim(async () => {
         try {
@@ -280,58 +289,124 @@ export function calcularDistanciaHaversineKm(coordA, coordB) {
     return Number((R * c * 1.32).toFixed(1));
 }
 
-export const SHOPPER_TARIFAS = {
-    BASE_GESTION_COP: 2000,
-    POR_TAREA_EXTRA_COP: 1000,
-    TOPE_ADELANTO_EFECTIVO_COP: 30000
-};
+/**
+ * Regla de tarifa de red ($500 COP):
+ * - Si solicita el cliente (incluye pedidos al directorio de negocios aliados): siempre $500 COP.
+ * - Si solicita el negocio aliado directo: se cobra hasta que alcance nivelAliado >= 2.
+ */
+export function calcularTarifaServicioRed(opciones = {}) {
+    const solicitadoPorNegocioAliado = Boolean(opciones?.solicitadoPorNegocioAliado);
+    const nivelAliado = Number(opciones?.nivelAliado ?? 0);
+    const tarifaBase = Number(TARIFAS_CONFIG?.SERVICIO_RED_COP ?? TARIFA_MODELO_CALLE.SERVICIO_RED_COP) || 0;
 
-export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0, opcionesShopper = {}) {
-    const esShopper = opcionesShopper?.subModalidad === "SHOPPER_TAREAS";
-    const tareas = Array.isArray(opcionesShopper?.tareas) ? opcionesShopper.tareas : [];
-    const numTareas = tareas.length;
-
-    let recargoShopperCop = 0;
-    let minutosExtraShopper = 0;
-
-    if (esShopper) {
-        const tareasExtra = Math.max(0, numTareas - 1);
-        recargoShopperCop =
-            SHOPPER_TARIFAS.BASE_GESTION_COP + tareasExtra * SHOPPER_TARIFAS.POR_TAREA_EXTRA_COP;
-        minutosExtraShopper = 8 + tareasExtra * 4;
+    if (solicitadoPorNegocioAliado && nivelAliado >= TARIFA_MODELO_CALLE.UMBRAL_EXENCION_ALIADO_NIVEL) {
+        return 0;
     }
+    return tarifaBase;
+}
 
-    const minutosEstimados = Math.round(distanciaKm * 2.8 + 6 + minutosExtraShopper);
-    let costoRodamiento = Math.round((distanciaKm * TARIFAS_CONFIG.VALOR_KM_RODAMIENTO_COP) / 100) * 100;
-    let costoTiempo =
-        Math.round(
-            ((minutosEstimados - minutosExtraShopper) * TARIFAS_CONFIG.VALOR_MINUTO_OPERATIVO_COP + recargoTipo) / 100
-        ) * 100;
+/**
+ * Calcula la bonificación Shopper NO acumulativa según cantidad de artículos.
+ */
+export function calcularRecargoShopperPorArticulos(cantidadArticulos = 0) {
+    const total = Math.max(0, Number(cantidadArticulos) || 0);
+    let bonificacionCop = 0;
 
-    if (costoRodamiento + costoTiempo + recargoShopperCop < TARIFAS_CONFIG.HONORARIO_MINIMO_MENSAJERO_COP) {
-        costoTiempo = TARIFAS_CONFIG.HONORARIO_MINIMO_MENSAJERO_COP - costoRodamiento - recargoShopperCop;
+    if (total > SHOPPER_TARIFAS.UMBRAL_BONO_MERCADO_ARTICULOS) {
+        bonificacionCop = SHOPPER_TARIFAS.BONO_MERCADO_COP;
+    } else if (total > SHOPPER_TARIFAS.UMBRAL_BONO_MEDIO_ARTICULOS) {
+        bonificacionCop = SHOPPER_TARIFAS.BONO_MEDIO_COP;
     }
-
-    const honorarioMensajeroCop = Math.round((costoRodamiento + costoTiempo + recargoShopperCop) / 500) * 500;
-    costoTiempo = Math.max(0, honorarioMensajeroCop - costoRodamiento - recargoShopperCop);
-
-    const totalDomicilioCop = honorarioMensajeroCop + TARIFAS_CONFIG.SERVICIO_RED_COP;
-    const tarifaCorporativa = Math.round((totalDomicilioCop * 1.42) / 500) * 500;
-    const ahorroReal = tarifaCorporativa - totalDomicilioCop;
-    const porcentajeAhorro = Math.round((ahorroReal / tarifaCorporativa) * 100);
 
     return {
+        cantidadArticulos: total,
+        baseShopperCop: SHOPPER_TARIFAS.BASE_GESTION_COP,
+        bonificacionShopperCop: bonificacionCop,
+        recargoShopperTotalCop: SHOPPER_TARIFAS.BASE_GESTION_COP + bonificacionCop
+    };
+}
+
+/**
+ * Motor unificado Macondo (Prueba en Calle):
+ * - Piso base: $3.000 COP hasta 3 km.
+ * - Desde 3 km en adelante: $1.000 COP/km redondeado a $100 COP.
+ * - Shopper: +$2.000 COP base + bono no acumulativo (>5: +$500 | >10: +$1.000).
+ * - Ruta Exprés (Opción A): +$500 COP por cada parada a partir de la 3ra parada.
+ * - Tarifa de servicio red: $500 COP (exenta si solicita negocio aliado con nivelAliado >= 2).
+ */
+export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0, opciones = {}) {
+    const distSegura = Math.max(0, Number(distanciaKm) || 0);
+    const recargoSeguro = Number.isFinite(Number(recargoTipo)) ? Number(recargoTipo) : 0;
+    const esShopper =
+        opciones?.subModalidad === "SHOPPER_TAREAS" || opciones?.tipoContrato === "SHOPPER";
+    const tareas = Array.isArray(opciones?.tareas) ? opciones.tareas : [];
+    const numArticulos = Number(opciones?.cantidadArticulos ?? tareas.length) || 0;
+
+    const numParadas = Math.max(1, Number(opciones?.paradas ?? 1) || 1);
+    const esRutaExpres = opciones?.tipoContrato === "RUTA_EXPRES" || numParadas > 1;
+    const paradasCobrables = esRutaExpres
+        ? Math.max(0, numParadas - TARIFA_MODELO_CALLE.PARADAS_INCLUIDAS_SIN_RECARGO)
+        : 0;
+    const recargoParadasCop = paradasCobrables * TARIFA_MODELO_CALLE.PARADA_EXTRA_RUTA_EXPRES_COP;
+
+    const detalleShopper = esShopper
+        ? calcularRecargoShopperPorArticulos(numArticulos)
+        : { cantidadArticulos: 0, baseShopperCop: 0, bonificacionShopperCop: 0, recargoShopperTotalCop: 0 };
+
+    const baseCruda =
+        distSegura <= TARIFA_MODELO_CALLE.KM_PISO_BASE
+            ? TARIFA_MODELO_CALLE.PISO_BASE_COP
+            : TARIFA_MODELO_CALLE.PISO_BASE_COP +
+              (distSegura - TARIFA_MODELO_CALLE.KM_PISO_BASE) * TARIFA_MODELO_CALLE.VALOR_KM_COP;
+    const honorarioDistanciaCop = redondearA100(baseCruda + recargoSeguro);
+
+    const honorarioMensajeroCop = redondearA100(
+        honorarioDistanciaCop + detalleShopper.recargoShopperTotalCop + recargoParadasCop
+    );
+
+    const tarifaServicioCop = calcularTarifaServicioRed({
+        solicitadoPorNegocioAliado: Boolean(opciones?.solicitadoPorNegocioAliado),
+        nivelAliado: Number(opciones?.nivelAliado ?? 0)
+    });
+
+    const mitadRed = Math.round(tarifaServicioCop / 2);
+    const aporteDesarrolladorCop = tarifaServicioCop > 0 ? mitadRed : 0;
+    const aporteArcaComunCop = Math.max(0, tarifaServicioCop - aporteDesarrolladorCop);
+
+    const totalDomicilioCop = honorarioMensajeroCop + tarifaServicioCop;
+    const tarifaCorporativa = Math.round((totalDomicilioCop * 1.42) / 100) * 100;
+    const ahorroReal = Math.max(0, tarifaCorporativa - totalDomicilioCop);
+    const porcentajeAhorro = tarifaCorporativa > 0 ? Math.round((ahorroReal / tarifaCorporativa) * 100) : 0;
+
+    const minutosExtraShopper = esShopper ? 8 + Math.max(0, numArticulos - 1) * 2 : 0;
+    const minutosEstimados = Math.round(distSegura * 2.8 + 6 + minutosExtraShopper + paradasCobrables * 3);
+
+    const tipoContrato = esShopper
+        ? "SHOPPER"
+        : esRutaExpres
+          ? "RUTA_EXPRES"
+          : opciones?.tipoContrato || "EXPRES";
+
+    return {
+        tipoContrato,
         subModalidad: esShopper ? "SHOPPER_TAREAS" : "ENVIO_DIRECTO",
-        distanciaKm,
+        distanciaKm: Number(distSegura.toFixed(1)),
         minutosEstimados,
-        costoRodamiento,
-        costoTiempo,
-        recargoShopperCop,
+        paradas: numParadas,
+        paradasCobrables,
+        recargoParadasCop,
+        honorarioDistanciaCop,
+        baseShopperCop: detalleShopper.baseShopperCop,
+        bonificacionShopperCop: detalleShopper.bonificacionShopperCop,
+        recargoShopperCop: detalleShopper.recargoShopperTotalCop,
+        costoRodamiento: honorarioDistanciaCop,
+        costoTiempo: 0,
         honorarioMensajeroCop,
-        tarifaServicioCop: TARIFAS_CONFIG.SERVICIO_RED_COP,
-        aporteDesarrolladorCop: TARIFAS_CONFIG.APORTE_DESARROLLADOR_COP,
-        aporteArcaComunCop: TARIFAS_CONFIG.APORTE_ARCA_COMUN_COP,
+        tarifaServicioCop,
+        aporteDesarrolladorCop,
+        aporteArcaComunCop,
         totalClienteCop: totalDomicilioCop,
+        tarifaSugeridaCop: honorarioMensajeroCop, // Base preparada para futura oferta y demanda
         tarifaCorporativa,
         ahorroReal,
         porcentajeAhorro
@@ -340,7 +415,7 @@ export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0, opcion
 
 export function generarTokenDeterminista(idContrato) {
     let hash = 0;
-    const limpio = String(idContrato).toUpperCase().trim();
+    const limpio = String(idContrato || "").toUpperCase().trim();
     for (let i = 0; i < limpio.length; i++) {
         hash = (hash << 5) - hash + limpio.charCodeAt(i);
         hash |= 0;
@@ -349,32 +424,16 @@ export function generarTokenDeterminista(idContrato) {
     return `MCD-${codigo}-SIG`;
 }
 
-export function construirUrlWhatsAppMensajero(pedido) {
-    // Clonar sin base64 pesado del voucher para evitar truncamiento de URL en WhatsApp
-    const pedidoCompacto = { ...pedido };
-    if (pedidoCompacto.finanzasExternas?.voucherMercancia?.dataUrl) {
-        pedidoCompacto.finanzasExternas = {
-            ...pedidoCompacto.finanzasExternas,
-            voucherMercancia: {
-                ...pedidoCompacto.finanzasExternas.voucherMercancia,
-                dataUrl: "[EN_FIREBASE_RTDB]"
-            }
-        };
-    }
-
-    const payloadCodificado = encodeURIComponent(JSON.stringify([pedidoCompacto]));
-    const urlPwaMensajero = `https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/?payload=${payloadCodificado}`;
-
+export function construirUrlWhatsAppMensajero(pedido = {}) {
+    const id = pedido.id || "#SOL";
     const esAliado = pedido.origenTipo === "NEGOCIO_ALIADO";
     const esShopper = pedido.subModalidad === "SHOPPER_TAREAS";
-    const firmaEmisor = pedido.handshakePgp?.emisor_codigo || pedido.emisorCodigoMcn;
-    const etiquetaPgp = firmaEmisor ? ` [PGP: ${firmaEmisor}]` : "";
 
     const encabezado = esAliado
-        ? `🏪 *DOMICILIO NEGOCIO ALIADO - ${pedido.id}*${etiquetaPgp}`
+        ? `🏪 *¡Nuevo domicilio aliado! ${id}*`
         : esShopper
-          ? `🛒 *ENCARGO SHOPPER (${pedido.shopper?.tareas?.length || 1} TAREAS) - ${pedido.id}*${etiquetaPgp}`
-          : `🌿 *SOLICITUD DE ENVÍO CIUDADANO - ${pedido.id}*${etiquetaPgp}`;
+          ? `🛒 *¡Nuevo encargo Shopper! ${id}*`
+          : `🚀 *¡Nuevo envío disponible! ${id}*`;
 
     const cobroTotal = Number(pedido.liquidacion?.cobro_total_cliente_cop || 0);
     const honorarioMensajero = Number(pedido.liquidacion?.honorario_mensajero_cop || 0);
@@ -382,88 +441,79 @@ export function construirUrlWhatsAppMensajero(pedido) {
 
     const bloqueTareas =
         esShopper && Array.isArray(pedido.shopper?.tareas) && pedido.shopper.tareas.length > 0
-            ? `📝 *Tareas Shopper:*\n` +
-              pedido.shopper.tareas.map((t, idx) => `   ${idx + 1}. ${t.descripcion}`).join("\n") +
-              `\n`
+            ? `📝 *Lista (${pedido.shopper.tareas.length}):*\n` +
+              pedido.shopper.tareas.map((t, idx) => `  ${idx + 1}. ${t.descripcion}`).join("\n") +
+              `\n\n`
             : "";
 
     const fin = pedido.finanzasExternas || {};
     const notaMercancia =
         fin.estadoPagoMercancia === "YA_PAGADO_POR_REMITENTE"
-            ? `🧾 *Mercancía:* YA PAGADA por remitente (${fin.canalPagoMercancia || "Externo"}${fin.voucherMercancia?.referencia ? ` · Ref: ${fin.voucherMercancia.referencia}` : ""})\n`
+            ? `🧾 *Mercancía:* Ya pagada (${fin.canalPagoMercancia || "Externo"})\n`
             : "";
 
-    const notaPagoMensajero =
-        fin.metodoPagoMensajero === "TRANSFERENCIA_AL_ENTREGAR"
-            ? `📲 *Cobro Servicio:* TRANSFERENCIA AL ENTREGAR (Verifica saldo en tu app bancaria antes de cerrar)\n`
-            : `💵 *Cobro Servicio:* ${pedido.metodoPago || "EFECTIVO"}\n`;
+    const metodoPago = String(fin.metodoPagoMensajero || pedido.metodoPago || "").toUpperCase();
+    const lineaPago =
+        metodoPago === "TRANSFERENCIA_AL_ENTREGAR"
+            ? "📲 *Pago:* Transferencia al entregar _(revisa tu banco antes de cerrar)_"
+            : metodoPago === "EFECTIVO_DESTINO"
+              ? "💵 *Pago:* Efectivo al entregar"
+              : metodoPago === "EFECTIVO_ORIGEN"
+                ? "💵 *Pago:* Efectivo al recoger"
+                : "💳 *Pago:* Ya acordado en origen";
+
+    const urlPwaMensajero = `https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/?track=${encodeURIComponent(id)}`;
 
     const texto =
-        `${encabezado}\n` +
-        `👤 *Origen:* ${pedido.remitente || "Remitente"} (${pedido.telefonoRemitente || "N/A"})\n` +
-        `📍 *Recoger / Gestionar en:* ${pedido.puntoRecogida || "Origen"}\n` +
-        `🏁 *Entregar en:* ${pedido.direccion || "Destino"} (Recibe: ${pedido.destinatario || "Destinatario"} - ${pedido.telefono || "N/A"})\n` +
-        `📦 *Detalle:* ${pedido.carga || "Paquete"}\n` +
+        `${encabezado}\n\n` +
+        `📦 *¿Qué va?* ${pedido.carga || "Paquete"}\n` +
+        `📍 *Recoge en:* ${pedido.puntoRecogida || "Origen"}\n` +
+        `🏁 *Entrega en:* ${pedido.direccion || "Destino"}\n\n` +
         bloqueTareas +
-        notaMercancia +
-        notaPagoMensajero +
-        `💰 *Total Servicio:* $${cobroTotal.toLocaleString("es-CO")} COP ` +
-        `(Tu honorario íntegro: $${honorarioMensajero.toLocaleString("es-CO")} | Aporte red: $${tarifaRed.toLocaleString("es-CO")})\n` +
-        `🔗 *Abrir ruta en PWA Mensajero:*\n${urlPwaMensajero}`;
+        `👤 *Envía:* ${pedido.remitente || "Cliente"} · ${pedido.telefonoRemitente || "N/A"}\n` +
+        `🙋 *Recibe:* ${pedido.destinatario || "Destinatario"} · ${pedido.telefono || "N/A"}\n\n` +
+        `💰 *Te ganas:* *$${honorarioMensajero.toLocaleString("es-CO")} COP* _(Total: $${cobroTotal.toLocaleString("es-CO")} · Red: $${tarifaRed.toLocaleString("es-CO")})_\n` +
+        `${notaMercancia}${lineaPago}\n\n` +
+        `👉 *Tómalo aquí:*\n${urlPwaMensajero}`;
 
     return `https://wa.me/?text=${encodeURIComponent(texto)}`;
 }
 
-export function construirUrlWhatsAppDestinatario(pedido) {
+export function construirUrlWhatsAppDestinatario(pedido = {}) {
     const baseUrl = window.location.href.split("?")[0].split("#")[0];
     const urlObj = new URL(baseUrl);
     urlObj.searchParams.set("rol", "destinatario");
-    urlObj.searchParams.set("track", pedido.id);
+    urlObj.searchParams.set("track", pedido.id || "");
 
-    const resumenDestinatario = {
-        id: pedido.id,
-        tokenCierre: pedido.tokenCierre,
-        remitente: pedido.remitente,
-        puntoRecogida: pedido.puntoRecogida,
-        destinatario: pedido.destinatario,
-        direccion: pedido.direccion,
-        carga: pedido.carga,
-        subModalidad: pedido.subModalidad || "ENVIO_DIRECTO",
-        metodoPago: pedido.metodoPago,
-        origenTipo: pedido.origenTipo,
-        emisorCodigoMcn: pedido.handshakePgp?.emisor_codigo || pedido.emisorCodigoMcn || null,
-        liquidacion: {
-            cobro_total_cliente_cop: pedido.liquidacion?.cobro_total_cliente_cop || 0
-        },
-        estado: pedido.estado || "POOL_DISPONIBLE"
-    };
-    urlObj.searchParams.set("data", JSON.stringify(resumenDestinatario));
-
-    const firmaOrigen = resumenDestinatario.emisorCodigoMcn
-        ? `${pedido.remitente} (PGP: ${resumenDestinatario.emisorCodigoMcn})`
-        : pedido.remitente;
+    const nombreDestino = pedido.destinatario ? ` ${pedido.destinatario}` : "";
+    const remitente = pedido.remitente || "Alguien";
+    const carga = pedido.carga || "un paquete";
+    const token = pedido.tokenCierre || "Pendiente";
 
     const texto =
-        `📬 *¡Tienes un envío en camino! (${pedido.id})*\n` +
-        `👤 *Envía:* ${firmaOrigen}\n` +
-        `📦 *Detalle:* ${pedido.carga}\n` +
-        `🔑 *Tu Llave de Recepción:* *${pedido.tokenCierre}*\n` +
-        `📲 *Rastrea y muestra tu llave al mensajero aquí (no requiere crear cuenta):*\n${urlObj.toString()}`;
+        `🎉 *¡Hola${nombreDestino}! Tu paquete va en camino*\n\n` +
+        `${remitente} te envió: *${carga}* 📦\n` +
+        `🔑 *Tu código de entrega:* *${token}*\n` +
+        `_(Dáselo al mensajero cuando te lo entregue)_\n\n` +
+        `👀 *Mira por dónde va aquí (sin crear cuenta):*\n${urlObj.toString()}`;
 
-    const telLimpio = (pedido.telefono || "").replace(/\D/g, "");
+    const telLimpio = String(pedido.telefono || "").replace(/\D/g, "");
     const prefijoTel = telLimpio.length === 10 ? `57${telLimpio}` : telLimpio;
     return `https://wa.me/${prefijoTel}?text=${encodeURIComponent(texto)}`;
 }
-// En pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-tarifas-gps.js (construirUrlWhatsAppComercio)
-export function construirUrlWhatsAppComercio(negocio, pedido, resumenComanda, notaComanda, subtotalProductos) {
+
+export function construirUrlWhatsAppComercio(negocio, pedido = {}, resumenComanda, notaComanda, subtotalProductos = 0) {
+    const id = pedido.id || "#SOL";
+    const subtotalSeguro = Number(subtotalProductos || 0);
+
     const msgComercio =
-        `🏪 *NUEVO PEDIDO MACONDO (0% COMISIÓN) - ${pedido.id}*\n` +
-        `👤 *Cliente:* ${pedido.destinatario} (${pedido.telefono})\n` +
-        `📍 *Entregar en:* ${pedido.direccion}\n` +
-        `🍽️ *Comanda:* ${resumenComanda}\n` +
+        `🏪 *¡Nuevo pedido Macondo (0% comisión)! ${id}*\n\n` +
+        `🍽️ *Comanda:* ${resumenComanda || "Sin detalle"}\n` +
         `${notaComanda ? `📝 *Nota:* ${notaComanda}\n` : ""}` +
-        `💰 *Valor limpio para tu negocio:* $${subtotalProductos.toLocaleString("es-CO")} COP (Sin descuentos)\n` +
-        `🔑 *Llave de entrega:* ${pedido.tokenCierre}`;
+        `👤 *Cliente:* ${pedido.destinatario || "Cliente"} · ${pedido.telefono || "N/A"}\n` +
+        `📍 *Entregar en:* ${pedido.direccion || "Destino"}\n\n` +
+        `💰 *Valor limpio para tu negocio:* *$${subtotalSeguro.toLocaleString("es-CO")} COP*\n` +
+        `🔑 *Código de entrega:* *${pedido.tokenCierre || "Pendiente"}*`;
 
     const telComercio = String(negocio?.telefono || "").replace(/\D/g, "");
     const telComercioCO = telComercio.length === 10 ? `57${telComercio}` : telComercio;

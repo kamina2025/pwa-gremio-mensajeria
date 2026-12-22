@@ -107,7 +107,10 @@ export function renderizarNegociosAliadosUI() {
 
     const filtrados = todos.filter((neg) => {
         const coincideCat = catActiva === "TODOS" || neg.categoria === catActiva;
-        const textoCatalogo = (neg.catalogo || []).map((i) => i.nombre).join(" ").toLowerCase();
+        const textoCatalogo = (neg.catalogo || [])
+            .map((i) => i.nombre)
+            .join(" ")
+            .toLowerCase();
         const coincideTexto =
             !textoBusqueda ||
             neg.nombre.toLowerCase().includes(textoBusqueda) ||
@@ -166,8 +169,7 @@ export async function abrirPedidoNegocio(idNegocio) {
     const elMeta = document.getElementById("negocio-activo-meta");
     if (elNombre) elNombre.textContent = negocio.nombre;
     if (elMeta) {
-        elMeta.textContent =
-            `📍 Origen: ${negocio.direccion} · 🛡️ Reputación PGP: ${negocio.reputacionPgp}% (${negocio.fingerprintPgp})`;
+        elMeta.textContent = `📍 Origen: ${negocio.direccion} · 🛡️ Reputación PGP: ${negocio.reputacionPgp}% (${negocio.fingerprintPgp})`;
     }
 
     const perfil = obtenerPerfilCiudadano();
@@ -235,10 +237,7 @@ function renderizarCatalogoNegocioUI() {
 
     contenedor.querySelectorAll("[data-prod-id]").forEach((btn) => {
         btn.addEventListener("click", () => {
-            cambiarCantidadProductoNegocio(
-                btn.getAttribute("data-prod-id"),
-                Number(btn.getAttribute("data-delta"))
-            );
+            cambiarCantidadProductoNegocio(btn.getAttribute("data-prod-id"), Number(btn.getAttribute("data-delta")));
         });
     });
 }
@@ -256,10 +255,7 @@ export function cambiarCantidadProductoNegocio(idProd, delta) {
 }
 
 async function resolverCoordenadasTrayectoNegocio(negocio, direccionCliente) {
-    let coordsOrigen =
-        negocio.lat && negocio.lng
-            ? { lat: Number(negocio.lat), lon: Number(negocio.lng) }
-            : null;
+    let coordsOrigen = negocio.lat && negocio.lng ? { lat: Number(negocio.lat), lon: Number(negocio.lng) } : null;
 
     if (!coordsOrigen && negocio.direccion) {
         const resOrig = await geocodificarDireccionEstructuradaCali(null, negocio.direccion);
@@ -319,7 +315,12 @@ export async function actualizarResumenPedidoNegocio() {
         }
     }
 
-    const liq = calcularLiquidacionTrayecto(distanciaKm, 0);
+    // Dentro de actualizarResumenPedidoNegocio():
+    const liq = calcularLiquidacionTrayecto(distanciaKm, 0, {
+        tipoContrato: "EXPRES",
+        solicitadoPorNegocioAliado: false,
+        nivelAliado: Number(neg.nivelAliado ?? 0)
+    });
     const totalGeneral = subtotalProductos + liq.totalClienteCop;
 
     const elProd = document.getElementById("neg-resumen-productos");
@@ -422,7 +423,12 @@ export async function confirmarPedidoNegocioAliado(onPedidoCreadoCallback) {
         }
 
         const subtotalProductos = itemsSeleccionados.reduce((acc, i) => acc + i.subtotal, 0);
-        const liq = calcularLiquidacionTrayecto(distanciaKm, 0);
+        // Dentro de confirmarPedidoNegocioAliado():
+        const liq = calcularLiquidacionTrayecto(distanciaKm, 0, {
+            tipoContrato: "EXPRES",
+            solicitadoPorNegocioAliado: false,
+            nivelAliado: Number(neg.nivelAliado ?? 0)
+        });
         const totalGeneralCliente = subtotalProductos + liq.totalClienteCop;
 
         const idContrato = generarIdContratoPrefijo("ALI");
@@ -434,6 +440,9 @@ export async function confirmarPedidoNegocioAliado(onPedidoCreadoCallback) {
             id: idContrato,
             tokenCierre,
             origenTipo: "NEGOCIO_ALIADO",
+            tipoContrato: "EXPRES",
+            negocioId: neg.id,
+            nivelAliado: Number(neg.nivelAliado ?? 0),
             negocioId: neg.id,
             emisorCodigoMcn: carneCliente?.codigo || neg.id,
             remitente: neg.nombre,

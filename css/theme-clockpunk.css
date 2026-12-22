@@ -1,0 +1,59 @@
+:root {
+  --bg-page: #15120f;
+  --bg-surface: #201b16;
+  --bg-elevated: #2b241d;
+  --bg-card: #1a1612;
+  --bg-pattern:
+    radial-gradient(rgba(212, 163, 89, 0.08) 1px, transparent 0),
+    linear-gradient(180deg, rgba(43, 36, 29, 0.5), rgba(21, 18, 15, 0.8));
+  --bg-pattern-size: 20px 20px, 100% 100%;
+
+  --text-heading: #f3e5c8;
+  --text-main: #ddd0b7;
+  --text-muted: #a6957c;
+  --text-on-accent: #1a130c;
+
+  --accent-primary: #d4a359;
+  --accent-soft: rgba(212, 163, 89, 0.16);
+  --accent-secondary: #5fa88a;
+  --secondary-soft: rgba(95, 168, 138, 0.14);
+  --accent-warn: #d47b47;
+  --warn-soft: rgba(212, 123, 71, 0.18);
+
+  --color-cliente: #5fa88a;
+  --color-mensajero: #d4a359;
+  --color-negocios: #c46d43;
+  --color-bodega: #8f7ba6;
+  --color-wot: #b84a4a;
+
+  --border-main: 2px solid #594630;
+  --border-subtle: 1px dashed #4a3b2a;
+  --badge-border: 2px double rgba(212, 163, 89, 0.78);
+  --badge-radius: 50%;
+
+  --stripe-height: 6px;
+  --stripe-bg: repeating-linear-gradient(
+    90deg,
+    #d4a359 0px,
+    #d4a359 18px,
+    #2b241d 18px,
+    #2b241d 22px,
+    #c46d43 22px,
+    #c46d43 34px,
+    #2b241d 34px,
+    #2b241d 38px
+  );
+
+  --radius-lg: 8px;
+  --radius-md: 6px;
+  --radius-sm: 4px;
+  --radius-pill: 4px;
+
+  --shadow-surface: 0 12px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(243, 229, 200, 0.08);
+  --shadow-card-hover: 0 8px 20px rgba(0, 0, 0, 0.45);
+  --shadow-btn: 0 3px 10px rgba(212, 163, 89, 0.22);
+
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-body: system-ui, -apple-system, sans-serif;
+  --font-mono: "Courier New", Courier, monospace;
+}

@@ -1,15 +1,14 @@
 /**
  * PROTOCOLO MACONDO - SERVICE WORKER LOCAL-FIRST
  * Ubicación: pwa-mensajero/sw.js
- * Arquitectura: Precache Core Completo + WoT Keyserver + P2P Evidencia + Bypass RTDB/OSRM
+ * Arquitectura: Precache Core Completo + WoT Keyserver + P2P Modular + Bypass RTDB/OSRM
  */
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.6.8`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.7.3`;
 const PRECACHE_TIMEOUT_MS = 20000;
 const ALLOWED_CDN_HOSTS = new Set(["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"]);
 
 const CORE_ASSETS = [
-    "./",
     "./index2.html",
     "./manifest.json",
     "./icon-512.png",
@@ -66,6 +65,7 @@ const CORE_ASSETS = [
     "./modulos/rutas/rutas-ui-acordeon.js",
     "./modulos/rutas/shopper-checklist-origen.js",
     "./modulos/rutas/radar-pedidos.js",
+    "./modulos/rutas/novedad-tarifa-listener.js",
 
     // Planillas y Procesamiento de Datos
     "./modulos/planilla/planillas-export.js",
@@ -145,13 +145,18 @@ const CORE_ASSETS = [
     "./vistas/monedero/saldo.html",
     "./vistas/monedero/historial.html",
     "./vistas/perfil/conductor.html",
+    "./vistas/perfil/invitar-qr.html",
     "./vistas/notificaciones/planillas.html",
     "./vistas/notificaciones/reportes.html",
 
-    // Identidad Nodal Compartida, Keyserver WoT y Canal P2P Offline
+    // Identidad Nodal Compartida, Keyserver WoT y Canal P2P Modular Offline
     "../shared/macondo-identidad-wot.js",
     "../shared/macondo-respaldo-ui.js",
     "../shared/macondo-perfil-carne-ui.js",
+    "../shared/p2p/p2p-config-utils.js",
+    "../shared/p2p/p2p-webtorrent.js",
+    "../shared/p2p/p2p-notificaciones-ui.js",
+    "../shared/p2p/p2p-signaling-rtdb.js",
     "../shared/p2p-evidencia-canal.js",
     "../shared/p2p-chat-ui.js",
     "../shared/wot-keyserver/wot-reglas-niveles.js",
@@ -217,8 +222,6 @@ self.addEventListener("install", (event) => {
                     console.warn(`⚠️ [SW_PRECACHE_WARN]: No se cacheó ${CORE_ASSETS[i]}:`, res.reason);
                 }
             });
-
-            await self.skipWaiting();
         })
     );
 });

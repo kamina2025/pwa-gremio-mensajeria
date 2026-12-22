@@ -1,0 +1,49 @@
+:root {
+  --bg-page: #061511;
+  --bg-surface: #0c241d;
+  --bg-elevated: #123329;
+  --bg-card: #091d17;
+  --bg-pattern:
+    radial-gradient(circle at 12% 10%, rgba(246, 185, 59, 0.1) 0%, transparent 40%),
+    radial-gradient(circle at 88% 88%, rgba(46, 229, 157, 0.09) 0%, transparent 42%);
+  --bg-pattern-size: 100% 100%;
+
+  --text-heading: #f3f7f2;
+  --text-main: #dbeae3;
+  --text-muted: #94b8ab;
+  --text-on-accent: #04150f;
+
+  --accent-primary: #2ee59d;
+  --accent-soft: rgba(46, 229, 157, 0.15);
+  --accent-secondary: #f6b93b;
+  --secondary-soft: rgba(246, 185, 59, 0.14);
+  --accent-warn: #ffd166;
+  --warn-soft: rgba(255, 209, 102, 0.16);
+
+  --color-cliente: #2ee59d;
+  --color-mensajero: #38bdf8;
+  --color-negocios: #f6b93b;
+  --color-bodega: #a78bfa;
+  --color-wot: #ff6b6b;
+
+  --border-main: 1px solid #1d4d3e;
+  --border-subtle: 1px solid #163d31;
+  --badge-border: 2px solid rgba(246, 185, 59, 0.6);
+  --badge-radius: 50%;
+
+  --stripe-height: 4px;
+  --stripe-bg: linear-gradient(90deg, #2ee59d, #f6b93b, #38bdf8);
+
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --radius-sm: 10px;
+  --radius-pill: 999px;
+
+  --shadow-surface: 0 12px 30px rgba(2, 12, 9, 0.45), inset 0 1px 0 rgba(167, 243, 208, 0.08);
+  --shadow-card-hover: 0 10px 24px rgba(2, 12, 9, 0.5);
+  --shadow-btn: 0 4px 14px rgba(46, 229, 157, 0.25);
+
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-body: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Fira Code", monospace;
+}

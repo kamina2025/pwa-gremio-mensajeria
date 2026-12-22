@@ -4,48 +4,149 @@
     <span class="pill-telemetria">Local-First</span>
   </div>
 
-  <div class="config-lista">
-    <div class="config-item">
-      <div>
-        <label for="cfg-autocompletar"><strong>Autocompletar mis datos con mi perfil</strong></label>
-        <p>Rellena automáticamente tu nombre, teléfono y dirección en envíos y pedidos a aliados.</p>
-      </div>
-      <label class="switch-solar" aria-label="Activar autocompletado de perfil">
-        <input type="checkbox" id="cfg-autocompletar" checked data-change="guardar-config" />
-        <span class="slider-solar"></span>
-      </label>
-    </div>
+  <!-- CATEGORÍA 1: CONFIGURACIÓN BÁSICA -->
+  <details class="config-categoria" open>
+    <summary class="config-categoria-titulo">
+      <span>🌱 <strong>Configuración Básica</strong></span>
+      <small>Uso diario y comodidad</small>
+    </summary>
 
-    <div class="config-item">
-      <div>
-        <label for="cfg-pago-default"><strong>Método de pago predeterminado</strong></label>
-        <p>Selecciona cómo prefieres pagar habitualmente al mensajero.</p>
+    <div class="config-lista">
+      <div class="config-item">
+        <div>
+          <label for="cfg-autocompletar"><strong>Autocompletar mis datos con mi perfil</strong></label>
+          <p>Rellena automáticamente tu nombre, teléfono y dirección en envíos y pedidos a aliados.</p>
+        </div>
+        <label class="switch-solar" aria-label="Activar autocompletado de perfil">
+          <input type="checkbox" id="cfg-autocompletar" checked data-change="guardar-config" />
+          <span class="slider-solar"></span>
+        </label>
       </div>
-      <select class="input-solar select-config-pago" id="cfg-pago-default" data-change="guardar-config">
-        <option value="EFECTIVO_ORIGEN">Efectivo en Origen</option>
-        <option value="EFECTIVO_DESTINO">Efectivo en Destino</option>
-        <option value="TRANSFERENCIA_NEQUI">Nequi / Daviplata</option>
-      </select>
-    </div>
 
-    <div class="config-item">
-      <div>
-        <strong>Respaldo de datos Local-First</strong>
-        <p>Exporta o restaura tu respaldo cifrado (.macondo) o historial JSON desde tu dispositivo.</p>
+      <div class="config-item">
+        <div>
+          <label for="cfg-pago-default"><strong>Método de pago predeterminado</strong></label>
+          <p>Selecciona cómo prefieres pagar habitualmente al mensajero.</p>
+        </div>
+        <select class="input-solar select-config-pago" id="cfg-pago-default" data-change="guardar-config">
+          <option value="EFECTIVO_ORIGEN">Efectivo en Origen</option>
+          <option value="EFECTIVO_DESTINO">Efectivo en Destino</option>
+          <option value="TRANSFERENCIA_NEQUI">Nequi / Daviplata</option>
+        </select>
       </div>
-      <div class="card-header-actions">
-        <button type="button" class="btn-pill-accion" data-action="exportar-datos">⬇️ Exportar</button>
-        <button type="button" class="btn-pill-accion" data-action="importar-datos">⬆️ Importar</button>
-        <input type="file" id="input-importar-respaldo" accept=".json,.macondo" class="sr-only" />
-      </div>
-    </div>
 
-    <div class="config-item config-peligro">
-      <div>
-        <strong>Limpiar historial local</strong>
-        <p>Borra los envíos guardados en la memoria local de este navegador (no borra tu Carné PGP).</p>
+      <div class="config-item">
+        <div>
+          <label for="cfg-gps-auto"><strong>Usar GPS automático al solicitar</strong></label>
+          <p>Prioriza tu ubicación actual para agilizar el llenado del punto de recogida.</p>
+        </div>
+        <label class="switch-solar" aria-label="Activar GPS automático">
+          <input type="checkbox" id="cfg-gps-auto" data-change="guardar-config" />
+          <span class="slider-solar"></span>
+        </label>
       </div>
-      <button type="button" class="btn-pill-peligro" data-action="limpiar-historial">🗑️ Borrar historial</button>
+
+      <div class="config-item">
+        <div>
+          <label for="cfg-alertas-sonido"><strong>Alertas sonoras y vibración</strong></label>
+          <p>Notifica cuando un mensajero acepte tu pedido, llegue al destino o finalice la entrega.</p>
+        </div>
+        <label class="switch-solar" aria-label="Activar alertas sonoras y vibración">
+          <input type="checkbox" id="cfg-alertas-sonido" checked data-change="guardar-config" />
+          <span class="slider-solar"></span>
+        </label>
+      </div>
     </div>
-  </div>
+  </details>
+
+  <!-- CATEGORÍA 2: CONFIGURACIÓN AVANZADA -->
+  <details class="config-categoria">
+    <summary class="config-categoria-titulo">
+      <span>🛠️ <strong>Configuración Avanzada</strong></span>
+      <small>Red, rendimiento, respaldos y mantenimiento</small>
+    </summary>
+
+    <div class="config-lista">
+      <div class="config-item">
+        <div>
+          <label for="cfg-sync-firebase"><strong>Sincronización automática en red</strong></label>
+          <p>Consulta y actualiza el estado de tus contratos en segundo plano. Desactívalo para operar solo en modo local.</p>
+        </div>
+        <label class="switch-solar" aria-label="Activar sincronización automática en red">
+          <input type="checkbox" id="cfg-sync-firebase" checked data-change="guardar-config" />
+          <span class="slider-solar"></span>
+        </label>
+      </div>
+
+      <div class="config-item">
+        <div>
+          <label for="cfg-ahorro-datos"><strong>Modo ahorro de datos / batería</strong></label>
+          <p>Reduce la carga visual de mapas y efectos para mejorar la fluidez en conexiones lentas.</p>
+        </div>
+        <label class="switch-solar" aria-label="Activar modo ahorro de datos">
+          <input type="checkbox" id="cfg-ahorro-datos" data-change="guardar-config" />
+          <span class="slider-solar"></span>
+        </label>
+      </div>
+
+      <div class="config-item">
+        <div>
+          <label for="cfg-intervalo-rastreo"><strong>Frecuencia de monitoreo de envíos</strong></label>
+          <p>Define cada cuánto tiempo se refresca el estado del contrato en la vista de recepción.</p>
+        </div>
+        <select class="input-solar select-config-pago" id="cfg-intervalo-rastreo" data-change="guardar-config">
+          <option value="10">Cada 10 s (Tiempo real)</option>
+          <option value="30" selected>Cada 30 s (Balanceado)</option>
+          <option value="60">Cada 60 s (Ahorro)</option>
+          <option value="0">Manual</option>
+        </select>
+      </div>
+
+      <div class="config-item">
+        <div>
+          <label for="cfg-modo-diagnostico"><strong>Logs de diagnóstico en consola</strong></label>
+          <p>Muestra trazas detalladas de geocodificación, eventos y red en DevTools.</p>
+        </div>
+        <label class="switch-solar" aria-label="Activar logs de diagnóstico">
+          <input type="checkbox" id="cfg-modo-diagnostico" data-change="guardar-config" />
+          <span class="slider-solar"></span>
+        </label>
+      </div>
+
+      <div class="config-item">
+        <div>
+          <strong>Respaldo de datos Local-First</strong>
+          <p>Exporta o restaura tu respaldo cifrado (.macondo) o historial JSON desde tu dispositivo.</p>
+        </div>
+        <div class="card-header-actions">
+          <button type="button" class="btn-pill-accion" data-action="exportar-datos">⬇️ Exportar</button>
+          <button type="button" class="btn-pill-accion" data-action="importar-datos">⬆️ Importar</button>
+          <input
+            type="file"
+            id="input-importar-respaldo"
+            accept=".json,.macondo"
+            class="sr-only"
+            aria-label="Seleccionar archivo de respaldo"
+            data-change="importar-respaldo"
+          />
+        </div>
+      </div>
+
+      <div class="config-item">
+        <div>
+          <strong>Caché de la aplicación (Service Worker)</strong>
+          <p>Fuerza la actualización de vistas y módulos sin perder tus datos guardados ni tu Carné PGP.</p>
+        </div>
+        <button type="button" class="btn-pill-accion" data-action="limpiar-cache-sw">🔄 Actualizar app</button>
+      </div>
+
+      <div class="config-item config-peligro">
+        <div>
+          <strong>Limpiar historial local</strong>
+          <p>Borra los envíos guardados en la memoria local de este navegador (no borra tu Carné PGP).</p>
+        </div>
+        <button type="button" class="btn-pill-peligro" data-action="limpiar-historial">🗑️ Borrar historial</button>
+      </div>
+    </div>
+  </details>
 </article>

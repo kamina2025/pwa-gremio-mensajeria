@@ -1,11 +1,11 @@
-<div class="metricas-strip" role="region" aria-label="Resumen de ahorro y actividad">
+<div class="metricas-strip" role="region" aria-label="Resumen de ahorro y actividad" aria-live="polite">
   <div class="metrica-card">
     <span class="metrica-num" id="stat-total-envios">0</span>
     <span class="metrica-lbl">Órdenes totales</span>
   </div>
   <div class="metrica-card">
     <span class="metrica-num" id="stat-aporte-comunidad">$0</span>
-    <span class="metrica-lbl">Aporte red & dev</span>
+    <span class="metrica-lbl">Aporte red &amp; dev</span>
   </div>
   <div class="metrica-card">
     <span class="metrica-num" id="stat-ahorro-total">$0</span>
@@ -17,21 +17,40 @@
   <div class="card-header-solar">
     <h2><span>📦</span> Bitácora Ciudadana de Envíos</h2>
     <div class="card-header-actions">
-      <button type="button" class="btn-pill-accion" data-vista="vista-solicitar">+ Nuevo envío</button>
-      <button type="button" class="btn-pill-accion" data-vista="vista-recibir">📬 Estación Receptor</button>
+      <button
+        type="button"
+        class="btn-pill-accion"
+        data-vista="vista-solicitar"
+        data-requiere-pgp="true">
+        + Nuevo envío
+      </button>
+      <button type="button" class="btn-pill-accion" data-vista="vista-recibir">
+        📬 Recibir
+      </button>
     </div>
   </div>
   <p class="texto-suave mb-3">
-    Consulta tus envíos punto a punto. Despliega cada sección para filtrar órdenes o revisar el protocolo de entrega.
+    Consulta tus envíos punto a punto. Filtra por estado o toca un contrato para ver su seguimiento y llave token.
   </p>
 
   <!-- ACORDEÓN 1: LISTADO OPERATIVO Y FILTROS -->
   <details class="acordeon-solar" open>
     <summary class="acordeon-summary">
-      <span class="acordeon-titulo">🚲 Mis Envíos y Custodias Registradas</span>
-      <span class="acordeon-meta">Desplegar / Ocultar</span>
+      <span class="acordeon-titulo">🚲 Mis Envíos y Custodias</span>
+      <span class="acordeon-meta">Mostrar / Ocultar</span>
     </summary>
     <div class="acordeon-body">
+      <div class="campo-grupo mb-2">
+        <label for="input-buscar-envios" class="sr-only">Buscar en mi bitácora</label>
+        <input
+          type="search"
+          id="input-buscar-envios"
+          class="input-solar"
+          placeholder="Buscar por #SOL-, nombre o dirección..."
+          autocomplete="off"
+          enterkeyhint="search" />
+      </div>
+
       <div
         class="filtros-categorias-row mb-3"
         id="filtros-estado-envios"
@@ -42,7 +61,7 @@
         <button type="button" class="chip-filtro" aria-pressed="false" data-estado="ENTREGADOS">✅ Entregados</button>
       </div>
 
-      <div id="lista-mis-envios" class="lista-envios-grid" aria-live="polite">
+      <div id="lista-mis-envios" class="lista-envios-grid" aria-live="polite" aria-busy="true">
         <p class="texto-suave">Cargando registros de tu bitácora local...</p>
       </div>
     </div>
@@ -65,8 +84,9 @@
           el destinatario muestra al recibir el paquete en mano.
         </li>
         <li>
-          <strong>3. Respaldo Local-First:</strong> Tu historial vive en este dispositivo; puedes exportarlo en
-          <em>Configuraciones</em> cuando quieras.
+          <strong>3. Respaldo Local-First:</strong> Tu historial vive en este dispositivo; puedes exportarlo cuando
+          quieras desde
+          <button type="button" class="btn-link-inline" data-vista="vista-perfil">Mi Perfil y Carné</button>.
         </li>
       </ul>
     </div>

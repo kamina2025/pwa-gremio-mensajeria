@@ -421,8 +421,37 @@
   font-family: var(--font-mono);
   font-weight: 800;
   font-size: 0.78rem;
-  padding: 3px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.badge-contrato-btn {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 2px 10px rgba(246, 185, 59, 0.28);
+  transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.badge-contrato-btn::after {
+  content: "↗";
+  font-size: 0.74rem;
+  opacity: 0.85;
+}
+
+.badge-contrato-btn:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 4px 14px rgba(246, 185, 59, 0.42);
+}
+
+.badge-contrato-btn:active {
+  transform: scale(0.97);
 }
 
 .texto-exito,
@@ -532,4 +561,94 @@
   color: var(--mint-soft);
   white-space: pre-wrap;
   line-height: 1.45;
+}
+/* UX RÁPIDA EN solicitar.html (barra compacta, chips y barra fija inferior) */
+.solicitar-top-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.banner-compacto {
+  padding: 10px 12px;
+  margin-bottom: 0;
+  gap: 10px;
+}
+
+.banner-compacto .banner-icono {
+  font-size: 1.2rem;
+}
+
+.banner-texto-inline {
+  font-size: 0.78rem;
+  color: var(--cream-text);
+  line-height: 1.35;
+}
+
+.banner-texto-inline strong {
+  color: var(--solar-amber);
+}
+
+.filtros-categorias-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-chip-rapido {
+  background: rgba(18, 51, 41, 0.7);
+  border: 1px solid rgba(46, 229, 157, 0.35);
+  color: var(--mint-soft);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-chip-rapido:active {
+  background: rgba(46, 229, 157, 0.22);
+  border-color: var(--chlorophyll);
+}
+
+.acciones-sticky-solicitar {
+  position: sticky;
+  bottom: 0;
+  z-index: 40;
+  flex-direction: row;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  margin: 14px -18px -18px;
+  background: rgba(6, 21, 17, 0.94);
+  border-top: 1px solid rgba(46, 229, 157, 0.35);
+  backdrop-filter: blur(8px);
+}
+
+.acciones-sticky-solicitar .btn-solar-secundario {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 104px;
+}
+
+.acciones-sticky-solicitar .btn-solar-primario {
+  flex: 1 1 auto;
+}
+/* ============================================================================
+   BARRA INFERIOR ADAPTATIVA SEGÚN CARNÉ PGP (3 SIN CARNÉ / 5 CON CARNÉ)
+   ============================================================================ */
+.app-bottombar .bottom-tab[hidden] {
+  display: none !important;
+}
+
+body.sin-carne-pgp .app-bottombar [data-vista="vista-solicitar"],
+body.sin-carne-pgp .app-bottombar [data-vista="vista-negocios"] {
+  display: none !important;
+}
+
+body.con-carne-pgp .app-bottombar .bottom-tab {
+  display: flex !important;
 }

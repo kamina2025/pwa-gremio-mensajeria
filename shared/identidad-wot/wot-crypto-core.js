@@ -17,6 +17,18 @@ export function soportaWebCryptoSeguro() {
 }
 
 /**
+ * Indica si existe una llave privada local disponible para firmar declaraciones.
+ */
+export function tieneLlavePrivadaLocal() {
+    try {
+        const privBase64 = localStorage.getItem(STORAGE_KEYS_MACONDO.LLAVE_PRIVADA);
+        return Boolean(privBase64 && String(privBase64).trim().length > 0);
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Hash determinístico de contingencia (256-bit) para entornos HTTP LAN sin SSL
  */
 export function hashContingencia256(mensaje, secreto = "MACONDO_P2P") {
@@ -91,8 +103,15 @@ export function base64UrlAString(b64url) {
  */
 export async function firmarDeclaracionLocal(objetoDatos, carneActivo) {
     const privBase64 = localStorage.getItem(STORAGE_KEYS_MACONDO.LLAVE_PRIVADA);
-    if (!privBase64 || !carneActivo) {
-        throw new Error("Identidad local no disponible para firmar.");
+    if (!privBase64) {
+        throw new Error(
+            `Identidad local incompleta para firmar: falta ${STORAGE_KEYS_MACONDO.LLAVE_PRIVADA} en localStorage.`
+        );
+    }
+    if (!carneActivo) {
+        throw new Error(
+            `Identidad local incompleta para firmar: falta ${STORAGE_KEYS_MACONDO.IDENTIDAD} activo.`
+        );
     }
 
     const mensajeCanonico = JSON.stringify(objetoDatos);

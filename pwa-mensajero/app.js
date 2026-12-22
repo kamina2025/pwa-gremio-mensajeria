@@ -57,6 +57,7 @@ function esRutaRelativaSegura(archivo) {
         !limpia ||
         limpia.startsWith("//") ||
         limpia.includes("..") ||
+        limpia.includes("\\") ||
         /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(limpia)
     ) {
         return false;

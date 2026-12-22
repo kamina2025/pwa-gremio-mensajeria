@@ -4,7 +4,7 @@
  */
 
 import { escaparHTML } from "../cliente-dom-utils.js";
-import { SHOPPER_TARIFAS } from "../cliente-tarifas-gps.js";
+import { SHOPPER_TARIFAS, calcularRecargoShopperPorArticulos } from "../cliente-tarifas-gps.js";
 
 let subModalidadActiva = "ENVIO_DIRECTO";
 let tareasShopperLista = [""];
@@ -33,6 +33,13 @@ export function obtenerTareasShopperLimpias() {
         }));
 }
 
+export function obtenerResumenTarifaShopperActiva() {
+    if (subModalidadActiva !== "SHOPPER_TAREAS") {
+        return { cantidadArticulos: 0, baseShopperCop: 0, bonificacionShopperCop: 0, recargoShopperTotalCop: 0 };
+    }
+    return calcularRecargoShopperPorArticulos(obtenerTareasShopperLimpias().length);
+}
+
 export function renderizarListaTareasShopperDOM() {
     const contenedor = document.getElementById("lista-tareas-shopper-inputs");
     if (!contenedor) return;
@@ -46,7 +53,7 @@ export function renderizarListaTareasShopperDOM() {
                     class="input-solar input-tarea-shopper"
                     data-tarea-idx="${idx}"
                     value="${escaparHTML(texto)}"
-                    placeholder="Tarea ${idx + 1}: Ej. Pedir en barra 2 combos para llevar y solicitar tirilla" />
+                    placeholder="Artículo / tarea ${idx + 1}: Ej. 1 libra de arroz o pedir combo para llevar" />
                 ${
                     tareasShopperLista.length > 1
                         ? `<button type="button" class="btn-pill-peligro" data-action="eliminar-tarea-shopper" data-index="${idx}" aria-label="Eliminar tarea">✕</button>`
@@ -94,7 +101,7 @@ export function seleccionarSubModalidadEnvio(modo = "ENVIO_DIRECTO", onCambioCal
     }
     if (desc) {
         desc.innerHTML = esShopper
-            ? "<strong>Modo 2 (Shopper):</strong> El mensajero entra al comercio/punto como cliente en barra, cumple tus tareas y te lleva el encargo con tirilla."
+            ? "<strong>Modo 2 (Shopper):</strong> +$2.000 COP de gestión. Si supera 5 artículos: +$500 COP. Si supera 10 artículos (mercado): +$1.000 COP (no acumulativo)."
             : "<strong>Modo 1 (Recoge / Entrega):</strong> El paquete ya está listo en el Punto A y el mensajero lo traslada directo al Punto B.";
     }
     if (panelTareas) {
@@ -125,8 +132,8 @@ export function seleccionarSubModalidadEnvio(modo = "ENVIO_DIRECTO", onCambioCal
 }
 
 export function agregarTareaShopper(onCambioCallback = null) {
-    if (tareasShopperLista.length >= 8) {
-        alert("🌿 Puedes definir hasta 8 tareas por cada encargo Shopper.");
+    if (tareasShopperLista.length >= 20) {
+        alert("🌿 Puedes definir hasta 20 artículos o tareas por cada encargo Shopper.");
         return;
     }
     tareasShopperLista.push("");
@@ -152,7 +159,7 @@ export function validarReglasShopperYFinanzas(estadoPagoMercancia) {
     if (subModalidadActiva === "SHOPPER_TAREAS" && tareasValidas.length === 0) {
         return {
             ok: false,
-            error: "🛒 En Modo Shopper debes escribir al menos una tarea para el mensajero."
+            error: "🛒 En Modo Shopper debes escribir al menos un artículo o tarea para el mensajero."
         };
     }
 

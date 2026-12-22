@@ -1,0 +1,280 @@
+<section class="invitar-qr-panel" aria-label="Códigos QR de invitación">
+    <style>
+        .invitar-qr-panel {
+            padding: 16px;
+            max-width: 920px;
+            margin: 0 auto;
+            color: #eef4f2;
+        }
+        .invitar-qr-header {
+            text-align: center;
+            margin-bottom: 18px;
+        }
+        .invitar-qr-header h2 {
+            margin: 0 0 8px;
+            color: #00e5ff;
+            font-size: 1.25rem;
+            letter-spacing: 0.4px;
+        }
+        .invitar-qr-header p {
+            margin: 0 auto;
+            max-width: 560px;
+            font-size: 0.9rem;
+            color: #b5c4c0;
+            line-height: 1.45;
+        }
+        .invitar-qr-pasos {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+        .invitar-qr-paso {
+            font-size: 0.78rem;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: rgba(0, 229, 255, 0.08);
+            border: 1px solid rgba(0, 229, 255, 0.28);
+            color: #ccf7ff;
+        }
+        .invitar-qr-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+            gap: 16px;
+        }
+        .invitar-qr-card {
+            background: #12091b;
+            border: 1px solid #291f33;
+            border-radius: 14px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            gap: 10px;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+        }
+        .invitar-qr-cliente {
+            border-top: 3px solid #10b981;
+        }
+        .invitar-qr-mensajero {
+            border-top: 3px solid #00e5ff;
+        }
+        .invitar-qr-badge {
+            font-size: 0.74rem;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            padding: 4px 10px;
+            border-radius: 999px;
+        }
+        .invitar-qr-cliente .invitar-qr-badge {
+            background: rgba(16, 185, 129, 0.16);
+            color: #6ee7b7;
+            border: 1px solid rgba(16, 185, 129, 0.4);
+        }
+        .invitar-qr-mensajero .invitar-qr-badge {
+            background: rgba(0, 229, 255, 0.14);
+            color: #67e8f9;
+            border: 1px solid rgba(0, 229, 255, 0.4);
+        }
+        .invitar-qr-card h3 {
+            margin: 0;
+            font-size: 1.05rem;
+            color: #ffffff;
+        }
+        .invitar-qr-desc {
+            margin: 0;
+            font-size: 0.82rem;
+            color: #a9b5b2;
+            line-height: 1.35;
+        }
+        .invitar-qr-box {
+            width: 212px;
+            height: 212px;
+            max-width: 100%;
+            background: #ffffff;
+            border-radius: 12px;
+            padding: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+            box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.15);
+            color: #1f2937;
+            font-size: 0.8rem;
+        }
+        .invitar-qr-box svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        .invitar-qr-url-wrap {
+            width: 100%;
+            background: #0c080f;
+            border: 1px solid #291f33;
+            border-radius: 8px;
+            padding: 8px 10px;
+            box-sizing: border-box;
+        }
+        .invitar-qr-url-label {
+            display: block;
+            font-size: 0.68rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #8b7b9b;
+            margin-bottom: 3px;
+        }
+        .invitar-qr-url {
+            display: block;
+            font-size: 0.74rem;
+            color: #6ee7b7;
+            word-break: break-all;
+            user-select: all;
+        }
+        .invitar-qr-acciones {
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 4px;
+        }
+        .invitar-qr-acciones .mcn-btn {
+            min-height: 42px;
+            padding: 8px 10px;
+            font-size: 0.82rem;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            box-sizing: border-box;
+        }
+        .invitar-qr-abrir {
+            grid-column: 1 / -1;
+            min-height: 38px;
+            background: transparent;
+            border: 1px dashed rgba(255, 255, 255, 0.25);
+            color: #d8dee9;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: border-color 0.2s ease, color 0.2s ease;
+        }
+        .invitar-qr-abrir:hover,
+        .invitar-qr-abrir:focus-visible {
+            border-color: #00e5ff;
+            color: #00e5ff;
+        }
+        .invitar-qr-tip {
+            margin-top: 14px;
+            text-align: center;
+            font-size: 0.8rem;
+            color: #9e8ab0;
+        }
+        .invitar-qr-repo {
+            margin-top: 6px;
+            text-align: center;
+            font-size: 0.78rem;
+            color: #8b9bb4;
+        }
+        .invitar-qr-repo a {
+            color: #00e5ff;
+            text-decoration: none;
+        }
+        .invitar-qr-repo a:hover {
+            text-decoration: underline;
+        }
+    </style>
+
+    <header class="invitar-qr-header">
+        <h2>📲 _INVITAR_CON_QR</h2>
+        <p>Comparte el acceso a la red en segundos. Pide a un cliente o compañero que apunte su cámara al código correspondiente.</p>
+        <div class="invitar-qr-pasos" aria-label="Pasos rápidos">
+            <span class="invitar-qr-paso">1. Elige el rol</span>
+            <span class="invitar-qr-paso">2. Escanea con la cámara</span>
+            <span class="invitar-qr-paso">3. Instala en pantalla</span>
+        </div>
+    </header>
+
+    <div id="invitar-qr-status" role="status" aria-live="polite" style="text-align:center; font-size:0.82rem; color:#6ee7b7; min-height:20px; margin-bottom:10px;"></div>
+
+    <div class="invitar-qr-grid">
+        <!-- TARJETA 1: CLIENTES -->
+        <article class="invitar-qr-card invitar-qr-cliente">
+            <div class="invitar-qr-badge">🌿 PARA CLIENTES</div>
+            <h3>Crear y rastrear pedidos</h3>
+            <p class="invitar-qr-desc">Para vecinos y comercios que necesitan enviar, pedir o seguir un domicilio.</p>
+
+            <div
+                id="qr-invitar-cliente"
+                class="invitar-qr-box"
+                data-url-github="https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-cliente/"
+                aria-label="Código QR para abrir PWA Cliente">
+                Generando QR...
+            </div>
+
+            <div class="invitar-qr-url-wrap">
+                <span class="invitar-qr-url-label">Dirección GitHub Pages</span>
+                <code class="invitar-qr-url">https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-cliente/</code>
+            </div>
+
+            <div class="invitar-qr-acciones">
+                <button type="button" class="mcn-btn mcn-btn-primario" data-qr-copiar="cliente">📋 Copiar link</button>
+                <button type="button" class="mcn-btn mcn-btn-secundario" data-qr-compartir="cliente">📤 Compartir</button>
+                <a
+                    class="invitar-qr-abrir"
+                    href="https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-cliente/"
+                    target="_blank"
+                    rel="noopener noreferrer">
+                    ↗️ Abrir app Cliente
+                </a>
+            </div>
+        </article>
+
+        <!-- TARJETA 2: MENSAJEROS -->
+        <article class="invitar-qr-card invitar-qr-mensajero">
+            <div class="invitar-qr-badge">🏍️ PARA MENSAJEROS</div>
+            <h3>Entrar a trabajar en la red</h3>
+            <p class="invitar-qr-desc">Consola táctica de rutas, pool de pedidos, mapa y monedero del mensajero.</p>
+
+            <div
+                id="qr-invitar-mensajero"
+                class="invitar-qr-box"
+                data-url-github="https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/index2.html"
+                aria-label="Código QR para abrir PWA Mensajero">
+                Generando QR...
+            </div>
+
+            <div class="invitar-qr-url-wrap">
+                <span class="invitar-qr-url-label">Dirección GitHub Pages</span>
+                <code class="invitar-qr-url">https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/index2.html</code>
+            </div>
+
+            <div class="invitar-qr-acciones">
+                <button type="button" class="mcn-btn mcn-btn-primario" data-qr-copiar="mensajero">📋 Copiar link</button>
+                <button type="button" class="mcn-btn mcn-btn-secundario" data-qr-compartir="mensajero">📤 Compartir</button>
+                <a
+                    class="invitar-qr-abrir"
+                    href="https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/index2.html"
+                    target="_blank"
+                    rel="noopener noreferrer">
+                    ↗️ Abrir app Mensajero
+                </a>
+            </div>
+        </article>
+    </div>
+
+    <p class="invitar-qr-tip">💡 Consejo: si la otra cámara no enfoca rápido, sube un poco el brillo de tu pantalla.</p>
+    <p class="invitar-qr-repo">
+        Código fuente en GitHub:
+        <a href="https://github.com/kamina2025/pwa-gremio-mensajeria" target="_blank" rel="noopener noreferrer">
+            github.com/kamina2025/pwa-gremio-mensajeria
+        </a>
+    </p>
+</section>

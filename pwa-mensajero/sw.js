@@ -4,7 +4,7 @@
  * Arquitectura: Precache Core Completo + WoT Keyserver + P2P Modular + Bypass RTDB/OSRM
  */
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.7.3`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.7.6`;
 const PRECACHE_TIMEOUT_MS = 20000;
 const ALLOWED_CDN_HOSTS = new Set(["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"]);
 

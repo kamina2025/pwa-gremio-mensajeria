@@ -17,18 +17,24 @@ export const TARIFA_MODELO_CALLE = {
     VALOR_KM_COP: 1000,
     REDONDEO_COP: 100,
     SERVICIO_RED_COP: 500,
-    PARADA_EXTRA_RUTA_EXPRES_COP: 500,
-    PARADAS_INCLUIDAS_SIN_RECARGO: 2, // Opción A: cobra desde la 3ra parada (después de 1 adicional)
-    UMBRAL_EXENCION_ALIADO_NIVEL: 2   // Pendiente definir criterios de ascenso para negocios aliados
+    PARADA_EXTRA_COP: 500,
+    PARADAS_INCLUIDAS_SIN_RECARGO: 2, // Cobra desde la 3ra parada total
+    UMBRAL_EXENCION_ALIADO_NIVEL: 2
 };
 
 export const SHOPPER_TARIFAS = {
     BASE_GESTION_COP: 2000,
-    UMBRAL_BONO_MEDIO_ARTICULOS: 5,   // > 5 artículos (6 a 10): +$500 COP
+    UMBRAL_BONO_MEDIO_ARTICULOS: 5,
     BONO_MEDIO_COP: 500,
-    UMBRAL_BONO_MERCADO_ARTICULOS: 10, // > 10 artículos (11+): +$1.000 COP (no acumulativo)
+    UMBRAL_BONO_MERCADO_ARTICULOS: 10,
     BONO_MERCADO_COP: 1000,
     TOPE_ADELANTO_EFECTIVO_COP: 30000
+};
+
+export const ETIQUETAS_PUNTO_BASE = {
+    TIENDA_ORIGEN: "Tienda / Origen",
+    CLIENTE_DESTINO: "Cliente / Destino",
+    PUNTO_INTERMEDIO: "Parada intermedia"
 };
 
 const peticionesEnVuelo = new Map();
@@ -289,11 +295,6 @@ export function calcularDistanciaHaversineKm(coordA, coordB) {
     return Number((R * c * 1.32).toFixed(1));
 }
 
-/**
- * Regla de tarifa de red ($500 COP):
- * - Si solicita el cliente (incluye pedidos al directorio de negocios aliados): siempre $500 COP.
- * - Si solicita el negocio aliado directo: se cobra hasta que alcance nivelAliado >= 2.
- */
 export function calcularTarifaServicioRed(opciones = {}) {
     const solicitadoPorNegocioAliado = Boolean(opciones?.solicitadoPorNegocioAliado);
     const nivelAliado = Number(opciones?.nivelAliado ?? 0);
@@ -305,9 +306,6 @@ export function calcularTarifaServicioRed(opciones = {}) {
     return tarifaBase;
 }
 
-/**
- * Calcula la bonificación Shopper NO acumulativa según cantidad de artículos.
- */
 export function calcularRecargoShopperPorArticulos(cantidadArticulos = 0) {
     const total = Math.max(0, Number(cantidadArticulos) || 0);
     let bonificacionCop = 0;
@@ -327,42 +325,57 @@ export function calcularRecargoShopperPorArticulos(cantidadArticulos = 0) {
 }
 
 /**
- * Motor unificado Macondo (Prueba en Calle):
- * - Piso base: $3.000 COP hasta 3 km.
- * - Desde 3 km en adelante: $1.000 COP/km redondeado a $100 COP.
- * - Shopper: +$2.000 COP base + bono no acumulativo (>5: +$500 | >10: +$1.000).
- * - Ruta Exprés (Opción A): +$500 COP por cada parada a partir de la 3ra parada.
- * - Tarifa de servicio red: $500 COP (exenta si solicita negocio aliado con nivelAliado >= 2).
+ * Motor unificado Macondo:
+ * - Fusiona EXPRES y RUTA_EXPRES en un solo tipo EXPRES con paradas opcionales y retorno al inicio.
+ * - Evita doble conteo si opciones.distanciaYaIncluyeRetorno === true (OSRM o Haversine con retorno).
+ * - Soporta tarifaModo: "BASE_RED" (por defecto) o "TARIFA_ESPECIAL" (oferta cliente/negocio >= piso base).
+ * - Preserva baseEfectivo ({ exigida, valorCop, puntoPago }) separada del honorario.
  */
 export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0, opciones = {}) {
-    const distSegura = Math.max(0, Number(distanciaKm) || 0);
+    const distBaseKm = Math.max(0, Number(distanciaKm) || 0);
+    const retornoAlInicio = Boolean(opciones?.retornoAlInicio);
+    const distanciaYaIncluyeRetorno = Boolean(opciones?.distanciaYaIncluyeRetorno);
+    const distEfectivaKm =
+        retornoAlInicio && !distanciaYaIncluyeRetorno
+            ? Number((distBaseKm * 2).toFixed(1))
+            : distBaseKm;
+
     const recargoSeguro = Number.isFinite(Number(recargoTipo)) ? Number(recargoTipo) : 0;
     const esShopper =
         opciones?.subModalidad === "SHOPPER_TAREAS" || opciones?.tipoContrato === "SHOPPER";
     const tareas = Array.isArray(opciones?.tareas) ? opciones.tareas : [];
     const numArticulos = Number(opciones?.cantidadArticulos ?? tareas.length) || 0;
 
-    const numParadas = Math.max(1, Number(opciones?.paradas ?? 1) || 1);
-    const esRutaExpres = opciones?.tipoContrato === "RUTA_EXPRES" || numParadas > 1;
-    const paradasCobrables = esRutaExpres
-        ? Math.max(0, numParadas - TARIFA_MODELO_CALLE.PARADAS_INCLUIDAS_SIN_RECARGO)
-        : 0;
-    const recargoParadasCop = paradasCobrables * TARIFA_MODELO_CALLE.PARADA_EXTRA_RUTA_EXPRES_COP;
+    const paradasAdicionales = Math.max(0, Number(opciones?.paradasAdicionales ?? 0) || 0);
+    const numParadasTotales = Math.max(
+        1,
+        Number(opciones?.paradas ?? 1 + paradasAdicionales + (retornoAlInicio ? 1 : 0)) || 1
+    );
+    const paradasCobrables = Math.max(0, numParadasTotales - TARIFA_MODELO_CALLE.PARADAS_INCLUIDAS_SIN_RECARGO);
+    const recargoParadasCop = paradasCobrables * TARIFA_MODELO_CALLE.PARADA_EXTRA_COP;
 
     const detalleShopper = esShopper
         ? calcularRecargoShopperPorArticulos(numArticulos)
         : { cantidadArticulos: 0, baseShopperCop: 0, bonificacionShopperCop: 0, recargoShopperTotalCop: 0 };
 
     const baseCruda =
-        distSegura <= TARIFA_MODELO_CALLE.KM_PISO_BASE
+        distEfectivaKm <= TARIFA_MODELO_CALLE.KM_PISO_BASE
             ? TARIFA_MODELO_CALLE.PISO_BASE_COP
             : TARIFA_MODELO_CALLE.PISO_BASE_COP +
-              (distSegura - TARIFA_MODELO_CALLE.KM_PISO_BASE) * TARIFA_MODELO_CALLE.VALOR_KM_COP;
+              (distEfectivaKm - TARIFA_MODELO_CALLE.KM_PISO_BASE) * TARIFA_MODELO_CALLE.VALOR_KM_COP;
     const honorarioDistanciaCop = redondearA100(baseCruda + recargoSeguro);
 
-    const honorarioMensajeroCop = redondearA100(
+    const honorarioBaseRedCop = redondearA100(
         honorarioDistanciaCop + detalleShopper.recargoShopperTotalCop + recargoParadasCop
     );
+
+    const modoSolicitado = opciones?.tarifaModo === "TARIFA_ESPECIAL" ? "TARIFA_ESPECIAL" : "BASE_RED";
+    const ofertaRaw = Math.round(Number(opciones?.tarifaEspecialCop || 0));
+    const tarifaEspecialValida = modoSolicitado === "TARIFA_ESPECIAL" && ofertaRaw >= honorarioBaseRedCop;
+    const tarifaEspecialBajoPiso = modoSolicitado === "TARIFA_ESPECIAL" && ofertaRaw > 0 && ofertaRaw < honorarioBaseRedCop;
+
+    const honorarioMensajeroCop = tarifaEspecialValida ? redondearA100(ofertaRaw) : honorarioBaseRedCop;
+    const esTarifaEspecial = tarifaEspecialValida;
 
     const tarifaServicioCop = calcularTarifaServicioRed({
         solicitadoPorNegocioAliado: Boolean(opciones?.solicitadoPorNegocioAliado),
@@ -379,20 +392,28 @@ export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0, opcion
     const porcentajeAhorro = tarifaCorporativa > 0 ? Math.round((ahorroReal / tarifaCorporativa) * 100) : 0;
 
     const minutosExtraShopper = esShopper ? 8 + Math.max(0, numArticulos - 1) * 2 : 0;
-    const minutosEstimados = Math.round(distSegura * 2.8 + 6 + minutosExtraShopper + paradasCobrables * 3);
+    const minutosEstimados = Math.round(distEfectivaKm * 2.8 + 6 + minutosExtraShopper + paradasCobrables * 3);
 
-    const tipoContrato = esShopper
-        ? "SHOPPER"
-        : esRutaExpres
-          ? "RUTA_EXPRES"
-          : opciones?.tipoContrato || "EXPRES";
+    const tipoContrato = esShopper ? "SHOPPER" : opciones?.tipoContrato === "BODEGA" ? "BODEGA" : "EXPRES";
+
+    const baseInfo = opciones?.baseEfectivo || {};
+    const exigeBase = Boolean(baseInfo.exigida && Number(baseInfo.valorCop) > 0);
+    const valorBaseCop = exigeBase ? Math.round(Number(baseInfo.valorCop) || 0) : 0;
+    const puntoPagoBase = exigeBase ? String(baseInfo.puntoPago || "TIENDA_ORIGEN") : "";
 
     return {
         tipoContrato,
         subModalidad: esShopper ? "SHOPPER_TAREAS" : "ENVIO_DIRECTO",
-        distanciaKm: Number(distSegura.toFixed(1)),
+        tarifaModo: esTarifaEspecial ? "TARIFA_ESPECIAL" : "BASE_RED",
+        esTarifaEspecial,
+        tarifaEspecialBajoPiso,
+        tarifaEspecialOfertadaCop: ofertaRaw,
+        honorarioBaseRedCop,
+        distanciaKm: Number(distEfectivaKm.toFixed(1)),
+        retornoAlInicio,
         minutosEstimados,
-        paradas: numParadas,
+        paradas: numParadasTotales,
+        paradasAdicionales,
         paradasCobrables,
         recargoParadasCop,
         honorarioDistanciaCop,
@@ -406,10 +427,15 @@ export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0, opcion
         aporteDesarrolladorCop,
         aporteArcaComunCop,
         totalClienteCop: totalDomicilioCop,
-        tarifaSugeridaCop: honorarioMensajeroCop, // Base preparada para futura oferta y demanda
+        tarifaSugeridaCop: honorarioBaseRedCop,
         tarifaCorporativa,
         ahorroReal,
-        porcentajeAhorro
+        porcentajeAhorro,
+        baseEfectivo: {
+            exigida: exigeBase,
+            valorCop: valorBaseCop,
+            puntoPago: puntoPagoBase
+        }
     };
 }
 
@@ -433,11 +459,26 @@ export function construirUrlWhatsAppMensajero(pedido = {}) {
         ? `🏪 *¡Nuevo domicilio aliado! ${id}*`
         : esShopper
           ? `🛒 *¡Nuevo encargo Shopper! ${id}*`
-          : `🚀 *¡Nuevo envío disponible! ${id}*`;
+          : `🚀 *¡Nuevo envío Exprés! ${id}*`;
 
     const cobroTotal = Number(pedido.liquidacion?.cobro_total_cliente_cop || 0);
     const honorarioMensajero = Number(pedido.liquidacion?.honorario_mensajero_cop || 0);
     const tarifaRed = Number(pedido.liquidacion?.tarifa_servicio_cop ?? 500);
+    const esTarifaEspecial =
+        Boolean(pedido.esTarifaEspecial) || pedido.tarifaModo === "TARIFA_ESPECIAL";
+
+    const baseInfo = pedido.baseEfectivo || {};
+    const exigeBase = Boolean(baseInfo.exigida && Number(baseInfo.valorCop) > 0);
+    const lineaBase = exigeBase
+        ? `💵 *EXIGE BASE:* $${Number(baseInfo.valorCop).toLocaleString("es-CO")} COP _(${ETIQUETAS_PUNTO_BASE[baseInfo.puntoPago] || "Punto acordado"})_\n`
+        : "";
+
+    const extrasRuta = [];
+    if (Array.isArray(pedido.paradasAdicionales) && pedido.paradasAdicionales.length > 0) {
+        extrasRuta.push(`+${pedido.paradasAdicionales.length} parada(s)`);
+    }
+    if (pedido.retornoAlInicio) extrasRuta.push("↩️ Retorno al inicio");
+    const lineaExtrasRuta = extrasRuta.length > 0 ? `🗺️ *Ruta:* ${extrasRuta.join(" · ")}\n` : "";
 
     const bloqueTareas =
         esShopper && Array.isArray(pedido.shopper?.tareas) && pedido.shopper.tareas.length > 0
@@ -463,16 +504,20 @@ export function construirUrlWhatsAppMensajero(pedido = {}) {
                 : "💳 *Pago:* Ya acordado en origen";
 
     const urlPwaMensajero = `https://kamina2025.github.io/pwa-gremio-mensajeria/pwa-mensajero/?track=${encodeURIComponent(id)}`;
+    const etiquetaTarifa = esTarifaEspecial ? " ⭐ *TARIFA ESPECIAL*" : "";
 
     const texto =
-        `${encabezado}\n\n` +
+        `${encabezado}${etiquetaTarifa}\n\n` +
         `📦 *¿Qué va?* ${pedido.carga || "Paquete"}\n` +
         `📍 *Recoge en:* ${pedido.puntoRecogida || "Origen"}\n` +
-        `🏁 *Entrega en:* ${pedido.direccion || "Destino"}\n\n` +
+        `🏁 *Entrega en:* ${pedido.direccion || "Destino"}\n` +
+        lineaExtrasRuta +
+        `\n` +
         bloqueTareas +
         `👤 *Envía:* ${pedido.remitente || "Cliente"} · ${pedido.telefonoRemitente || "N/A"}\n` +
         `🙋 *Recibe:* ${pedido.destinatario || "Destinatario"} · ${pedido.telefono || "N/A"}\n\n` +
         `💰 *Te ganas:* *$${honorarioMensajero.toLocaleString("es-CO")} COP* _(Total: $${cobroTotal.toLocaleString("es-CO")} · Red: $${tarifaRed.toLocaleString("es-CO")})_\n` +
+        lineaBase +
         `${notaMercancia}${lineaPago}\n\n` +
         `👉 *Tómalo aquí:*\n${urlPwaMensajero}`;
 

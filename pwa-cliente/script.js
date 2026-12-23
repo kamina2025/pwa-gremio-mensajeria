@@ -34,8 +34,11 @@ import {
 import {
     inicializarMapaVerificacionCliente,
     actualizarMapaVerificacionCliente,
-    sincronizarDireccionesConMapa
+    sincronizarDireccionesConMapa,
+    validarRutaCompletaMapa,
+    vincularCheckboxRetornoMapa
 } from "./modulos/cliente-mapa-verificacion.js";
+import { agregarParadaAdicionalUI } from "./modulos/cliente-paradas-ui.js";
 import {
     iniciarRelojLocal,
     navegarVista,
@@ -121,6 +124,20 @@ function usuarioTieneCarnePGP() {
 }
 
 /**
+ * Crea una nueva parada intermedia con constructor colombiano, nombre, teléfono
+ * y sincronización directa con el mapa de verificación.
+ */
+function manejarAnadirParadaAdicional() {
+    return agregarParadaAdicionalUI({
+        contenedorListaId: "lista-paradas-adicionales",
+        onParadasActualizadas: async () => {
+            await actualizarMapaVerificacionCliente({ mantenerZoom: false });
+            recalcularSiActivo();
+        }
+    });
+}
+
+/**
  * Inscribe el contrato en el estado global de monitoreo, navega a vista-recibir,
  * rellena #id-contrato-buscar y dispara de inmediato la revisión en vivo.
  */
@@ -164,7 +181,7 @@ function sincronizarBarraInferiorPorCarne(tienePGP) {
 }
 
 // ============================================================================
-// MEJORAS UX EN SOLICITAR.HTML (CHIPS, REPETIR ÚLTIMO, AUTO-FOCO, COTIZACIÓN)
+// MEJORAS UX EN SOLICITAR.HTML (CHIPS, REPETIR ÚLTIMO, PARADAS, AUTO-FOCO)
 // ============================================================================
 function renderizarAtajosSolicitarUI() {
     const btnRepetir = document.getElementById("btn-repetir-ultimo-pedido");
@@ -246,8 +263,13 @@ async function repetirUltimoPedido() {
     setTextoSeguro("resumen-paso-1", `${ultimo.remitente || "Remitente"} · ${ultimo.puntoRecogida}`);
     setTextoSeguro("resumen-paso-2", `${ultimo.destinatario || "Destinatario"} · ${ultimo.direccion || ultimo.destino}`);
 
+    // Limpiar paradas previas para evitar arrastre de una cotización distinta
     estadoCliente.coordsOrigen = null;
     estadoCliente.coordsDestino = null;
+    estadoCliente.paradasAdicionales = [];
+    const listaParadasDOM = document.getElementById("lista-paradas-adicionales");
+    if (listaParadasDOM) listaParadasDOM.replaceChildren();
+
     await sincronizarDireccionesConMapa(true);
 
     document.getElementById("paso-solicitar-4")?.setAttribute("open", "open");
@@ -258,6 +280,13 @@ function inicializarUXRapidaSolicitar() {
     const form = document.getElementById("form-solicitar-envio");
     if (!form || form.dataset.uxRapidaLista === "1") return;
     form.dataset.uxRapidaLista = "1";
+
+    // Enlazar botón "+ Añadir parada" si no lo delega cliente-ui-router.js
+    const btnAnadirParada = document.getElementById("btn-anadir-parada");
+    if (btnAnadirParada && !btnAnadirParada.hasAttribute("data-action") && btnAnadirParada.dataset.paradaBound !== "1") {
+        btnAnadirParada.dataset.paradaBound = "1";
+        btnAnadirParada.addEventListener("click", manejarAnadirParadaAdicional);
+    }
 
     // Avance automático de foco cuando el celular llega a 10 dígitos
     const vinculosFoco = [
@@ -287,7 +316,16 @@ function inicializarUXRapidaSolicitar() {
         }, 350);
     };
 
-    form.addEventListener("change", dispararRecalculo);
+    form.addEventListener("change", (e) => {
+        // Ignorar checkboxes internos de verificación del mapa para evitar doble cálculo
+        if (
+            e.target?.classList?.contains("chk-confirmar-parada") ||
+            ["chk-confirmar-pin-a", "chk-confirmar-pin-b"].includes(e.target?.id)
+        ) {
+            return;
+        }
+        dispararRecalculo();
+    });
     form.addEventListener("input", (e) => {
         if (["comun-origen", "comun-destino", "shopper-monto-adelanto"].includes(e.target?.id)) {
             dispararRecalculo();
@@ -381,6 +419,7 @@ const navegarVistaApp = (idVista) => {
         "vista-solicitar": () => {
             verificarRequisitosRemitentePGP();
             renderizarAtajosSolicitarUI();
+            vincularCheckboxRetornoMapa();
             actualizarMapaVerificacionCliente();
         },
         "vista-negocios": () => {
@@ -767,6 +806,7 @@ const handlersUI = {
     cambiarEstadoPagoMercancia,
     procesarVoucherPagoExterno,
     completarPasoSolicitar,
+    anadirParadaAdicional: manejarAnadirParadaAdicional,
     seleccionarCategoriaNegocio,
     filtrarNegociosAliados: renderizarNegociosAliadosUI,
     abrirPedidoNegocio,
@@ -785,9 +825,24 @@ const handlersUI = {
             navegarVistaApp("vista-perfil");
             return;
         }
+        const chequeoRuta = validarRutaCompletaMapa();
+        if (!chequeoRuta.valido) {
+            alert(
+                chequeoRuta.paradasPendientes > 0
+                    ? `⚠️ Faltan ${chequeoRuta.paradasPendientes} parada(s) por ubicar o confirmar en el mapa.`
+                    : "⚠️ Confirma Pin A (Origen) y Pin B (Entrega) en el mapa antes de continuar."
+            );
+            return;
+        }
         return lanzarPedidoComun(refrescarBitacoraYReceptor, navegarVistaApp);
     },
-    reiniciarFormularioCliente: () => reiniciarFormularioCliente(aplicarPreferenciasIniciales),
+    reiniciarFormularioCliente: () => {
+        estadoCliente.paradasAdicionales = [];
+        estadoCliente.incluirRetorno = false;
+        const listaParadasDOM = document.getElementById("lista-paradas-adicionales");
+        if (listaParadasDOM) listaParadasDOM.replaceChildren();
+        return reiniciarFormularioCliente(aplicarPreferenciasIniciales);
+    },
     buscarContratoEntrante,
     cargarContratoEnReceptor,
     confirmarRecepcionDestinatario: () => confirmarRecepcionDestinatario(navegarVistaApp),

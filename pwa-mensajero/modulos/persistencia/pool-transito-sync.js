@@ -62,11 +62,14 @@ export { validarGeocercaYNotificarPresencia };
 // DISCRIMINACIÓN DE RUTAS (BODEGAS / NEGOCIOS - PAUSADO Y POR DESARROLLAR)
 // =============================================================================
 
+// Cambiar a false cuando el cierre multi-parada esté listo en pwa-mensajero
+const PAUSAR_RUTA_EXPRES_MULTIPARADA = true;
+
 function esServicioRutaNoImplementado(lote) {
     if (!lote || typeof lote !== "object") return false;
-    if (lote.esRuta === true || lote.tipoRuta === true) return true;
+    if (lote.esBodega === true) return true;
 
-    const camposTexto = [lote.tipoServicio, lote.modalidad, lote.subModalidad, lote.categoria, lote.origenTipo]
+    const camposTexto = [lote.tipoContrato, lote.tipoServicio, lote.modalidad, lote.subModalidad, lote.categoria, lote.origenTipo]
         .map((v) =>
             String(v || "")
                 .trim()
@@ -74,23 +77,27 @@ function esServicioRutaNoImplementado(lote) {
         )
         .filter(Boolean);
 
-    if (
-        camposTexto.some(
-            (t) =>
-                t === "RUTA" ||
-                t.includes("RUTA_ZONIFICADA") ||
-                t.includes("MULTI_PARADA") ||
-                t.includes("BODEGA") ||
-                t.includes("CARGA_MASIVA")
-        )
-    ) {
+    if (camposTexto.some((t) => t === "BODEGA" || t.includes("CARGA_MASIVA"))) {
         return true;
+    }
+
+    if (PAUSAR_RUTA_EXPRES_MULTIPARADA) {
+        const extras = Array.isArray(lote.paradasAdicionales) ? lote.paradasAdicionales.length : 0;
+        const numParadas = Number(lote.paradas || 0);
+        if (
+            camposTexto.some((t) => t === "RUTA_EXPRES") ||
+            extras > 0 ||
+            numParadas > 2 ||
+            lote.retornoAlInicio === true
+        ) {
+            return true;
+        }
     }
 
     const idUpper = String(lote.id || lote.contratoId || "")
         .trim()
         .toUpperCase();
-    return /^#?(RUT|RUTA|BOD)-/.test(idUpper);
+    return /^#?BOD-/.test(idUpper);
 }
 
 // =============================================================================

@@ -114,6 +114,8 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             "agregar-tarea-shopper": () => ejecutarHandler("agregarTareaShopper"),
             "eliminar-tarea-shopper": () =>
                 ejecutarHandler("eliminarTareaShopper", Number(btnAccion.getAttribute("data-index"))),
+            "agregar-parada-extra": () => ejecutarHandler("anadirParadaAdicional"),
+            "anadir-parada-adicional": () => ejecutarHandler("anadirParadaAdicional"),
             "autocompletar-perfil": () => ejecutarHandler("autocompletarDesdePerfil"),
             "repetir-ultimo-pedido": () => ejecutarHandler("repetirUltimoPedido"),
             "completar-paso-solicitar": () => ejecutarHandler("completarPasoSolicitar", btnAccion),

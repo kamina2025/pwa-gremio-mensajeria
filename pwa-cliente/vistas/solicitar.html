@@ -17,7 +17,7 @@
   </div>
 </div>
 
-<!-- SELECTOR DE MODALIDAD DE ENVÍO (MODO 1 vs MODO 2 SHOPPER) -->
+<!-- SELECTOR DE MODALIDAD DE ENVÍO (MODO 1 EXPRÉS UNIFICADO vs MODO 2 SHOPPER) -->
 <div class="card-solar mb-3" role="group" aria-label="Modalidad del servicio de mensajería">
   <div class="acordeon-toolbar-superior">
     <strong>1. Elige cómo trabajará el mensajero:</strong>
@@ -30,7 +30,7 @@
         style="display: none;">
         ↻ Repetir último
       </button>
-      <span class="pill-telemetria" id="badge-submodalidad-activa">Modo 1 · Punto a Punto</span>
+      <span class="pill-telemetria" id="badge-submodalidad-activa">Modo 1 · Exprés</span>
     </div>
   </div>
   <div class="form-grid-2 mt-2">
@@ -40,7 +40,7 @@
       class="btn-solar btn-solar-primario"
       data-action="seleccionar-submodalidad"
       data-submodalidad="ENVIO_DIRECTO">
-      📦 Recoge / Entrega
+      📦 Exprés (Recoge / Entrega)
     </button>
     <button
       type="button"
@@ -52,7 +52,7 @@
     </button>
   </div>
   <p class="telemetria-texto mt-2" id="descripcion-submodalidad">
-    <strong>Modo 1 (Recoge / Entrega):</strong> El paquete ya está listo en el Punto A y el mensajero lo traslada directo al Punto B.
+    <strong>Modo 1 (Exprés):</strong> Recogida y entrega directa (Punto A → Punto B).
   </p>
 </div>
 
@@ -76,7 +76,6 @@
         <button type="button" class="btn-pill-accion" data-action="autocompletar-perfil">🌻 Usar mi perfil</button>
       </div>
 
-      <!-- Slot opcional para chips de lugares/direcciones guardadas -->
       <div id="chips-lugares-frecuentes" class="filtros-categorias-row mt-2" aria-label="Lugares frecuentes"></div>
 
       <div class="form-grid-2 mt-2">
@@ -138,7 +137,7 @@
     </div>
   </details>
 
-  <!-- PASO 02: PUNTO DE ENTREGA (DESTINATARIO) -->
+  <!-- PASO 02: PUNTO DE ENTREGA -->
   <details class="card-solar acordeon-paso" id="paso-solicitar-2" data-paso="2">
     <summary class="acordeon-paso-summary">
       <div class="acordeon-paso-titulo">
@@ -152,7 +151,6 @@
     </summary>
 
     <div class="acordeon-paso-body">
-      <!-- Slot opcional para chips de destinatarios recientes -->
       <div id="chips-destinatarios-recientes" class="filtros-categorias-row mb-2" aria-label="Destinatarios recientes"></div>
 
       <div class="form-grid-2">
@@ -184,7 +182,7 @@
       </div>
 
       <div class="campo-grupo mt-3">
-        <label for="comun-destino">Dirección o coordenadas de entrega</label>
+        <label for="comun-destino">Dirección o coordenadas de entrega final</label>
         <div id="builder-comun-destino" class="mb-2"></div>
         <div class="input-con-geo">
           <input
@@ -199,6 +197,30 @@
           <button type="button" class="btn-geo-solar" data-action="gps-campo" data-campo="destino">📍 GPS</button>
         </div>
         <span class="telemetria-texto" id="geo-log-destino" aria-live="polite">Sensor GPS en espera</span>
+      </div>
+
+      <!-- PARADAS ADICIONALES + RETORNO AL INICIO (DESHABILITADO TEMPORALMENTE EN PRODUCCIÓN) -->
+      <div class="desglose-caja mt-3" id="panel-paradas-adicionales" hidden aria-hidden="true" style="display: none;">
+        <div class="acordeon-toolbar-superior">
+          <strong>🗺️ Paradas adicionales (Opcional)</strong>
+          <button
+            type="button"
+            class="btn-pill-accion"
+            id="btn-agregar-parada-extra"
+            data-action="agregar-parada-extra"
+            disabled>
+            + Añadir parada
+          </button>
+        </div>
+        <p class="telemetria-texto mt-1">
+          Agrega puntos intermedios si el envío pasa por más de una dirección. Desde la 3ra parada total aplica +$500 COP por parada extra.
+        </p>
+        <div id="lista-paradas-adicionales" class="mt-2"></div>
+
+        <label class="telemetria-texto mt-2" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="comun-retorno-inicio" disabled />
+          <span>↩️ <strong>Agregar parada de retorno al inicio</strong> (Ida y vuelta al Punto A)</span>
+        </label>
       </div>
 
       <div class="acciones-paso-acordeon">
@@ -251,13 +273,13 @@
     </div>
   </details>
 
-  <!-- PASO 04: DETALLES, TAREAS SHOPPER, DINERO EXTERNO Y COTIZACIÓN -->
+  <!-- PASO 04: DETALLES, BASE EN EFECTIVO, TARIFA PROPIA Y COTIZACIÓN -->
   <details class="card-solar acordeon-paso" id="paso-solicitar-4" data-paso="4">
     <summary class="acordeon-paso-summary">
       <div class="acordeon-paso-titulo">
         <span class="paso-num">04</span>
         <div>
-          <h2>Carga, Tareas y Aporte Justo</h2>
+          <h2>Carga, Base, Tarifa y Publicación</h2>
           <span class="acordeon-resumen-dato" id="resumen-paso-4">Detalles finales y publicación</span>
         </div>
       </div>
@@ -272,7 +294,7 @@
           <button type="button" class="btn-pill-accion" data-action="agregar-tarea-shopper">+ Añadir tarea</button>
         </div>
         <p class="telemetria-texto mb-2">
-          Ideal para comercios no aliados, compras en barra o diligencias. Incluye $2.000 base + $1.000 por tarea extra (100% para el mensajero).
+          Ideal para comercios no aliados, compras en barra o diligencias. Incluye $2.000 base + bono según artículos (100% para el mensajero).
         </p>
         <div id="lista-tareas-shopper-inputs"></div>
 
@@ -336,6 +358,60 @@
             <option value="EFECTIVO_DESTINO">💵 Efectivo contra entrega (Punto B)</option>
             <option value="TRANSFERENCIA_AL_ENTREGAR">📲 Transferencia al entregar (Nequi / Daviplata / Banco)</option>
           </select>
+        </div>
+      </div>
+
+      <!-- PEDIDO EXIGE BASE EN EFECTIVO (TRANSVERSAL EXPRÉS / NEGOCIOS / SHOPPER) -->
+      <div class="desglose-caja mt-3" id="panel-exige-base">
+        <label class="telemetria-texto" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+          <input type="checkbox" id="exige-base-check" />
+          <span><strong>💵 Este pedido exige base en efectivo</strong> (El mensajero paga en tienda/punto y recupera al entregar)</span>
+        </label>
+        <div id="grupo-exige-base" class="form-grid-2 mt-2" style="display: none;">
+          <div class="campo-grupo">
+            <label for="exige-base-valor">Valor a pagar con base (COP)</label>
+            <input
+              type="number"
+              class="input-solar"
+              id="exige-base-valor"
+              min="1000"
+              step="500"
+              placeholder="Ej: 25000" />
+          </div>
+          <div class="campo-grupo">
+            <label for="exige-base-punto">¿Dónde debe pagar el mensajero?</label>
+            <select class="input-solar" id="exige-base-punto">
+              <option value="TIENDA_ORIGEN" selected>🏪 En tienda / origen (Punto A)</option>
+              <option value="CLIENTE_DESTINO">🙋 Al cliente / destino (Punto B)</option>
+              <option value="PUNTO_INTERMEDIO">📍 En parada intermedia</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- SELECTOR DE TARIFA: POR DEFECTO (RED) vs TARIFA ESPECIAL (OFERTA CLIENTE/NEGOCIO) -->
+      <div class="desglose-caja mt-3" id="panel-tarifa-modo">
+        <div class="form-grid-2">
+          <div class="campo-grupo">
+            <label for="comun-tarifa-modo">Tarifa del servicio (Honorario mensajero)</label>
+            <select class="input-solar" id="comun-tarifa-modo">
+              <option value="BASE_RED" selected>⚡ Tarifa base de la red ($3.000 piso + $1.000/km)</option>
+              <option value="TARIFA_ESPECIAL">⭐ Tarifa especial (Yo ofrezco el valor)</option>
+            </select>
+          </div>
+          <div class="campo-grupo" id="grupo-tarifa-especial" style="display: none;">
+            <label for="comun-tarifa-especial-valor">Tu tarifa especial ofertada (COP)</label>
+            <input
+              type="number"
+              class="input-solar"
+              id="comun-tarifa-especial-valor"
+              min="3000"
+              step="500"
+              placeholder="Ej: 7000" />
+            <span class="telemetria-texto" id="tarifa-especial-ayuda">
+              Debe ser igual o mayor a la tarifa base de la red para mostrarse como ⭐ TARIFA ESPECIAL.
+            </span>
+          </div>
         </div>
       </div>
 
@@ -418,6 +494,11 @@
           <span class="pill-telemetria" id="badge-telemetria-ruta">Estimación urbana</span>
         </div>
 
+        <div class="mt-1 mb-2" style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <span class="pill-telemetria" id="badge-tarifa-modo-cot">⚡ Tarifa base red</span>
+          <span class="pill-telemetria" id="badge-base-efectivo-cot" style="display: none;">💵 Exige base</span>
+        </div>
+
         <div class="comparativa-grid">
           <div class="comp-box comp-mercado">
             <span class="comp-lbl">Apps Tradicionales (~42% extra)</span>
@@ -433,47 +514,49 @@
           </div>
         </div>
 
-       <div class="desglose-caja desglose-simple">
-  <div class="desglose-simple-header">
-    <h3>¿A dónde va tu dinero?</h3>
-    <span class="badge-etica-mini">Sin comisiones</span>
-  </div>
+        <div class="desglose-caja desglose-simple">
+          <div class="desglose-simple-header">
+            <h3>¿A dónde va tu dinero?</h3>
+            <span class="badge-etica-mini">Sin comisiones</span>
+          </div>
 
-  <!-- Barra visual proporcional (verde mensajero vs ámbar red) -->
-  <div class="barra-reparto" aria-hidden="true">
-    <div class="barra-reparto-mensajero" style="width: 91%;"></div>
-    <div class="barra-reparto-red" style="width: 9%;"></div>
-  </div>
+          <div class="barra-reparto" aria-hidden="true">
+            <div class="barra-reparto-mensajero" style="width: 91%;"></div>
+            <div class="barra-reparto-red" style="width: 9%;"></div>
+          </div>
 
-  <!-- Bloque 1: Lo que se lleva el mensajero -->
-  <div class="reparto-item reparto-verde">
-    <div class="reparto-info">
-      <strong>🛵 Directo al mensajero (100%)</strong>
-      <span>
-        Recorrido y labor
-        <span id="fila-calc-shopper" style="display: none;">
-          · Shopper: <b id="calc-shopper">$0 COP</b>
-        </span>
-      </span>
-    </div>
-    <span class="reparto-valor verde" id="calc-honorario">$0 COP</span>
-  </div>
+          <div class="reparto-item reparto-verde">
+            <div class="reparto-info">
+              <strong>🛵 Directo al mensajero (100%)</strong>
+              <span>
+                Recorrido y labor
+                <span id="fila-calc-paradas" style="display: none;">
+                  · Paradas: <b id="calc-paradas">$0 COP</b>
+                </span>
+                <span id="fila-calc-retorno" style="display: none;">
+                  · Retorno inicio incluido
+                </span>
+                <span id="fila-calc-shopper" style="display: none;">
+                  · Shopper: <b id="calc-shopper">$0 COP</b>
+                </span>
+              </span>
+            </div>
+            <span class="reparto-valor verde" id="calc-honorario">$0 COP</span>
+          </div>
 
-  <!-- Bloque 2: Sostenibilidad fija de la red -->
-  <div class="reparto-item reparto-dorado">
-    <div class="reparto-info">
-      <strong>🌱 Sostenibilidad de red</strong>
-      <span>
-        <b id="calc-dev">$250 COP</b> app · <b id="calc-arca">$250 COP</b> fondo común
-      </span>
-    </div>
-    <span class="reparto-valor dorado" id="calc-servicio">$500 COP</span>
-  </div>
+          <div class="reparto-item reparto-dorado">
+            <div class="reparto-info">
+              <strong>🌱 Sostenibilidad de red</strong>
+              <span>
+                <b id="calc-dev">$250 COP</b> app · <b id="calc-arca">$250 COP</b> fondo común
+              </span>
+            </div>
+            <span class="reparto-valor dorado" id="calc-servicio">$500 COP</span>
+          </div>
 
-  <!-- Contenedores ocultos para mantener compatibilidad con el JS actual -->
-  <span id="calc-rodamiento" hidden>$0 COP</span>
-  <span id="calc-tiempo" hidden>$0 COP</span>
-</div>
+          <span id="calc-rodamiento" hidden>$0 COP</span>
+          <span id="calc-tiempo" hidden>$0 COP</span>
+        </div>
 
         <p class="nota-etica">
           🌿 El mensajero recibe el 100% de sus honorarios sin comisiones abusivas. La PWA no recauda transferencias;
@@ -485,7 +568,6 @@
         Calcula el aporte justo para habilitar la publicación en la red.
       </p>
 
-      <!-- BARRA DE ACCIONES STICKY INFERIOR -->
       <div class="acciones-formulario acciones-sticky-solicitar">
         <button type="button" class="btn-solar btn-solar-secundario" data-action="calcular-tarifa">
           🧮 Cotizar

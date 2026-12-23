@@ -1,12 +1,13 @@
 /**
- * PROTOCOLO MACONDO SOLAR - ORQUESTADOR REMITENTE DUAL (ENVÍO DIRECTO + SHOPPER),
- * COTIZACIÓN SOBERANA Y EMISIÓN DE CONTRATO PGP
+ * PROTOCOLO MACONDO SOLAR - ORQUESTADOR REMITENTE DUAL (EXPRÉS UNIFICADO + SHOPPER),
+ * TARIFA BASE / ESPECIAL, BASE EN EFECTIVO Y EMISIÓN DE CONTRATO PGP
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-envios-remitente.js
  */
 
 import { estadoCliente } from "./cliente-config.js";
 import { guardarPedidoEnPool } from "./cliente-persistencia.js";
 import {
+    ETIQUETAS_PUNTO_BASE,
     calcularDistanciaHaversineKm,
     calcularLiquidacionTrayecto,
     generarTokenDeterminista,
@@ -15,9 +16,11 @@ import {
 } from "./cliente-tarifas-gps.js";
 import {
     actualizarMapaVerificacionCliente,
-    sincronizarDireccionesConMapa
+    sincronizarDireccionesConMapa,
+    reiniciarEstadoMapaVerificacion
 } from "./cliente-mapa-verificacion.js";
 import { sincronizarValorEnConstructor } from "./cliente-constructor-direccion.js";
+import { agregarParadaAdicionalUI } from "./cliente-paradas-ui.js";
 import { setTextoSeguro, generarIdContratoUnico } from "./cliente-dom-utils.js";
 import {
     obtenerCarnePGPLocal,
@@ -46,13 +49,157 @@ import {
 } from "./remitente/remitente-geo-acordeones.js";
 
 let despachandoContrato = false;
+let controlesExtrasEnlazados = false;
+let timerRecalculoInput = null;
 
 function limpiarTelefonoColombia(telRaw) {
-    return String(telRaw || "").replace(/\D/g, "");
+    let digitos = String(telRaw || "").replace(/\D/g, "");
+    if (digitos.length === 12 && digitos.startsWith("573")) {
+        digitos = digitos.slice(2);
+    }
+    return digitos;
 }
 
 function esCelularColombiaValido(telLimpio) {
     return /^3\d{9}$/.test(telLimpio);
+}
+
+function programarRecalculoSuave(delayMs = 180) {
+    if (timerRecalculoInput) clearTimeout(timerRecalculoInput);
+    timerRecalculoInput = setTimeout(() => {
+        timerRecalculoInput = null;
+        recalcularSiActivo();
+    }, delayMs);
+}
+
+function calcularDistanciaRutaHaversine(origen, paradasValidas, destino, retornoAlInicio) {
+    const puntos = [];
+    if (origen && Number.isFinite(Number(origen.lat)) && Number.isFinite(Number(origen.lon ?? origen.lng))) {
+        puntos.push({ lat: Number(origen.lat), lon: Number(origen.lon ?? origen.lng) });
+    }
+    paradasValidas.forEach((p) => {
+        if (Number.isFinite(p.lat) && Number.isFinite(p.lon)) {
+            puntos.push({ lat: p.lat, lon: p.lon });
+        }
+    });
+    if (destino && Number.isFinite(Number(destino.lat)) && Number.isFinite(Number(destino.lon ?? destino.lng))) {
+        puntos.push({ lat: Number(destino.lat), lon: Number(destino.lon ?? destino.lng) });
+    }
+    if (puntos.length < 2) return 0;
+
+    let totalKm = 0;
+    for (let i = 0; i < puntos.length - 1; i++) {
+        totalKm += calcularDistanciaHaversineKm(puntos[i], puntos[i + 1]);
+    }
+    if (retornoAlInicio && puntos.length >= 2) {
+        totalKm += calcularDistanciaHaversineKm(puntos[puntos.length - 1], puntos[0]);
+    }
+    return Number(totalKm.toFixed(1));
+}
+
+// ============================================================================
+// PARADAS ADICIONALES (ÚNICA FUENTE: estadoCliente.paradasAdicionales),
+// RETORNO, TARIFA ESPECIAL Y BASE EN EFECTIVO
+// ============================================================================
+export function agregarParadaAdicional() {
+    return agregarParadaAdicionalUI({
+        contenedorListaId: "lista-paradas-adicionales",
+        onParadasActualizadas: async () => {
+            estadoCliente.distanciaOsrmKm = null;
+            await actualizarMapaVerificacionCliente({ mantenerZoom: false });
+            recalcularSiActivo();
+        }
+    });
+}
+
+function obtenerParadasAdicionalesValidas() {
+    const lista = Array.isArray(estadoCliente.paradasAdicionales)
+        ? estadoCliente.paradasAdicionales
+        : [];
+
+    return lista
+        .map((p, idx) => {
+            const latVal = Number(p.lat);
+            const lonVal = Number(p.lon ?? p.lng);
+            return {
+                id: p.id || `parada_${idx + 1}`,
+                orden: idx + 1,
+                direccion: String(p.direccion || "").trim(),
+                nombre: String(p.nombre || "").trim(),
+                telefono: String(p.telefono || "").trim(),
+                nota: String(p.nota || "").trim(),
+                estructura: p.estructura || null,
+                lat: Number.isFinite(latVal) ? latVal : null,
+                lng: Number.isFinite(lonVal) ? lonVal : null,
+                lon: Number.isFinite(lonVal) ? lonVal : null,
+                verificado: Boolean(p.verificado)
+            };
+        })
+        .filter((p) => p.direccion.length > 0 || (p.lat !== null && p.lng !== null));
+}
+
+function leerConfigBaseEfectivo() {
+    const check = document.getElementById("exige-base-check");
+    const valorEl = document.getElementById("exige-base-valor");
+    const puntoEl = document.getElementById("exige-base-punto");
+
+    const exigida = Boolean(check?.checked);
+    const valorCop = exigida ? Math.max(0, Math.round(Number(valorEl?.value || 0))) : 0;
+    const puntoPago = exigida ? String(puntoEl?.value || "TIENDA_ORIGEN") : "";
+
+    return { exigida, valorCop, puntoPago };
+}
+
+function leerConfigTarifaModo() {
+    const modoEl = document.getElementById("comun-tarifa-modo");
+    const valorEl = document.getElementById("comun-tarifa-especial-valor");
+    const tarifaModo = modoEl?.value === "TARIFA_ESPECIAL" ? "TARIFA_ESPECIAL" : "BASE_RED";
+    const tarifaEspecialCop =
+        tarifaModo === "TARIFA_ESPECIAL" ? Math.max(0, Math.round(Number(valorEl?.value || 0))) : 0;
+
+    return { tarifaModo, tarifaEspecialCop };
+}
+
+export function enlazarControlesExprésUnificado() {
+    if (controlesExtrasEnlazados) return;
+    const chkRetorno = document.getElementById("comun-retorno-inicio");
+    const chkBase = document.getElementById("exige-base-check");
+    const grupoBase = document.getElementById("grupo-exige-base");
+    const inputBase = document.getElementById("exige-base-valor");
+    const selPuntoBase = document.getElementById("exige-base-punto");
+    const selTarifa = document.getElementById("comun-tarifa-modo");
+    const grupoTarifa = document.getElementById("grupo-tarifa-especial");
+    const inputTarifa = document.getElementById("comun-tarifa-especial-valor");
+
+    if (!chkRetorno && !chkBase && !selTarifa) return;
+    controlesExtrasEnlazados = true;
+
+    // NOTA: #btn-agregar-parada-extra se delega exclusivamente vía cliente-ui-router.js
+    // hacia cliente-paradas-ui.js para evitar formularios duplicados.
+    if (chkRetorno && chkRetorno.dataset.mapaRetornoBound !== "1") {
+        chkRetorno.addEventListener("change", () => {
+            estadoCliente.incluirRetorno = Boolean(chkRetorno.checked);
+            estadoCliente.distanciaOsrmKm = null;
+            if (chkRetorno.dataset.mapaRetornoBound !== "1") {
+                recalcularSiActivo();
+            }
+        });
+    }
+
+    chkBase?.addEventListener("change", () => {
+        if (grupoBase) grupoBase.style.display = chkBase.checked ? "grid" : "none";
+        recalcularSiActivo();
+    });
+    inputBase?.addEventListener("input", () => programarRecalculoSuave());
+    selPuntoBase?.addEventListener("change", () => recalcularSiActivo());
+
+    selTarifa?.addEventListener("change", () => {
+        if (grupoTarifa) {
+            grupoTarifa.style.display = selTarifa.value === "TARIFA_ESPECIAL" ? "block" : "none";
+        }
+        recalcularSiActivo();
+    });
+    inputTarifa?.addEventListener("input", () => programarRecalculoSuave());
 }
 
 // ============================================================================
@@ -71,6 +218,7 @@ export function eliminarTareaShopper(index) {
 }
 
 export function inicializarConstructoresDireccionCliente() {
+    enlazarControlesExprésUnificado();
     inicializarConstructoresBase(recalcularSiActivo);
 }
 
@@ -91,7 +239,9 @@ export {
 // ============================================================================
 // COTIZACIÓN SOBERANA Y EMISIÓN DE CONTRATO PGP
 // ============================================================================
-export async function calcularTarifaSoberanaReal() {
+export async function calcularTarifaSoberanaReal({ silencioso = false } = {}) {
+    enlazarControlesExprésUnificado();
+
     const remNombre = document.getElementById("remitente-nombre")?.value.trim() || "";
     const remTel = limpiarTelefonoColombia(document.getElementById("remitente-tel")?.value);
     const origen = document.getElementById("comun-origen")?.value.trim() || "";
@@ -102,45 +252,108 @@ export async function calcularTarifaSoberanaReal() {
     const tipoEnvio = document.getElementById("comun-tipo-envio")?.value || "paquete_pequeno";
 
     if (!remNombre || !remTel || !origen || !destNombre || !destTel || !destino || !carga) {
-        alert("🌿 Completa los datos de origen, entrega y descripción del envío/encargo para calcular.");
-        return;
+        if (!silencioso) {
+            alert("🌿 Completa los datos de origen, entrega y descripción del envío/encargo para calcular.");
+        }
+        return false;
     }
 
     if (!esCelularColombiaValido(remTel) || !esCelularColombiaValido(destTel)) {
-        alert("📱 Verifica los números de WhatsApp: deben tener 10 dígitos y empezar en 3 (ej. 3001234567).");
-        return;
+        if (!silencioso) {
+            alert("📱 Verifica los números de WhatsApp: deben tener 10 dígitos y empezar en 3 (ej. 3001234567).");
+        }
+        return false;
     }
 
     const estadoPagoMercancia = document.getElementById("comun-estado-pago-mercancia")?.value || "NO_APLICA";
     const reglas = validarReglasShopperYFinanzas(estadoPagoMercancia);
     if (!reglas.ok) {
-        alert(reglas.error);
-        return;
+        if (!silencioso) alert(reglas.error);
+        return false;
+    }
+
+    const baseEfectivo = leerConfigBaseEfectivo();
+    if (baseEfectivo.exigida && baseEfectivo.valorCop < 1000) {
+        if (!silencioso) {
+            alert("💵 Indica el valor de la base en efectivo (mínimo $1.000 COP).");
+        }
+        return false;
     }
 
     if (!estadoCliente.coordsOrigen || !estadoCliente.coordsDestino) {
         await sincronizarDireccionesConMapa(false);
     }
 
+    const subModalidad = obtenerSubModalidadActiva();
+    const paradasValidas = obtenerParadasAdicionalesValidas();
+    const chkRetorno = document.getElementById("comun-retorno-inicio");
+    const retornoAlInicio = chkRetorno ? Boolean(chkRetorno.checked) : Boolean(estadoCliente.incluirRetorno);
+    estadoCliente.incluirRetorno = retornoAlInicio;
+
+    const { tarifaModo, tarifaEspecialCop } = leerConfigTarifaModo();
+
     let distanciaKm = parseFloat(document.getElementById("comun-distancia-est")?.value || "5.0");
     if (Number.isNaN(distanciaKm) || distanciaKm <= 0) distanciaKm = 5.0;
     let fuenteTelemetria = "Estimación urbana";
+    let distanciaYaIncluyeRetorno = false;
 
-    if (estadoCliente.coordsOrigen && estadoCliente.coordsDestino) {
-        const kmGps = calcularDistanciaHaversineKm(estadoCliente.coordsOrigen, estadoCliente.coordsDestino);
+    const osrmKm = Number(estadoCliente.distanciaOsrmKm);
+    if (Number.isFinite(osrmKm) && osrmKm >= 0.3) {
+        distanciaKm = Number(osrmKm.toFixed(1));
+        distanciaYaIncluyeRetorno = retornoAlInicio;
+        fuenteTelemetria = `OSRM / Mapa verificado (${distanciaKm} km${retornoAlInicio ? " ida y vuelta" : ""})`;
+    } else if (estadoCliente.coordsOrigen && estadoCliente.coordsDestino) {
+        const kmGps = calcularDistanciaRutaHaversine(
+            estadoCliente.coordsOrigen,
+            paradasValidas,
+            estadoCliente.coordsDestino,
+            retornoAlInicio
+        );
         if (kmGps >= 0.3) {
             distanciaKm = kmGps;
-            fuenteTelemetria = `GPS / OSM verificado (${distanciaKm} km)`;
+            distanciaYaIncluyeRetorno = retornoAlInicio;
+            fuenteTelemetria = `GPS / Haversine (${distanciaKm} km${retornoAlInicio ? " ida y vuelta" : ""})`;
         }
     }
 
-    const subModalidad = obtenerSubModalidadActiva();
     const recargoTipo = tipoEnvio === "encomienda_mediana" ? 1500 : tipoEnvio === "diligencia" ? 2000 : 0;
     const cot = calcularLiquidacionTrayecto(distanciaKm, recargoTipo, {
         subModalidad,
-        tareas: reglas.tareasValidas
+        tareas: reglas.tareasValidas,
+        paradasAdicionales: paradasValidas.length,
+        retornoAlInicio,
+        distanciaYaIncluyeRetorno,
+        tarifaModo,
+        tarifaEspecialCop,
+        baseEfectivo
     });
     estadoCliente.ultimaCotizacion = cot;
+
+    const ayudaEspecial = document.getElementById("tarifa-especial-ayuda");
+    if (ayudaEspecial) {
+        if (cot.tarifaEspecialBajoPiso) {
+            ayudaEspecial.textContent = `⚠️ Tu oferta ($${cot.tarifaEspecialOfertadaCop.toLocaleString("es-CO")}) es menor al piso de red ($${cot.honorarioBaseRedCop.toLocaleString("es-CO")}). Se aplicará el piso de red.`;
+        } else if (cot.esTarifaEspecial) {
+            ayudaEspecial.textContent = `⭐ Se publicará como TARIFA ESPECIAL por $${cot.honorarioMensajeroCop.toLocaleString("es-CO")} COP.`;
+        } else {
+            ayudaEspecial.textContent = `Piso mínimo sugerido: $${cot.honorarioBaseRedCop.toLocaleString("es-CO")} COP.`;
+        }
+    }
+
+    const badgeModoCot = document.getElementById("badge-tarifa-modo-cot");
+    if (badgeModoCot) {
+        badgeModoCot.textContent = cot.esTarifaEspecial ? "⭐ TARIFA ESPECIAL" : "⚡ Tarifa base red";
+    }
+
+    const badgeBaseCot = document.getElementById("badge-base-efectivo-cot");
+    if (badgeBaseCot) {
+        if (cot.baseEfectivo?.exigida) {
+            badgeBaseCot.style.display = "inline-block";
+            badgeBaseCot.textContent = `💵 Base: $${cot.baseEfectivo.valorCop.toLocaleString("es-CO")} (${ETIQUETAS_PUNTO_BASE[cot.baseEfectivo.puntoPago] || "Punto"})`;
+        } else {
+            badgeBaseCot.style.display = "none";
+        }
+    }
 
     setTextoSeguro("badge-telemetria-ruta", `${fuenteTelemetria} · ~${cot.minutosEstimados} min`);
     setTextoSeguro("precio-corpo", `$${cot.tarifaCorporativa.toLocaleString("es-CO")} COP`);
@@ -150,11 +363,17 @@ export async function calcularTarifaSoberanaReal() {
     setTextoSeguro("calc-rodamiento", `$${cot.costoRodamiento.toLocaleString("es-CO")} COP`);
     setTextoSeguro("calc-tiempo", `$${cot.costoTiempo.toLocaleString("es-CO")} COP`);
 
+    const filaParadas = document.getElementById("fila-calc-paradas");
+    if (filaParadas) filaParadas.style.display = cot.recargoParadasCop > 0 ? "inline" : "none";
+    setTextoSeguro("calc-paradas", `$${cot.recargoParadasCop.toLocaleString("es-CO")} COP`);
+
+    const filaRetorno = document.getElementById("fila-calc-retorno");
+    if (filaRetorno) filaRetorno.style.display = cot.retornoAlInicio ? "inline" : "none";
+
     const filaShopper = document.getElementById("fila-calc-shopper");
-    if (filaShopper) {
-        filaShopper.style.display = cot.recargoShopperCop > 0 ? "flex" : "none";
-    }
+    if (filaShopper) filaShopper.style.display = cot.recargoShopperCop > 0 ? "inline" : "none";
     setTextoSeguro("calc-shopper", `$${cot.recargoShopperCop.toLocaleString("es-CO")} COP`);
+
     setTextoSeguro("calc-honorario", `$${cot.honorarioMensajeroCop.toLocaleString("es-CO")} COP`);
     setTextoSeguro("calc-dev", `$${cot.aporteDesarrolladorCop.toLocaleString("es-CO")} COP`);
     setTextoSeguro("calc-arca", `$${cot.aporteArcaComunCop.toLocaleString("es-CO")} COP`);
@@ -166,12 +385,14 @@ export async function calcularTarifaSoberanaReal() {
 
     const tieneCarneRemitente = verificarRequisitosRemitentePGP();
     if (btnLanzar) btnLanzar.disabled = !tieneCarneRemitente;
+
+    return true;
 }
 
 export function recalcularSiActivo() {
     const modulo = document.getElementById("modulo-contra-monopolio");
     if (modulo && modulo.style.display === "block") {
-        calcularTarifaSoberanaReal();
+        calcularTarifaSoberanaReal({ silencioso: true });
     } else {
         estadoCliente.ultimaCotizacion = null;
     }
@@ -193,8 +414,8 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
     }
 
     if (!estadoCliente.ultimaCotizacion) {
-        await calcularTarifaSoberanaReal();
-        if (!estadoCliente.ultimaCotizacion) return;
+        const okCot = await calcularTarifaSoberanaReal({ silencioso: false });
+        if (!okCot || !estadoCliente.ultimaCotizacion) return;
     }
 
     const remTelLimpio = limpiarTelefonoColombia(document.getElementById("remitente-tel")?.value);
@@ -212,6 +433,9 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
     }
 
     const subModalidad = obtenerSubModalidadActiva();
+    const paradasAdicionales = obtenerParadasAdicionalesValidas();
+    const chkRetorno = document.getElementById("comun-retorno-inicio");
+    const retornoAlInicio = chkRetorno ? Boolean(chkRetorno.checked) : Boolean(estadoCliente.incluirRetorno);
     const voucherCargado = obtenerVoucherCargado();
     const metodoPagoMensajero = document.getElementById("comun-pago")?.value || "EFECTIVO_ORIGEN";
     const canalPagoMercancia =
@@ -228,36 +452,45 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
     const tokenCierre = generarTokenDeterminista(idContrato);
     const cot = estadoCliente.ultimaCotizacion;
 
+    const latOrig = estadoCliente.coordsOrigen ? Number(estadoCliente.coordsOrigen.lat) : null;
+    const lonOrig = estadoCliente.coordsOrigen ? Number(estadoCliente.coordsOrigen.lon ?? estadoCliente.coordsOrigen.lng) : null;
+    const latDest = estadoCliente.coordsDestino ? Number(estadoCliente.coordsDestino.lat) : null;
+    const lonDest = estadoCliente.coordsDestino ? Number(estadoCliente.coordsDestino.lon ?? estadoCliente.coordsDestino.lng) : null;
+
     let payloadPedido = {
         id: idContrato,
         tokenCierre,
         origenTipo: "CLIENTE_PARTICULAR",
+        tipoContrato: cot.tipoContrato || (subModalidad === "SHOPPER_TAREAS" ? "SHOPPER" : "EXPRES"),
         subModalidad,
+        paradas: cot.paradas || 1 + paradasAdicionales.length + (retornoAlInicio ? 1 : 0),
+        paradasAdicionales,
+        retornoAlInicio,
+        tarifaModo: cot.tarifaModo || "BASE_RED",
+        esTarifaEspecial: Boolean(cot.esTarifaEspecial),
+        tarifaEspecialCop: cot.esTarifaEspecial ? cot.honorarioMensajeroCop : 0,
+        baseEfectivo: cot.baseEfectivo || { exigida: false, valorCop: 0, puntoPago: "" },
         emisorCodigoMcn: carneRemitente.codigo,
         remitente: document.getElementById("remitente-nombre")?.value.trim() || carneRemitente.nombre || "",
         telefonoRemitente: remTelLimpio,
         puntoRecogida: document.getElementById("comun-origen")?.value.trim() || "",
-        latOrigen: estadoCliente.coordsOrigen ? estadoCliente.coordsOrigen.lat : null,
-        lngOrigen: estadoCliente.coordsOrigen ? estadoCliente.coordsOrigen.lon : null,
-        coordsOrigen: estadoCliente.coordsOrigen
-            ? { lat: estadoCliente.coordsOrigen.lat, lng: estadoCliente.coordsOrigen.lon }
-            : null,
+        latOrigen: latOrig,
+        lngOrigen: lonOrig,
+        coordsOrigen: latOrig !== null && lonOrig !== null ? { lat: latOrig, lng: lonOrig } : null,
         destinatario: document.getElementById("destinatario-nombre")?.value.trim() || "",
         telefono: destTelLimpio,
         direccion: document.getElementById("comun-destino")?.value.trim() || "",
         tipoEnvio: document.getElementById("comun-tipo-envio")?.value || "paquete_pequeno",
         carga: document.getElementById("comun-carga")?.value.trim() || "",
         metodoPago: metodoPagoMensajero,
-        lat: estadoCliente.coordsDestino ? estadoCliente.coordsDestino.lat : null,
-        lng: estadoCliente.coordsDestino ? estadoCliente.coordsDestino.lon : null,
-        coordsDestino: estadoCliente.coordsDestino
-            ? { lat: estadoCliente.coordsDestino.lat, lng: estadoCliente.coordsDestino.lon }
-            : null,
+        lat: latDest,
+        lng: lonDest,
+        coordsDestino: latDest !== null && lonDest !== null ? { lat: latDest, lng: lonDest } : null,
         shopper: {
             habilitado: subModalidad === "SHOPPER_TAREAS",
             tareas: reglas.tareasValidas,
-            requiereAdelantoMensajero: reglas.requiereAdelanto,
-            topeAdelantoCop: reglas.topeAdelantoCop
+            requiereAdelantoMensajero: reglas.requiereAdelanto || Boolean(cot.baseEfectivo?.exigida),
+            topeAdelantoCop: Math.max(Number(reglas.topeAdelantoCop || 0), Number(cot.baseEfectivo?.valorCop || 0))
         },
         finanzasExternas: {
             pwaIntermediaDinero: false,
@@ -277,6 +510,13 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
         },
         ahorroEstimadoCop: cot.ahorroReal,
         liquidacion: {
+            tarifa_modo: cot.tarifaModo || "BASE_RED",
+            es_tarifa_especial: Boolean(cot.esTarifaEspecial),
+            distancia_km: cot.distanciaKm,
+            minutos_estimados: cot.minutosEstimados,
+            paradas: cot.paradas || 1 + paradasAdicionales.length + (retornoAlInicio ? 1 : 0),
+            retorno_al_inicio: retornoAlInicio,
+            recargo_paradas_cop: cot.recargoParadasCop || 0,
             recargo_shopper_tareas_cop: cot.recargoShopperCop || 0,
             honorario_mensajero_cop: cot.honorarioMensajeroCop,
             tarifa_servicio_cop: cot.tarifaServicioCop,
@@ -309,19 +549,19 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
         }
     }
 
-    if (estadoCliente.coordsOrigen) {
-        guardarAprendizajePinMapa("ORIGEN", estadoCliente.coordsOrigen.lat, estadoCliente.coordsOrigen.lon, true);
+    if (latOrig !== null && lonOrig !== null) {
+        guardarAprendizajePinMapa("ORIGEN", latOrig, lonOrig, true);
     }
-    if (estadoCliente.coordsDestino) {
-        guardarAprendizajePinMapa("DESTINO", estadoCliente.coordsDestino.lat, estadoCliente.coordsDestino.lon, true);
+    if (latDest !== null && lonDest !== null) {
+        guardarAprendizajePinMapa("DESTINO", latDest, lonDest, true);
     }
 
     const logs = [
         `🔐 [CARNÉ_PGP]: Emisor verificado ${carneRemitente.codigo}`,
-        `🌱 [CONTRATO_${subModalidad}]: Identificador generado ${idContrato}`,
+        `🌱 [CONTRATO_${payloadPedido.tipoContrato}]: Identificador generado ${idContrato}`,
         `📍 [VECTORES_GPS]: Origen (${payloadPedido.latOrigen ?? "N/A"}, ${payloadPedido.lngOrigen ?? "N/A"}) -> Destino (${payloadPedido.lat ?? "N/A"}, ${payloadPedido.lng ?? "N/A"})`,
         `🔑 [LLAVE_RECEPTOR]: Token de liberación ${tokenCierre} vinculado`,
-        `💚 [HONORARIO]: $${cot.honorarioMensajeroCop.toLocaleString("es-CO")} COP íntegros para el mensajero`,
+        `💚 [HONORARIO]: $${cot.honorarioMensajeroCop.toLocaleString("es-CO")} COP ${cot.esTarifaEspecial ? "(TARIFA ESPECIAL)" : "(BASE RED)"}`,
         "☁️ [FIREBASE_POOL]: Publicando contrato firmado en pool abierto..."
     ];
 
@@ -368,14 +608,18 @@ function mostrarConfirmacionEnvio(pedido) {
     const btnWaMensajero = document.getElementById("btn-whatsapp-directo");
     const btnWaDestinatario = document.getElementById("btn-whatsapp-destinatario");
     const tarifaRed = pedido.liquidacion?.tarifa_servicio_cop ?? 500;
-    const etiquetaModo = pedido.subModalidad === "SHOPPER_TAREAS" ? "🛒 Encargo Shopper" : "📦 Envío Directo";
+    const etiquetaModo = pedido.subModalidad === "SHOPPER_TAREAS" ? "🛒 Encargo Shopper" : "📦 Envío Exprés";
+    const extraEspecial = pedido.esTarifaEspecial ? " (⭐ TARIFA ESPECIAL)" : "";
+    const extraBase = pedido.baseEfectivo?.exigida
+        ? ` · Exige base: $${Number(pedido.baseEfectivo.valorCop).toLocaleString("es-CO")} COP.`
+        : "";
 
     setTextoSeguro("contrato-id-badge", pedido.id);
     setTextoSeguro(
         "contrato-resumen-texto",
-        `${etiquetaModo}: ${pedido.puntoRecogida} hacia ${pedido.direccion}. ` +
+        `${etiquetaModo}${extraEspecial}: ${pedido.puntoRecogida} hacia ${pedido.direccion}. ` +
             `Total servicio al mensajero: $${pedido.liquidacion.cobro_total_cliente_cop.toLocaleString("es-CO")} COP ` +
-            `($${pedido.liquidacion.honorario_mensajero_cop.toLocaleString("es-CO")} honorarios + $${tarifaRed.toLocaleString("es-CO")} red). ` +
+            `($${pedido.liquidacion.honorario_mensajero_cop.toLocaleString("es-CO")} honorarios + $${tarifaRed.toLocaleString("es-CO")} red).${extraBase} ` +
             `Llave de entrega del destinatario: ${pedido.tokenCierre}.`
     );
 
@@ -389,6 +633,11 @@ function mostrarConfirmacionEnvio(pedido) {
 }
 
 export function reiniciarFormularioCliente(onPostReinicio) {
+    if (timerRecalculoInput) {
+        clearTimeout(timerRecalculoInput);
+        timerRecalculoInput = null;
+    }
+
     [
         "comun-origen",
         "destinatario-nombre",
@@ -396,11 +645,33 @@ export function reiniciarFormularioCliente(onPostReinicio) {
         "comun-destino",
         "comun-carga",
         "comun-voucher-ref",
-        "shopper-monto-adelanto"
+        "shopper-monto-adelanto",
+        "exige-base-valor",
+        "comun-tarifa-especial-valor"
     ].forEach((id) => {
         const el = document.getElementById(id);
         if (el) el.value = "";
     });
+
+    estadoCliente.paradasAdicionales = [];
+    estadoCliente.incluirRetorno = false;
+    estadoCliente.distanciaOsrmKm = null;
+
+    const listaParadasDOM = document.getElementById("lista-paradas-adicionales");
+    if (listaParadasDOM) listaParadasDOM.replaceChildren();
+
+    const chkRetorno = document.getElementById("comun-retorno-inicio");
+    if (chkRetorno) chkRetorno.checked = false;
+
+    const chkBase = document.getElementById("exige-base-check");
+    if (chkBase) chkBase.checked = false;
+    const grupoBase = document.getElementById("grupo-exige-base");
+    if (grupoBase) grupoBase.style.display = "none";
+
+    const selTarifa = document.getElementById("comun-tarifa-modo");
+    if (selTarifa) selTarifa.value = "BASE_RED";
+    const grupoTarifa = document.getElementById("grupo-tarifa-especial");
+    if (grupoTarifa) grupoTarifa.style.display = "none";
 
     reiniciarEstadoShopperYFinanzas(recalcularSiActivo);
 
@@ -409,6 +680,7 @@ export function reiniciarFormularioCliente(onPostReinicio) {
     reiniciarAcordeonesSolicitar();
 
     invalidarCacheGeocoding();
+    reiniciarEstadoMapaVerificacion();
     estadoCliente.coordsOrigen = null;
     estadoCliente.coordsDestino = null;
     estadoCliente.ultimaCotizacion = null;
@@ -434,4 +706,8 @@ export function reiniciarFormularioCliente(onPostReinicio) {
     if (typeof onPostReinicio === "function") onPostReinicio();
     actualizarMapaVerificacionCliente();
     window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+if (typeof document !== "undefined") {
+    document.addEventListener("DOMContentLoaded", () => enlazarControlesExprésUnificado());
 }

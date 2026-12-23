@@ -1,0 +1,187 @@
+/**
+ * PROTOCOLO MACONDO - GESTOR DE PARADAS ADICIONALES CON CONSTRUCTOR Y CONTACTO
+ * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-paradas-ui.js
+ */
+
+import { estadoCliente } from "./cliente-config.js";
+import {
+    montarConstructorDireccion,
+    obtenerEstructuraDesdeInput,
+    geocodificarDireccionEstructuradaCali
+} from "./cliente-constructor-direccion.js";
+
+estadoCliente.paradasAdicionales = estadoCliente.paradasAdicionales || [];
+
+/**
+ * Crea una nueva parada intermedia y la renderiza con constructor de dirección,
+ * nombre, teléfono y nota.
+ */
+export function agregarParadaAdicionalUI({
+    contenedorListaId = "lista-paradas-adicionales",
+    onParadasActualizadas = null
+} = {}) {
+    const contenedor = document.getElementById(contenedorListaId);
+    if (!contenedor) return null;
+
+    const uid = `parada_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const paradaObj = {
+        id: uid,
+        direccion: "",
+        nombre: "",
+        telefono: "",
+        nota: "",
+        estructura: null,
+        lat: null,
+        lon: null,
+        lng: null,
+        latInicial: null,
+        lonInicial: null,
+        ajusteMetros: 0,
+        verificado: false
+    };
+
+    estadoCliente.paradasAdicionales.push(paradaObj);
+
+    const card = document.createElement("div");
+    card.className = "parada-adicional-card";
+    card.id = `card-${uid}`;
+    card.style.cssText =
+        "border:1px solid rgba(56,189,248,0.28); border-radius:10px; padding:12px; margin-bottom:10px; background:rgba(15,23,42,0.55);";
+
+    card.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+        <strong class="parada-titulo-num" style="color:#38bdf8; font-size:0.9rem;">
+          Parada intermedia #${estadoCliente.paradasAdicionales.length}
+        </strong>
+        <button type="button" class="btn-eliminar-parada" data-id="${uid}"
+          style="background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.5); color:#fca5a5; border-radius:50%; width:28px; height:28px; cursor:pointer;">
+          ✕
+        </button>
+      </div>
+
+      <div id="builder-contenedor-${uid}" style="margin-bottom:8px;"></div>
+      <input type="text" id="input-dir-${uid}" placeholder="Dirección libre o lugar conocido"
+        style="display:none; width:100%; padding:9px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(15,23,42,0.85); color:#f8fafc; margin-bottom:6px;" />
+
+      <div id="geo-log-${uid}" style="font-size:0.76rem; color:#94a3b8; margin-bottom:8px;">
+        🧭 Completa la dirección para ubicar el pin en el mapa.
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:8px;">
+        <div>
+          <label for="nombre-${uid}" style="display:block; font-size:0.75rem; color:#cbd5e1; margin-bottom:3px;">Nombre de contacto</label>
+          <input type="text" id="nombre-${uid}" placeholder="Ej: Lupa / Ana Pérez"
+            style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(15,23,42,0.85); color:#f8fafc; font-size:0.86rem;" />
+        </div>
+        <div>
+          <label for="tel-${uid}" style="display:block; font-size:0.75rem; color:#cbd5e1; margin-bottom:3px;">Teléfono</label>
+          <input type="tel" id="tel-${uid}" inputmode="tel" placeholder="Ej: 3001234567"
+            style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(15,23,42,0.85); color:#f8fafc; font-size:0.86rem;" />
+        </div>
+      </div>
+
+      <div>
+        <label for="nota-${uid}" style="display:block; font-size:0.75rem; color:#cbd5e1; margin-bottom:3px;">Nota / Instrucción</label>
+        <input type="text" id="nota-${uid}" placeholder="Ej: Entregar cajas, preguntar en portería..."
+          style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(15,23,42,0.85); color:#f8fafc; font-size:0.86rem;" />
+      </div>
+    `;
+
+    contenedor.appendChild(card);
+
+    const inputDir = document.getElementById(`input-dir-${uid}`);
+    const inpNombre = document.getElementById(`nombre-${uid}`);
+    const inpTel = document.getElementById(`tel-${uid}`);
+    const inpNota = document.getElementById(`nota-${uid}`);
+    const logEl = document.getElementById(`geo-log-${uid}`);
+
+    const notificar = () => {
+        if (typeof onParadasActualizadas === "function") {
+            onParadasActualizadas(estadoCliente.paradasAdicionales);
+        }
+    };
+
+    const resolverYNotificar = async (estructura, textoFormateado) => {
+        paradaObj.direccion = textoFormateado;
+        paradaObj.estructura = estructura;
+
+        if (!textoFormateado) {
+            paradaObj.lat = null;
+            paradaObj.lon = null;
+            paradaObj.lng = null;
+            paradaObj.verificado = false;
+            notificar();
+            return;
+        }
+
+        if (logEl) {
+            logEl.textContent = "🧭 Ubicando esquina exacta de la parada...";
+            logEl.style.color = "#94a3b8";
+        }
+
+        const res = await geocodificarDireccionEstructuradaCali(estructura, textoFormateado);
+        if (res) {
+            paradaObj.lat = Number(res.lat);
+            paradaObj.lon = Number(res.lon);
+            paradaObj.lng = Number(res.lon);
+            paradaObj.latInicial = paradaObj.lat;
+            paradaObj.lonInicial = paradaObj.lon;
+            paradaObj.ajusteMetros = 0;
+            paradaObj.verificado = false;
+            if (logEl) {
+                logEl.textContent = `🌿 Ubicada (${res.fuente}): ${res.queryUsada}`;
+                logEl.style.color = "var(--chlorophyll, #22c55e)";
+            }
+        } else if (logEl) {
+            logEl.textContent = "⚠️ Cruce no hallado en OSM; usa el pin en el mapa para ubicarla.";
+            logEl.style.color = "var(--solar-amber, #f59e0b)";
+        }
+
+        notificar();
+    };
+
+    montarConstructorDireccion({
+        contenedorId: `builder-contenedor-${uid}`,
+        inputDestinoId: `input-dir-${uid}`,
+        onDireccionActualizada: async (textoFormateado, estructura) => {
+            await resolverYNotificar(estructura, textoFormateado);
+        }
+    });
+
+    // Soporte cuando el usuario cambia a texto libre
+    inputDir?.addEventListener("change", async () => {
+        const texto = inputDir.value.trim();
+        const est = obtenerEstructuraDesdeInput(inputDir);
+        await resolverYNotificar(est, texto);
+    });
+
+    // Datos de contacto y nota actualizan memoria sin disparar OSRM por cada tecla
+    inpNombre?.addEventListener("input", () => {
+        paradaObj.nombre = inpNombre.value.trim();
+    });
+
+    inpTel?.addEventListener("input", () => {
+        paradaObj.telefono = inpTel.value.replace(/[^\d+\s-]/g, "").trim();
+    });
+
+    inpNota?.addEventListener("input", () => {
+        paradaObj.nota = inpNota.value.trim();
+    });
+
+    card.querySelector(".btn-eliminar-parada")?.addEventListener("click", () => {
+        estadoCliente.paradasAdicionales = estadoCliente.paradasAdicionales.filter((p) => p.id !== uid);
+        card.remove();
+        renumerarParadasUI(contenedorListaId);
+        notificar();
+    });
+
+    return paradaObj;
+}
+
+export function renumerarParadasUI(contenedorListaId = "lista-paradas-adicionales") {
+    const contenedor = document.getElementById(contenedorListaId);
+    if (!contenedor) return;
+    contenedor.querySelectorAll(".parada-titulo-num").forEach((el, idx) => {
+        el.textContent = `Parada intermedia #${idx + 1}`;
+    });
+}

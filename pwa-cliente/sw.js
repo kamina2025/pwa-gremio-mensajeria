@@ -4,7 +4,7 @@
  * Estrategia: App Shell Precache + WoT Keyserver + P2P Modular + Bypass Firebase RTDB
  */
 const CACHE_PREFIX = "macondo-cliente-solar-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.2.7`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.3.4`;
 const PRECACHE_TIMEOUT_MS = 18000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -48,6 +48,7 @@ const CORE_ASSETS = [
   "./modulos/cliente-ui-router.js",
   "./modulos/cliente-dom-utils.js",
   "./modulos/cliente-receptor-bitacora.js",
+  "./modulos/cliente-paradas-ui.js",
   "./modulos/cliente-perfil-ui.js",
 
   // Vistas Parciales Modulares

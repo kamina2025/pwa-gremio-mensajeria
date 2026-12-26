@@ -9,7 +9,8 @@ const ESTADOS_PARADA = {
     "en-camino": { color: "#ffb300", glow: "#ffd166", tag: "EN_ROUTE", path: '<path d="M7 2v11h3v9l7-12h-4l4-8z" fill="currentColor"/>' },
     "en-punto": { color: "#00ff66", glow: "#66ff99", tag: "ARRIVED", path: '<circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z" fill="currentColor"/>' },
     "entregado": { color: "#39ff14", glow: "#00ffcc", tag: "COMPLETED", path: '<path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-5.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z" fill="currentColor"/>' },
-    "no-entregado": { color: "#ff3366", glow: "#ff8080", tag: "FAIL_ERR", path: '<path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" fill="currentColor"/>' }
+    "no-entregado": { color: "#ff3366", glow: "#ff8080", tag: "FAIL_ERR", path: '<path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" fill="currentColor"/>' },
+    "retorno": { color: "#ffd166", glow: "#00ff88", tag: "RETURN", path: '<path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z" fill="currentColor"/>' }
 };
 
 function escaparXML(valor) {
@@ -41,10 +42,18 @@ export function extraerNumeroSecuenciaParada(datos) {
 
 export function obtenerStringSVGParadaCyberpunk(params = {}) {
     const estadoLimpio = String(params.estado || params.estado_parada || "asignado").toLowerCase().trim();
-    const config = ESTADOS_PARADA[estadoLimpio] || ESTADOS_PARADA["asignado"];
+    const esRetornoDual = Boolean(params.esRetornoDual);
+    const config = esRetornoDual
+        ? (estadoLimpio === "en-camino" || estadoLimpio === "en-punto"
+            ? { ...ESTADOS_PARADA["retorno"], color: "#ffd166", glow: "#00ff88" }
+            : ESTADOS_PARADA["retorno"])
+        : (ESTADOS_PARADA[estadoLimpio] || ESTADOS_PARADA["asignado"]);
 
     const numeroSecuencia = extraerNumeroSecuenciaParada(params);
-    const seqStr = String(numeroSecuencia).padStart(2, "0");
+    const etiquetaRaw = params.etiqueta
+        ? String(params.etiqueta).trim()
+        : String(numeroSecuencia).padStart(2, "0");
+    const seqStr = escaparXML(etiquetaRaw);
 
     const colorFill = config.color;
     const colorGlow = config.glow;
@@ -53,40 +62,50 @@ export function obtenerStringSVGParadaCyberpunk(params = {}) {
     const txtCausal =
         estadoLimpio === "no-entregado" && txtCausalLimpia.length > 0
             ? escaparXML(txtCausalLimpia.substring(0, 8))
-            : null;
+            : esRetornoDual
+                ? "IDA↺VTA"
+                : null;
+
+    const badgeFill = estadoLimpio === "no-entregado" ? "#ff3333" : "#1f1907";
+    const badgeStroke = estadoLimpio === "no-entregado" ? "#ffffff" : "#ffd166";
+    const badgeTextColor = estadoLimpio === "no-entregado" ? "#ffffff" : "#ffd166";
+    const fontSizeSeq = etiquetaRaw.length > 3 ? "9.5" : "14";
+    const xSeq = etiquetaRaw.length > 3 ? "21" : "19";
+    const xLinea = etiquetaRaw.length > 3 ? "35" : "28";
+    const xIcono = etiquetaRaw.length > 3 ? "37" : "32";
 
     return `
-    <svg xmlns="http://www.w3.org/2000/svg" width="54" height="72" viewBox="0 0 54 72">
-        <g>
+    <svg xmlns="http://www.w3.org/2000/svg" width="${esRetornoDual ? 66 : 54}" height="72" viewBox="0 0 ${esRetornoDual ? 66 : 54} 72">
+        <g transform="translate(${esRetornoDual ? 6 : 0}, 0)">
             ${txtCausal ? `
-                <polygon points="5,2 49,2 45,13 9,13" fill="#ff3333" stroke="#ffffff" stroke-width="0.8"/>
-                <text x="27" y="7.5" fill="#ffffff" font-family="'Fira Code', 'Roboto Mono', monospace" font-weight="900" font-size="7.5" text-anchor="middle" dominant-baseline="central" letter-spacing="0.5">${txtCausal}</text>
+                <polygon points="3,2 51,2 47,13 7,13" fill="${badgeFill}" stroke="${badgeStroke}" stroke-width="0.9"/>
+                <text x="27" y="7.5" fill="${badgeTextColor}" font-family="'Fira Code', 'Roboto Mono', monospace" font-weight="900" font-size="6.8" text-anchor="middle" dominant-baseline="central" letter-spacing="0.4">${txtCausal}</text>
             ` : ""}
 
-            <polygon points="3,14 51,14 51,48 33,48 27,65 21,48 3,48"
+            <polygon points="${esRetornoDual ? -2 : 3},14 ${esRetornoDual ? 56 : 51},14 ${esRetornoDual ? 56 : 51},48 33,48 27,65 21,48 ${esRetornoDual ? -2 : 3},48"
                      fill="none"
                      stroke="${colorGlow}"
-                     stroke-width="1.2"
-                     opacity="0.45"/>
+                     stroke-width="1.3"
+                     opacity="0.55"/>
 
-            <polygon points="4,15 50,15 50,47 32,47 27,64 22,47 4,47"
+            <polygon points="${esRetornoDual ? -1 : 4},15 ${esRetornoDual ? 55 : 50},15 ${esRetornoDual ? 55 : 50},47 32,47 27,64 22,47 ${esRetornoDual ? -1 : 4},47"
                      fill="#080c14"
                      stroke="${colorFill}"
                      stroke-width="2.5"
                      stroke-linejoin="round"/>
 
-            <polygon points="7,18 47,18 47,44 7,44"
+            <polygon points="${esRetornoDual ? 2 : 7},18 ${esRetornoDual ? 52 : 47},18 ${esRetornoDual ? 52 : 47},44 ${esRetornoDual ? 2 : 7},44"
                      fill="none"
                      stroke="${colorGlow}"
                      stroke-width="1"
                      stroke-dasharray="3 2"
-                     opacity="0.55"/>
+                     opacity="0.6"/>
 
-            <text x="19" y="31" fill="#ffffff" font-family="'Fira Code', 'Roboto', sans-serif" font-weight="900" font-size="14" text-anchor="middle" dominant-baseline="central">${seqStr}</text>
+            <text x="${esRetornoDual ? 19 : xSeq}" y="31" fill="#ffffff" font-family="'Fira Code', 'Roboto', sans-serif" font-weight="900" font-size="${esRetornoDual ? "9.5" : fontSizeSeq}" text-anchor="middle" dominant-baseline="central">${seqStr}</text>
 
-            <line x1="28" y1="23" x2="28" y2="39" stroke="${colorFill}" stroke-width="1.5" opacity="0.7"/>
+            <line x1="${esRetornoDual ? 37 : xLinea}" y1="23" x2="${esRetornoDual ? 37 : xLinea}" y2="39" stroke="${colorFill}" stroke-width="1.5" opacity="0.7"/>
 
-            <g transform="translate(32, 23) scale(0.65)" fill="${colorFill}">
+            <g transform="translate(${esRetornoDual ? 39 : xIcono}, 23) scale(0.60)" fill="${colorFill}">
                 ${config.path}
             </g>
 
@@ -97,6 +116,9 @@ export function obtenerStringSVGParadaCyberpunk(params = {}) {
 }
 
 export function crearIconoParadaCyberpunkSVG(params = {}) {
+    const esRetornoDual = Boolean(params.esRetornoDual);
+    const width = esRetornoDual ? 66 : 54;
+    const anchorX = esRetornoDual ? 33 : 27;
     const svgText = obtenerStringSVGParadaCyberpunk(params);
     const encoded = encodeURIComponent(svgText)
         .replace(/'/g, "%27")
@@ -107,8 +129,8 @@ export function crearIconoParadaCyberpunkSVG(params = {}) {
     return {
         url: `data:image/svg+xml;charset=UTF-8,${encoded}`,
         html: svgText,
-        iconSize: [54, 72],
-        iconAnchor: [27, 64],
+        iconSize: [width, 72],
+        iconAnchor: [anchorX, 64],
         popupAnchor: [0, -64]
     };
 }

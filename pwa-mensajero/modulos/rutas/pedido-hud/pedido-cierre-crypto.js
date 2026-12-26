@@ -1,5 +1,6 @@
 /**
  * PROTOCOLO MACONDO - CIERRE CRIPTOGRÁFICO (TOKEN PGP + TESTIGO ÓPTICO SHA-256 + MAGNET P2P + CANDADO TRANSFERENCIA)
+ * Soporta cierre parcial por parada en Ruta Exprés multi-parada (mantiene contrato en /transito_pedidos hasta la última parada).
  * Ubicación: pwa-mensajero/modulos/rutas/pedido-hud/pedido-cierre-crypto.js
  */
 
@@ -12,7 +13,11 @@ import {
 import {
     obtenerContextoPedidoActivo,
     obtenerGpsValidoSeguro,
-    establecerModoForzadoManual
+    establecerModoForzadoManual,
+    esParadaCerrada,
+    esParadaRetorno,
+    esParadaDestinoFinal,
+    esParadaIntermedia
 } from "./pedido-contexto.js";
 import { contratoRequiereCandadoTransferencia } from "./pedido-modal-ui.js";
 
@@ -32,15 +37,33 @@ function normalizarBase(id) {
     return String(id || "")
         .trim()
         .replace(/^#+/, "")
-        .replace(/-(INICIO|FINAL|REC|ENT)$/i, "")
+        .replace(/-(INICIO|FINAL|REC|ENT|RET|RETORNO|P\d+)$/i, "")
         .toUpperCase();
 }
 
 function normalizarIdStorage(contratoId) {
     return String(contratoId || "")
         .trim()
-        .replace(/-(INICIO|FINAL|REC|ENT)$/i, "")
+        .replace(/-(INICIO|FINAL|REC|ENT|RET|RETORNO|P\d+)$/i, "")
         .toUpperCase();
+}
+
+function obtenerClaveParadaExacta(p) {
+    return String(p?.idParada || p?.id || p?.ssc || p?.scc || "")
+        .trim()
+        .toUpperCase();
+}
+
+function coincideParada(a, b) {
+    if (!a || !b) return false;
+    const idsA = [a.idParada, a.id]
+        .map((v) => String(v || "").trim().toUpperCase())
+        .filter(Boolean);
+    const idsB = [b.idParada, b.id]
+        .map((v) => String(v || "").trim().toUpperCase())
+        .filter(Boolean);
+    if (idsA.length === 0 || idsB.length === 0) return false;
+    return idsA.some((id) => idsB.includes(id));
 }
 
 function guardarEvidenciaEntregaLocal(contratoId, evidencia) {
@@ -248,7 +271,7 @@ export async function procesarFotoEntregaObligatoria(inputEl) {
             try {
                 evidenciaP2P = await window.MacondoP2PEvidencia.sellarYCompartirEvidenciaFoto(file, {
                     contratoId: ctx.contratoId,
-                    etapa: "ENTREGA_DESTINO"
+                    etapa: esParadaRetorno(ctx.paradaActiva) ? "RETORNO_ORIGEN" : "ENTREGA_DESTINO"
                 });
             } catch (e) {
                 console.warn("⚠️ [ACTA_MAGNET_ENTREGA]: Continuando con SHA-256 local:", e);
@@ -291,17 +314,48 @@ export async function procesarFotoEntregaObligatoria(inputEl) {
 }
 
 async function resolverTokenEsperadoContrato(ctx) {
-    const tokenLocal =
-        ctx.paradaEntrega?.tokenCierre ||
-        ctx.paradaRecogida?.tokenCierre ||
-        ctx.paradaEntrega?.token_cierre ||
-        null;
+    const paradaObj = ctx?.paradaActiva || ctx?.paradaEntrega || ctx?.paradaRecogida || null;
+    const enRetorno = esParadaRetorno(paradaObj);
+    const enDestinoFinal = esParadaDestinoFinal(paradaObj);
+    const enIntermedia = esParadaIntermedia(paradaObj);
+
+    let tokenLocal = null;
+    if (enRetorno) {
+        // En RETORNO se exige la llave principal del contrato (no tokenCierreDestino)
+        tokenLocal =
+            paradaObj?.tokenCierre ||
+            ctx?.paradaRecogida?.tokenCierre ||
+            paradaObj?.token_cierre ||
+            null;
+    } else if (enDestinoFinal) {
+        // En FINAL se prioriza tokenCierreDestino si existe (contratos con retorno)
+        tokenLocal =
+            paradaObj?.tokenCierreDestino ||
+            ctx?.paradaEntrega?.tokenCierreDestino ||
+            paradaObj?.tokenCierre ||
+            paradaObj?.token_cierre ||
+            null;
+    } else {
+        tokenLocal =
+            paradaObj?.tokenCierre ||
+            paradaObj?.token_cierre ||
+            null;
+    }
 
     if (tokenLocal) return String(tokenLocal).trim().toUpperCase();
 
     try {
         const claveFb = sanitizarClaveFirebase(ctx.contratoId);
         const remoto = await leerRegistroFirebase("transito_pedidos", claveFb);
+
+        if (enIntermedia && Array.isArray(remoto?.paradasAdicionales)) {
+            const pMatch = remoto.paradasAdicionales.find((p) => coincideParada(p, paradaObj));
+            if (pMatch?.tokenCierre) return String(pMatch.tokenCierre).trim().toUpperCase();
+        }
+
+        if (enDestinoFinal && remoto?.tokenCierreDestino) {
+            return String(remoto.tokenCierreDestino).trim().toUpperCase();
+        }
         if (remoto?.tokenCierre) {
             return String(remoto.tokenCierre).trim().toUpperCase();
         }
@@ -323,15 +377,16 @@ async function validarTokenYPGPCliente(ctx, valorIngresado, receptorCodigoMcn = 
 
     if (tokenEsperado) {
         if (limpio !== tokenEsperado && !esFirmaPgp) {
+            const rol = esParadaRetorno(ctx?.paradaActiva) ? "remitente (retorno)" : "destinatario";
             return {
                 ok: false,
-                error: "Token incorrecto. Solicita al destinatario el código exacto de su pantalla (MCD-XXXXX-SIG)."
+                error: `Token incorrecto. Solicita al ${rol} el código exacto de su pantalla (MCD-XXXXX-SIG).`
             };
         }
         if (limpio !== tokenEsperado && esFirmaPgp && !ctx.paradaEntrega?.firmaPgpContrato) {
             return {
                 ok: false,
-                error: "El contrato requiere el código exacto MCD-XXXXX-SIG emitido al destinatario."
+                error: "El contrato requiere el código exacto MCD-XXXXX-SIG emitido para esta parada."
             };
         }
     } else {
@@ -357,10 +412,10 @@ async function validarTokenYPGPCliente(ctx, valorIngresado, receptorCodigoMcn = 
         }
 
         if (typeof window.MacondoHandshakePedido?.ejecutarHandshakePedido === "function") {
-            const parada = ctx.paradaEntrega || ctx.paradaRecogida;
+            const parada = ctx.paradaActiva || ctx.paradaEntrega || ctx.paradaRecogida;
             resumenPgp = await window.MacondoHandshakePedido.ejecutarHandshakePedido({
                 pedido: parada,
-                fase: "ENTREGA",
+                fase: esParadaRetorno(parada) ? "RETORNO" : "ENTREGA",
                 contraparte: {
                     codigo:
                         receptorCodigoMcn ||
@@ -399,10 +454,17 @@ async function validarTokenYPGPCliente(ctx, valorIngresado, receptorCodigoMcn = 
     };
 }
 
+/**
+ * Persiste el cierre de la parada objetivo.
+ * Si quedan otras paradas pendientes del mismo contrato (multi-parada / retorno),
+ * mantiene el contrato vivo en /transito_pedidos con estado TRASLADANDOSE.
+ */
 async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
     const ahora = new Date().toISOString();
     const paradas = await obtenerParadasGuardadas();
     const idContratoNorm = normalizarBase(ctx.contratoId);
+    const paradaObjetivo = ctx.paradaActiva || ctx.paradaEntrega || ctx.paradaRecogida;
+    const claveParadaObjetivo = obtenerClaveParadaExacta(paradaObjetivo);
 
     const evidenciaEntregaObj = {
         sha256: evidenciaFinal.hashSha256,
@@ -414,10 +476,14 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
 
     const actualizadas = paradas.map((p) => {
         if (normalizarBase(p.contratoId || p.id) !== idContratoNorm) return p;
+
+        if (!coincideParada(p, paradaObjetivo)) return p;
+
         return {
             ...p,
             estado: "FINALIZADO",
             status: "entregado",
+            completada: true,
             estadoMacroPedido: "FINALIZAR_PEDIDO",
             fechaFinalizacion: ahora,
             ultimaActualizacion: ahora,
@@ -435,32 +501,89 @@ async function ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal) {
         };
     });
 
-    await guardarRutaZonificada(actualizadas);
-    window.__CACHE_PARADAS_MACONDO__ = actualizadas;
+    const paradasPendientesRestantes = actualizadas.filter(
+        (p) => normalizarBase(p.contratoId || p.id) === idContratoNorm && !esParadaCerrada(p)
+    );
+    const esCierreDefinitivo = paradasPendientesRestantes.length === 0;
+
+    // Si aún quedan paradas pendientes, reiniciar el estado macro del contrato para la siguiente parada
+    const listaPersistir = esCierreDefinitivo
+        ? actualizadas
+        : actualizadas.map((p) => {
+              if (normalizarBase(p.contratoId || p.id) !== idContratoNorm) return p;
+              return {
+                  ...p,
+                  estadoMacroPedido: "TRASLADANDOSE",
+                  ultimaActualizacion: ahora
+              };
+          });
+
+    await guardarRutaZonificada(listaPersistir);
+    window.__CACHE_PARADAS_MACONDO__ = listaPersistir;
 
     try {
         const claveFb = sanitizarClaveFirebase(ctx.contratoId);
-        await actualizarRegistroFirebase("transito_pedidos", claveFb, {
-            estadoOperativo: "FINALIZADO",
-            faseActual: "ENTREGA_COMPLETADA",
-            tokenCierreValidado: evidenciaFinal.tokenValidado,
-            testigoOpticoEntrega: evidenciaFinal.hashSha256,
-            evidenciaEntrega: evidenciaEntregaObj,
-            gpsEntrega: evidenciaFinal.gpsEntrega,
-            verificacionTransferenciaBancaria: evidenciaFinal.verificacionTransferenciaBancaria,
-            handshakePgp: evidenciaFinal.resumenPgp || null,
-            fechaFinalizacion: ahora,
-            ultimaActualizacion: ahora
-        });
+        if (esCierreDefinitivo) {
+            await actualizarRegistroFirebase("transito_pedidos", claveFb, {
+                estadoOperativo: "FINALIZADO",
+                faseActual: "ENTREGA_COMPLETADA",
+                tokenCierreValidado: evidenciaFinal.tokenValidado,
+                testigoOpticoEntrega: evidenciaFinal.hashSha256,
+                evidenciaEntrega: evidenciaEntregaObj,
+                gpsEntrega: evidenciaFinal.gpsEntrega,
+                verificacionTransferenciaBancaria: evidenciaFinal.verificacionTransferenciaBancaria,
+                handshakePgp: evidenciaFinal.resumenPgp || null,
+                fechaFinalizacion: ahora,
+                ultimaActualizacion: ahora
+            });
+        } else {
+            const siguienteParada = paradasPendientesRestantes[0];
+            const remotoActual = await leerRegistroFirebase("transito_pedidos", claveFb);
+            const paradasAdicActualizadas = Array.isArray(remotoActual?.paradasAdicionales)
+                ? remotoActual.paradasAdicionales.map((p) => {
+                      if (coincideParada(p, paradaObjetivo)) {
+                          return {
+                              ...p,
+                              estado: "ENTREGADO",
+                              confirmadoPorDestinatario: true,
+                              fechaEntrega: ahora,
+                              tokenCierreValidado: evidenciaFinal.tokenValidado
+                          };
+                      }
+                      return p;
+                  })
+                : undefined;
+
+            const patchIntermedio = {
+                estadoOperativo: "TRASLADANDOSE",
+                faseActual: siguienteParada?.tipoParada || "ENTREGA_PARADA",
+                ultimaParadaCompletada: claveParadaObjetivo,
+                paradasRestantes: paradasPendientesRestantes.length,
+                evidenciaUltimaParada: evidenciaEntregaObj,
+                ultimaActualizacion: ahora
+            };
+            if (paradasAdicActualizadas) {
+                patchIntermedio.paradasAdicionales = paradasAdicActualizadas;
+            }
+            await actualizarRegistroFirebase("transito_pedidos", claveFb, patchIntermedio);
+        }
     } catch (err) {
         console.warn("⚠️ [MODO_PEDIDO_SYNC]: Cierre guardado en cola offline:", err);
     }
 
-    return evidenciaEntregaObj;
+    return {
+        evidenciaEntregaObj,
+        esCierreDefinitivo,
+        paradaCerradaId: claveParadaObjetivo,
+        siguienteParada: paradasPendientesRestantes[0] || null,
+        paradasRestantes: paradasPendientesRestantes.length
+    };
 }
 
 async function verificarConfirmacionDestinatario(ctx) {
-    const paradaLocal = ctx?.paradaEntrega || ctx?.paradaRecogida || null;
+    const paradaLocal = ctx?.paradaActiva || ctx?.paradaEntrega || ctx?.paradaRecogida || null;
+    const esIntermedia = esParadaIntermedia(paradaLocal);
+    const idParadaActual = obtenerClaveParadaExacta(paradaLocal);
     const mcnLocal = extraerCodigoMcnDeConfirmacion(paradaLocal?.confirmadoPor, paradaLocal);
 
     if (paradaLocal?.confirmadoPorDestinatario === true && mcnLocal) {
@@ -475,6 +598,24 @@ async function verificarConfirmacionDestinatario(ctx) {
     try {
         const claveFb = sanitizarClaveFirebase(ctx.contratoId);
         const remoto = await leerRegistroFirebase("transito_pedidos", claveFb);
+
+        if (esIntermedia && Array.isArray(remoto?.paradasAdicionales)) {
+            const pRemota = remoto.paradasAdicionales.find((p) => coincideParada(p, paradaLocal));
+            if (pRemota?.confirmadoPorDestinatario === true) {
+                const mcnRemoto = extraerCodigoMcnDeConfirmacion(pRemota.actaRecepcionDestinatario, pRemota) || mcnLocal;
+                return {
+                    ok: true,
+                    fuente: "FIREBASE_PARADA",
+                    confirmadoPor: pRemota.actaRecepcionDestinatario || null,
+                    receptorCodigoMcn: mcnRemoto
+                };
+            }
+            return {
+                ok: false,
+                error: `CIERRE ESTRICTO BLOQUEADO: Esperando confirmación del destinatario de la parada ${idParadaActual} en su PWA.`
+            };
+        }
+
         if (remoto?.confirmadoPorDestinatario === true) {
             const mcnRemoto = extraerCodigoMcnDeConfirmacion(remoto.confirmadoPor, remoto) || mcnLocal;
             if (!mcnRemoto) {
@@ -600,14 +741,14 @@ export async function confirmarFinalizacionConPGPYFoto() {
     if (btnCerrar) {
         btnCerrar.disabled = true;
         btnCerrar.style.opacity = "0.6";
-        btnCerrar.textContent = "⏳ SELLANDO Y ARCHIVANDO...";
+        btnCerrar.textContent = "⏳ SELLANDO Y VERIFICANDO PARADA...";
     }
 
     try {
         if (feedbackEl) {
             feedbackEl.style.display = "block";
             feedbackEl.style.color = "#00e5ff";
-            feedbackEl.textContent = "🔐 Sellando entrega con GPS, SHA-256, Magnet P2P y firma PGP...";
+            feedbackEl.textContent = "🔐 Sellando parada con GPS, SHA-256, Magnet P2P y firma PGP...";
         }
 
         if (navigator.userActivation?.hasBeenActive && typeof navigator.vibrate === "function") {
@@ -623,7 +764,7 @@ export async function confirmarFinalizacionConPGPYFoto() {
                 hashSha256: evidencia.hashSha256
             });
 
-        const gpsEntrega = await obtenerGpsValidoSeguro(ctx.paradaEntrega);
+        const gpsEntrega = await obtenerGpsValidoSeguro(ctx.paradaActiva || ctx.paradaEntrega);
         const evidenciaFinal = {
             contratoId: ctx.contratoId,
             tokenValidado: validacion.tokenValidado,
@@ -640,42 +781,76 @@ export async function confirmarFinalizacionConPGPYFoto() {
             receptorCodigoMcn: verifDestinatario.receptorCodigoMcn || ""
         };
 
-        const evidenciaEntregaObj = await ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal);
-
-        let liquidacionEjecutada = false;
-        if (typeof window.liquidarEntregaEnAsfalto === "function") {
-            await window.liquidarEntregaEnAsfalto(ctx.contratoId, evidenciaFinal);
-            liquidacionEjecutada = true;
-        } else if (typeof window.completarRedencionContrato === "function") {
-            await window.completarRedencionContrato(ctx.contratoId, true);
-            liquidacionEjecutada = true;
-        }
+        const resultadoCierre = await ejecutarCierreContratoConEvidencia(ctx, evidenciaFinal);
+        const {
+            evidenciaEntregaObj,
+            esCierreDefinitivo,
+            paradaCerradaId,
+            siguienteParada,
+            paradasRestantes
+        } = resultadoCierre;
 
         limpiarEvidenciaContrato();
-        establecerModoForzadoManual(null);
 
-        if (!liquidacionEjecutada) {
+        if (esCierreDefinitivo) {
+            let liquidacionEjecutada = false;
+            if (typeof window.liquidarEntregaEnAsfalto === "function") {
+                await window.liquidarEntregaEnAsfalto(ctx.contratoId, evidenciaFinal);
+                liquidacionEjecutada = true;
+            } else if (typeof window.completarRedencionContrato === "function") {
+                await window.completarRedencionContrato(ctx.contratoId, true);
+                liquidacionEjecutada = true;
+            }
+
+            establecerModoForzadoManual(null);
+
+            if (!liquidacionEjecutada) {
+                if (typeof window.refrescarConsolaOperacionesUI === "function") {
+                    await window.refrescarConsolaOperacionesUI();
+                }
+                await window.sincronizarBarraInferiorMapa?.();
+            }
+
+            window.cerrarModalModoPedido?.();
+
+            if (typeof window.mostrarAvisoProceso === "function") {
+                window.mostrarAvisoProceso({
+                    id: "cierre-pgp-ok",
+                    titulo: "Entrega Sellada",
+                    mensaje: `Pedido ${ctx.contratoId} cerrado con Token PGP y Testigo Óptico (${evidenciaFinal.hashSha256.slice(0, 19)}...).`,
+                    estado: "exito",
+                    progreso: 100
+                });
+                window.cerrarAvisoProceso?.("cierre-pgp-ok", 3000);
+            }
+        } else {
+            // Cierre parcial multi-parada: avanzar HUD y mapa hacia la siguiente parada
+            if (siguienteParada && typeof window.trazarRutaNavegacionInternaGPS === "function") {
+                window.trazarRutaNavegacionInternaGPS(siguienteParada, true);
+            }
             if (typeof window.refrescarConsolaOperacionesUI === "function") {
                 await window.refrescarConsolaOperacionesUI();
             }
             await window.sincronizarBarraInferiorMapa?.();
-        }
+            window.cerrarModalModoPedido?.();
 
-        window.cerrarModalModoPedido?.();
-
-        if (typeof window.mostrarAvisoProceso === "function") {
-            window.mostrarAvisoProceso({
-                id: "cierre-pgp-ok",
-                titulo: "Entrega Sellada",
-                mensaje: `Pedido ${ctx.contratoId} cerrado con Token PGP y Testigo Óptico (${evidenciaFinal.hashSha256.slice(0, 19)}...).`,
-                estado: "exito",
-                progreso: 100
-            });
-            window.cerrarAvisoProceso?.("cierre-pgp-ok", 3000);
+            if (typeof window.mostrarAvisoProceso === "function") {
+                window.mostrarAvisoProceso({
+                    id: "cierre-parada-parcial-ok",
+                    titulo: "Parada Completada",
+                    mensaje: `Parada ${paradaCerradaId} sellada. Quedan ${paradasRestantes} parada(s) pendiente(s) rumbo a: ${siguienteParada?.direccion || "siguiente punto"}.`,
+                    estado: "exito",
+                    progreso: 100
+                });
+                window.cerrarAvisoProceso?.("cierre-parada-parcial-ok", 3500);
+            }
         }
 
         return {
             ok: true,
+            esCierreDefinitivo,
+            paradaCerradaId,
+            paradasRestantes,
             contratoId: ctx.contratoId,
             tokenValidado: evidenciaFinal.tokenValidado,
             verificadoContraServidor: evidenciaFinal.verificadoContraServidor,

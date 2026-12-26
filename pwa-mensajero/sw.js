@@ -4,7 +4,7 @@
  * Arquitectura: Precache Core Completo + WoT Keyserver + P2P Modular + Bypass RTDB/OSRM
  */
 const CACHE_PREFIX = "pwa-mensajero-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.7.6`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.7.15`;
 const PRECACHE_TIMEOUT_MS = 20000;
 const ALLOWED_CDN_HOSTS = new Set(["cdnjs.cloudflare.com", "cdn.jsdelivr.net", "unpkg.com"]);
 
@@ -335,6 +335,76 @@ self.addEventListener("fetch", (event) => {
                         })
                 )
             );
+        })
+    );
+});
+// =============================================================================
+// WEB PUSH: NOTIFICACIONES EN SEGUNDO PLANO (CON PWA CERRADA O MINIMIZADA)
+// =============================================================================
+
+self.addEventListener("push", (event) => {
+    let data = {
+        titulo: "Nuevo pedido disponible",
+        cuerpo: "Hay un contrato en el pool de Macondo.",
+        pedidoId: "",
+        url: "./index2.html"
+    };
+
+    if (event.data) {
+        try {
+            data = { ...data, ...event.data.json() };
+        } catch {
+            data.cuerpo = event.data.text() || data.cuerpo;
+        }
+    }
+
+    const opciones = {
+        body: data.cuerpo,
+        icon: "./assets/icon-192.png", // Ajusta a la ruta real de tu icono
+        badge: "./assets/icon-192.png",
+        vibrate: [250, 120, 250, 120, 400],
+        tag: data.pedidoId ? `macondo-pedido-${data.pedidoId}` : "macondo-nuevo-pedido",
+        renotify: true,
+        requireInteraction: true, // Mantiene visible la notificación hasta que el mensajero actúe
+        data: {
+            url: data.url || "./index2.html",
+            pedidoId: data.pedidoId || ""
+        },
+        actions: [
+            { action: "ver", title: "Ver pedido" },
+            { action: "ignorar", title: "Más tarde" }
+        ]
+    };
+
+    event.waitUntil(self.registration.showNotification(data.titulo, opciones));
+});
+
+self.addEventListener("notificationclick", (event) => {
+    event.notification.close();
+
+    if (event.action === "ignorar") return;
+
+    const { url, pedidoId } = event.notification.data || {};
+    const urlDestino = pedidoId
+        ? `${url || "./index2.html"}?abrirPedido=${encodeURIComponent(pedidoId)}`
+        : (url || "./index2.html");
+
+    event.waitUntil(
+        clients.matchAll({ type: "window", includeUncontrolled: true }).then((ventanas) => {
+            // Si la PWA ya está abierta en segundo plano, la enfoca y le avisa
+            for (const ventana of ventanas) {
+                if (ventana.url.includes("pwa-mensajero") && "focus" in ventana) {
+                    ventana.postMessage({
+                        type: "ABRIR_MODAL_PEDIDO",
+                        pedidoId
+                    });
+                    return ventana.focus();
+                }
+            }
+            // Si estaba cerrada, la abre en el pedido
+            if (clients.openWindow) {
+                return clients.openWindow(urlDestino);
+            }
         })
     );
 });

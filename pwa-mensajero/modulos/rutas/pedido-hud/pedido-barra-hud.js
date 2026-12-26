@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - BARRA INFERIOR HUD Y CONTROL DE ESTADOS OPERATIVOS
  * Ubicación: pwa-mensajero/modulos/rutas/pedido-hud/pedido-barra-hud.js
- * Estado: Prioridad exclusiva a MODO PEDIDO (Shopper / Exprés). Modo Ruta pausado.
+ * Estado: Prioridad exclusiva a MODO PEDIDO (Shopper / Exprés Multi-parada). Modo Ruta pausado.
  */
 
 import { obtenerParadasGuardadas, guardarRutaZonificada } from "../../mensajero-persistencia.js";
@@ -12,11 +12,7 @@ import {
     obtenerContextoPedidoActivo,
     establecerModoForzadoManual
 } from "./pedido-contexto.js";
-import {
-    inyectarEstilosYModalPedido,
-    abrirModalModoPedido,
-    refrescarModalModoPedido
-} from "./pedido-modal-ui.js";
+import { inyectarEstilosYModalPedido, abrirModalModoPedido, refrescarModalModoPedido } from "./pedido-modal-ui.js";
 import { confirmarFinalizacionConPGPYFoto } from "./pedido-cierre-crypto.js";
 import {
     esPedidoConChecklistShopper,
@@ -32,7 +28,13 @@ function normalizarIdBase(valor) {
     return String(valor || "")
         .trim()
         .replace(/^#+/, "")
-        .replace(/-(INICIO|FINAL)$/i, "")
+        .replace(/-(INICIO|FINAL|REC|ENT|RET|RETORNO|P\d+)$/i, "")
+        .toUpperCase();
+}
+
+function obtenerIdParadaExacto(p) {
+    return String(p?.id || p?.idParada || p?.ssc || p?.scc || "")
+        .trim()
         .toUpperCase();
 }
 
@@ -56,10 +58,22 @@ function ocultarBarraRutaPausada(bloqueRuta) {
     bloqueRuta.setAttribute("aria-hidden", "true");
 }
 
+function actualizarBarraProgresoRuta(porcentaje) {
+    const pct = Math.min(100, Math.max(0, Math.round(Number(porcentaje) || 0)));
+    const barraProgreso = document.getElementById("hud-pedido-progreso-barra");
+    if (barraProgreso) {
+        barraProgreso.style.width = `${pct}%`;
+        barraProgreso.style.transition = "width 280ms ease";
+        barraProgreso.setAttribute("aria-valuenow", String(pct));
+    }
+}
+
 function aplicarEstadoStandbyBarraPedido(elTitulo, btnPrincipal, btnLlamar) {
     if (elTitulo) {
         elTitulo.textContent = "[SIN PEDIDO ACTIVO] • Esperando servicio Shopper / Exprés";
     }
+
+    actualizarBarraProgresoRuta(0);
 
     document.querySelectorAll("#hud-pedido-stepper .hud-step-pill").forEach((pill) => {
         pill.classList.remove("completado", "activo");
@@ -99,7 +113,7 @@ export async function sincronizarBarraInferiorMapa() {
             ocultarBarraRutaPausada(bloqueRuta);
             if (!bloquePedido) break;
 
-            // Modo Ruta pausado y por desarrollar: operar siempre en Modo Pedido
+            // Modo Ruta (bodegas) pausado: operar siempre en Modo Pedido
             window.modoOperacionMapa = "pedido";
             establecerModoForzadoManual?.("pedido");
 
@@ -133,15 +147,38 @@ export async function sincronizarBarraInferiorMapa() {
                 ? resumirChecklistShopper(obtenerTareasShopperNormalizadas(paradaShopper))
                 : null;
 
+            // --- PROGRESO REAL DE LA RUTA POR PARADAS ---
+            const todasParadas = (await obtenerParadasGuardadas()) || window.__CACHE_PARADAS_MACONDO__ || [];
+            const contratoBaseNorm = normalizarIdBase(ctx.contratoId);
+            const paradasContrato = todasParadas.filter(
+                (p) => normalizarIdBase(p.contratoId || p.id) === contratoBaseNorm
+            );
+            const totalParadas = paradasContrato.length || 1;
+            const completadas = paradasContrato.filter((p) =>
+                ["FINALIZADO", "ENTREGADO", "NOVEDAD"].includes(String(p.estado || "").toUpperCase())
+            ).length;
+            const porcentajeRuta = Math.round((completadas / totalParadas) * 100);
+
             if (elTitulo) {
-                elTitulo.textContent = `[PEDIDO ${ctx.contratoId}] • ${metaActual.desc}`;
+                const paradaActualNum = Math.min(completadas + 1, totalParadas);
+                elTitulo.textContent =
+                    totalParadas > 1
+                        ? `[PEDIDO ${ctx.contratoId}] • Parada ${paradaActualNum}/${totalParadas} (${porcentajeRuta}%) • ${metaActual.desc}`
+                        : `[PEDIDO ${ctx.contratoId}] • ${metaActual.desc}`;
             }
 
+            actualizarBarraProgresoRuta(porcentajeRuta);
+
+            // --- ACTUALIZAR PÍLDORAS DEL STEPPER ---
             document.querySelectorAll("#hud-pedido-stepper .hud-step-pill").forEach((pill, idx) => {
-                pill.disabled = false;
-                pill.classList.toggle("completado", idx < idxSeguro);
-                pill.classList.toggle("activo", idx === idxSeguro);
-                pill.classList.toggle("bloqueado", idx > idxSeguro + 1);
+                const completado = idx < idxSeguro;
+                const activo = idx === idxSeguro;
+                const bloqueado = idx > idxSeguro + 1;
+
+                pill.classList.toggle("completado", completado);
+                pill.classList.toggle("activo", activo);
+                pill.classList.toggle("bloqueado", bloqueado);
+                pill.disabled = bloqueado;
             });
 
             if (btnPrincipal) {
@@ -182,9 +219,7 @@ export async function ejecutarLlamadaContactoActivo(event) {
     }
 
     const esFaseRecogida = ctx.estadoMacro === "EN_RUTA" || ctx.estadoMacro === "RECOGIENDO";
-    const parada = esFaseRecogida
-        ? ctx.paradaRecogida || ctx.paradaActiva
-        : ctx.paradaEntrega || ctx.paradaActiva;
+    const parada = esFaseRecogida ? ctx.paradaRecogida || ctx.paradaActiva : ctx.paradaEntrega || ctx.paradaActiva;
 
     const telLimpio = resolverTelefonoParada(parada, esFaseRecogida);
     if (!telLimpio) {
@@ -227,7 +262,6 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
         const abrirModalEnriquecido = window.abrirModalModoPedido || abrirModalModoPedido;
         const refrescarModalEnriquecido = window.refrescarModalModoPedido || refrescarModalModoPedido;
 
-        // Si ya está en RECOGIENDO con checklist Shopper pendiente y toca el botón principal sin paso específico
         if (!nuevoEstadoObjetivo && ctx.estadoMacro === "RECOGIENDO" && esShopper) {
             const resumen = resumirChecklistShopper(obtenerTareasShopperNormalizadas(paradaShopper));
             if (!resumen.todoRevisado) {
@@ -241,7 +275,6 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
             const idxObjetivo = ESTADOS_PEDIDO_FLUJO.findIndex((e) => e.id === nuevoEstadoObjetivo);
             if (idxObjetivo < 0) return false;
 
-            // Etapa ya activa: operación idempotente (abre/refresca modal sin revalidar geocerca ni reescribir BD)
             if (idxObjetivo === idxActual) {
                 if (nuevoEstadoObjetivo === "FINALIZAR_PEDIDO" || (nuevoEstadoObjetivo === "RECOGIENDO" && esShopper)) {
                     await abrirModalEnriquecido();
@@ -251,7 +284,6 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
                 return true;
             }
 
-            // Evita retroceso accidental sobre etapas ya cerradas
             if (idxObjetivo < idxActual) {
                 emitirAvisoHUD(
                     "etapa-ya-completada-hud",
@@ -281,11 +313,15 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
                     : "EJECUTAR_CIERRE";
         }
 
+        const paradaDestinoObjetivo = ctx.paradaEntrega || ctx.paradaActiva;
+        const idRecogidaObjetivo = obtenerIdParadaExacto(ctx.paradaRecogida);
+        const idEntregaObjetivo = obtenerIdParadaExacto(paradaDestinoObjetivo);
+
         if (
             (siguienteEstado === "RECOGIENDO" || siguienteEstado === "LLEGANDO") &&
             typeof window.validarGeocercaYNotificarPresencia === "function"
         ) {
-            const paradaPunto = siguienteEstado === "RECOGIENDO" ? ctx.paradaRecogida : ctx.paradaEntrega;
+            const paradaPunto = siguienteEstado === "RECOGIENDO" ? ctx.paradaRecogida : paradaDestinoObjetivo;
             const checkPresencia = await window.validarGeocercaYNotificarPresencia(paradaPunto, siguienteEstado);
             if (!checkPresencia?.ok) return false;
         }
@@ -312,33 +348,61 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
             const base = normalizarIdBase(p.contratoId || p.id);
             if (base !== contratoBaseNorm) return p;
 
+            const idParada = obtenerIdParadaExacto(p);
+            const esRecogida = p.tipoParada === "RECOGIDA" || (idRecogidaObjetivo && idParada === idRecogidaObjetivo);
+            const esEntregaObjetivo = idEntregaObjetivo && idParada === idEntregaObjetivo;
+
             if (siguienteEstado === "EN_RUTA") {
-                return p.tipoParada === "RECOGIDA"
+                return esRecogida
                     ? { ...p, estado: "EN_CAMINO", estadoMacroPedido: "EN_RUTA", ultimaActualizacion: ahora }
                     : { ...p, estadoMacroPedido: "EN_RUTA" };
             }
             if (siguienteEstado === "RECOGIENDO") {
-                return p.tipoParada === "RECOGIDA"
+                return esRecogida
                     ? { ...p, estado: "LLEGADO", estadoMacroPedido: "RECOGIENDO", ultimaActualizacion: ahora }
                     : { ...p, estadoMacroPedido: "RECOGIENDO" };
             }
             if (siguienteEstado === "TRASLADANDOSE") {
-                if (p.tipoParada === "RECOGIDA") {
-                    return { ...p, estado: "FINALIZADO", estadoMacroPedido: "TRASLADANDOSE", ultimaActualizacion: ahora };
+                if (esRecogida) {
+                    return {
+                        ...p,
+                        estado: "FINALIZADO",
+                        estadoMacroPedido: "TRASLADANDOSE",
+                        ultimaActualizacion: ahora
+                    };
                 }
-                return { ...p, estado: "EN_CAMINO", estadoMacroPedido: "TRASLADANDOSE", ultimaActualizacion: ahora };
+                if (esEntregaObjetivo) {
+                    return {
+                        ...p,
+                        estado: "EN_CAMINO",
+                        estadoMacroPedido: "TRASLADANDOSE",
+                        ultimaActualizacion: ahora
+                    };
+                }
+                return { ...p, estadoMacroPedido: "TRASLADANDOSE" };
             }
             if (siguienteEstado === "LLEGANDO") {
-                if (p.tipoParada === "RECOGIDA") {
+                if (esRecogida) {
                     return { ...p, estado: "FINALIZADO", estadoMacroPedido: "LLEGANDO" };
                 }
-                return { ...p, estado: "LLEGADO", estadoMacroPedido: "LLEGANDO", ultimaActualizacion: ahora };
+                if (esEntregaObjetivo) {
+                    return { ...p, estado: "LLEGADO", estadoMacroPedido: "LLEGANDO", ultimaActualizacion: ahora };
+                }
+                return { ...p, estadoMacroPedido: "LLEGANDO" };
             }
             if (siguienteEstado === "FINALIZAR_PEDIDO") {
-                if (p.tipoParada === "RECOGIDA") {
+                if (esRecogida) {
                     return { ...p, estado: "FINALIZADO", estadoMacroPedido: "FINALIZAR_PEDIDO" };
                 }
-                return { ...p, estado: "LLEGADO", estadoMacroPedido: "FINALIZAR_PEDIDO", ultimaActualizacion: ahora };
+                if (esEntregaObjetivo) {
+                    return {
+                        ...p,
+                        estado: "LLEGADO",
+                        estadoMacroPedido: "FINALIZAR_PEDIDO",
+                        ultimaActualizacion: ahora
+                    };
+                }
+                return { ...p, estadoMacroPedido: "FINALIZAR_PEDIDO" };
             }
             return p;
         });
@@ -358,10 +422,10 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
 
         if (
             siguienteEstado === "TRASLADANDOSE" &&
-            ctx.paradaEntrega &&
+            paradaDestinoObjetivo &&
             typeof window.trazarRutaNavegacionInternaGPS === "function"
         ) {
-            window.trazarRutaNavegacionInternaGPS(ctx.paradaEntrega, true);
+            window.trazarRutaNavegacionInternaGPS(paradaDestinoObjetivo, true);
         }
 
         if (typeof window.refrescarConsolaOperacionesUI === "function") {
@@ -382,7 +446,6 @@ export async function avanzarEstadoPedidoHUD(nuevoEstadoObjetivo = null) {
 }
 
 export async function alternarModoRutaPedido() {
-    // Modo ruta pausado y por desarrollar: mantener siempre modo pedido
     establecerModoForzadoManual?.("pedido");
     window.modoOperacionMapa = "pedido";
 

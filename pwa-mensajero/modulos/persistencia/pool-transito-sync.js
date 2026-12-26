@@ -63,7 +63,7 @@ export { validarGeocercaYNotificarPresencia };
 // =============================================================================
 
 // Cambiar a false cuando el cierre multi-parada esté listo en pwa-mensajero
-const PAUSAR_RUTA_EXPRES_MULTIPARADA = true;
+const PAUSAR_RUTA_EXPRES_MULTIPARADA = false;
 
 function esServicioRutaNoImplementado(lote) {
     if (!lote || typeof lote !== "object") return false;

@@ -1,7 +1,7 @@
 /**
  * PROTOCOLO MACONDO - ORQUESTADOR PRINCIPAL DE MARCADORES (LEAFLET + OSM)
  * Ubicación: pwa-mensajero/modulos/mapa/mapa-marcadores.js
- * Arquitectura: Leaflet L.marker / L.divIcon / Orbital UI / External Nav (OpenStreetMap & Waze)
+ * Soporta fusión visual de pin dual (01↺05) cuando el retorno coincide con el origen.
  */
 
 import { crearIconoParadaCyberpunkSVG } from "./mapa-iconos.js";
@@ -19,6 +19,7 @@ import {
 
 const KEY_ULTIMA_PARADA = "macondo_ultima_parada_id";
 const ZOOM_MAXIMO_ENFOQUE = 16;
+const UMBRAL_SOLAPAMIENTO_METROS = 25;
 
 window.marcadoresRutaMensajero = window.marcadoresRutaMensajero || [];
 window.__MAPA_MARCADORES_LISTA__ = window.marcadoresRutaMensajero;
@@ -33,6 +34,19 @@ function escaparHTML(valor) {
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+}
+
+function distanciaMetros(a, b) {
+    if (!a || !b) return Infinity;
+    const R = 6371000;
+    const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+    const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+    const lat1 = (a.lat * Math.PI) / 180;
+    const lat2 = (b.lat * Math.PI) / 180;
+    const h =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
 }
 
 function notificarMarcadorUI(msg, tipo = "info") {
@@ -138,21 +152,10 @@ export function abrirNavegacionExterna(parada, proveedor = null) {
 
     document.body.appendChild(modal);
 
-    modal.querySelector("#btn-nav-ext-osm").onclick = () => {
-        modal.remove();
-        abrirApp("osm");
-    };
-    modal.querySelector("#btn-nav-ext-waze").onclick = () => {
-        modal.remove();
-        abrirApp("waze");
-    };
+    modal.querySelector("#btn-nav-ext-osm").onclick = () => { modal.remove(); abrirApp("osm"); };
+    modal.querySelector("#btn-nav-ext-waze").onclick = () => { modal.remove(); abrirApp("waze"); };
     const btnGeo = modal.querySelector("#btn-nav-ext-geo");
-    if (btnGeo) {
-        btnGeo.onclick = () => {
-            modal.remove();
-            abrirApp("geo");
-        };
-    }
+    if (btnGeo) btnGeo.onclick = () => { modal.remove(); abrirApp("geo"); };
     modal.querySelector("#btn-nav-ext-interna").onclick = () => {
         modal.remove();
         if (typeof window.trazarRutaNavegacionInternaGPS === "function") {
@@ -160,9 +163,7 @@ export function abrirNavegacionExterna(parada, proveedor = null) {
         }
     };
     modal.querySelector("#btn-nav-ext-cerrar").onclick = () => modal.remove();
-    modal.onclick = (ev) => {
-        if (ev.target === modal) modal.remove();
-    };
+    modal.onclick = (ev) => { if (ev.target === modal) modal.remove(); };
 }
 
 export function iniciarViajeNavegacionGPS(parada) {
@@ -182,13 +183,20 @@ export function mutarMarcadorPorId(idParada, nuevoEstado, causal = "") {
     const marker = window.marcadoresRutaMensajero.find(
         (m) =>
             compararIdsParada(m?.datosParada?.idParada, idParada) ||
-            compararIdsParada(m?.datosParada?.sscParada, idParada)
+            compararIdsParada(m?.datosParada?.sscParada, idParada) ||
+            compararIdsParada(m?.datosParada?.idRetornoFusionado, idParada)
     );
 
     if (marker && typeof marker.setIcon === "function") {
         const sec = marker.datosParada?.consecutivoZona || marker.datosParada?.secuencia || 1;
         marker.datosParada.estado = nuevoEstado;
-        const nuevoIcono = crearIconoParadaCyberpunkSVG({ estado: nuevoEstado, secuencia: sec, causal });
+        const nuevoIcono = crearIconoParadaCyberpunkSVG({
+            estado: nuevoEstado,
+            secuencia: sec,
+            causal,
+            esRetornoDual: Boolean(marker.datosParada?.esRetornoDual),
+            etiqueta: marker.datosParada?.etiqueta || null
+        });
         marker.setIcon(construirLeafletDivIcon(nuevoIcono));
         console.log(`⚡ [MUTACION_PIN]: Marcador #${idParada} mutado a estado: ${nuevoEstado}`);
     }
@@ -214,6 +222,39 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
             return;
         }
 
+        // Detectar si el último punto coincide con el primero (Ida y Vuelta) para evitar solapamiento
+        const indicesFusionadosOmitir = new Set();
+        const fusionOrigenRetorno = new Map(); // idxOrigen -> { idxRetorno, paradaRetorno, seqRetorno }
+
+        if (listaPedidos.length >= 2) {
+            const firstIdx = listaPedidos.findIndex((p) => Boolean(obtenerCoordenadasValidasParada(p)));
+            let lastIdx = -1;
+            for (let i = listaPedidos.length - 1; i > firstIdx; i--) {
+                if (obtenerCoordenadasValidasParada(listaPedidos[i])) {
+                    lastIdx = i;
+                    break;
+                }
+            }
+            if (firstIdx !== -1 && lastIdx > firstIdx) {
+                const cFirst = obtenerCoordenadasValidasParada(listaPedidos[firstIdx]);
+                const cLast = obtenerCoordenadasValidasParada(listaPedidos[lastIdx]);
+                const dMetros = distanciaMetros(cFirst, cLast);
+                const tipoLast = String(listaPedidos[lastIdx]?.tipoParada || "").toUpperCase();
+                if (dMetros <= UMBRAL_SOLAPAMIENTO_METROS || tipoLast === "RETORNO") {
+                    const seqRet =
+                        listaPedidos[lastIdx].consecutivoZona ||
+                        listaPedidos[lastIdx].secuenciaZona ||
+                        lastIdx + 1;
+                    indicesFusionadosOmitir.add(lastIdx);
+                    fusionOrigenRetorno.set(firstIdx, {
+                        idxRetorno: lastIdx,
+                        paradaRetorno: listaPedidos[lastIdx],
+                        seqRetorno: seqRet
+                    });
+                }
+            }
+        }
+
         const puntosBounds = [];
         const marcadoresTemporales = [];
 
@@ -231,19 +272,31 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
         };
 
         for (let idx = 0; idx < listaPedidos.length; idx++) {
+            if (indicesFusionadosOmitir.has(idx)) continue;
+
             const pedido = listaPedidos[idx];
             if (!pedido) continue;
 
             const coords = obtenerCoordenadasValidasParada(pedido);
             if (!coords) continue;
 
+            const infoFusion = fusionOrigenRetorno.get(idx) || null;
+            const esRetornoDual = Boolean(infoFusion);
+            const esIndiceActivo =
+                idx === indiceActivo || (infoFusion && infoFusion.idxRetorno === indiceActivo);
+
             let estado = pedido.estado ? String(pedido.estado).toLowerCase() : "asignado";
-            if (idx === indiceActivo && estado !== "entregado" && estado !== "no-entregado") {
+            if (infoFusion && infoFusion.idxRetorno === indiceActivo) {
+                estado = String(infoFusion.paradaRetorno.estado || "en-camino").toLowerCase();
+            } else if (esIndiceActivo && estado !== "entregado" && estado !== "no-entregado") {
                 estado = "en-camino";
             }
 
             const zona = estandarizarZonaCanonica(obtenerZonaParadaCanonica(pedido));
             const sec = pedido.consecutivoZona || pedido.secuenciaZona || idx + 1;
+            const etiquetaDual = esRetornoDual
+                ? `${String(sec).padStart(2, "0")}↺${String(infoFusion.seqRetorno).padStart(2, "0")}`
+                : null;
             const idParada = String(pedido.id || pedido.ssc || `#PNT-${idx + 1}`).trim();
             const nombre = pedido.destinatario || pedido.cliente || "Cliente";
 
@@ -255,27 +308,48 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
 
             puntosBounds.push([coords.lat, coords.lng]);
 
-            const iconoCfg = crearIconoParadaCyberpunkSVG({ estado, secuencia: sec, causal: pedido.causal || "" });
+            const iconoCfg = crearIconoParadaCyberpunkSVG({
+                estado,
+                secuencia: sec,
+                causal: pedido.causal || "",
+                esRetornoDual,
+                etiqueta: etiquetaDual
+            });
+
+            const zIndexOffset = esIndiceActivo ? 1000 : esRetornoDual ? 800 : 200;
             const marker = L.marker([coords.lat, coords.lng], {
                 icon: construirLeafletDivIcon(iconoCfg),
-                title: `[${zona} - STOP #${sec}] ${nombre}`,
-                draggable: false
+                title: esRetornoDual
+                    ? `[${zona} - ${etiquetaDual}] Inicio y Retorno · ${nombre}`
+                    : `[${zona} - STOP #${sec}] ${nombre}`,
+                draggable: false,
+                zIndexOffset
             }).addTo(mapa);
 
             marker.datosParada = {
                 idParada,
                 sscParada: pedido.ssc || idParada,
+                idRetornoFusionado: infoFusion
+                    ? String(infoFusion.paradaRetorno.id || infoFusion.paradaRetorno.ssc || "").trim()
+                    : null,
+                esRetornoDual,
+                etiqueta: etiquetaDual,
                 secuencia: sec,
                 consecutivoZona: sec,
                 zona,
                 estado
             };
 
+            const cabeceraTooltip = esRetornoDual
+                ? `[<span style="color:#ffd166">${etiquetaDual}</span>] INICIO Y RETORNO · ${nombreSeguro}`
+                : `[<span style="color:#ff3366">${zonaSegura}</span> - STOP #${sec}] ${nombreSeguro}`;
+
             const templateInfo = `
                 <div style="background: #0d1117; color: #fff; padding: 10px; font-family: 'Fira Code', monospace; font-size: 0.78rem; border-radius: 6px; pointer-events: none;">
-                    <div style="color: #00e5ff; font-weight: bold; border-bottom: 1px solid #2d3748; padding-bottom: 2px;">[<span style="color:#ff3366">${zonaSegura}</span> - STOP #${sec}] ${nombreSeguro}</div>
+                    <div style="color: #00e5ff; font-weight: bold; border-bottom: 1px solid #2d3748; padding-bottom: 2px;">${cabeceraTooltip}</div>
                     <div><span style="color: #8af7b3;">📍 DIR:</span> ${dirSegura}</div>
                     <div><span style="color: #8af7b3;">📞 TEL:</span> ${telSeguro}</div>
+                    ${esRetornoDual ? `<div style="color: #ffd166;">↺ Mismo punto para recogida inicial y cierre</div>` : ""}
                     <div><span style="color: #ffb300;">⚡ ESTADO:</span> <strong style="text-transform: uppercase;">${estadoSeguro}</strong></div>
                 </div>`;
 
@@ -291,19 +365,21 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
                 if (e?.originalEvent) e.originalEvent.stopPropagation();
                 marker.closeTooltip();
 
-                try {
-                    localStorage.setItem(KEY_ULTIMA_PARADA, idParada);
-                } catch (_) {}
+                try { localStorage.setItem(KEY_ULTIMA_PARADA, idParada); } catch (_) {}
                 cerrarOverlayActivo();
 
                 const MenuClass = obtenerClaseMenuRadialOverlay();
                 if (MenuClass) {
                     const posActual = marker.getLatLng();
+                    const paradaOperativa =
+                        infoFusion && infoFusion.idxRetorno === indiceActivo
+                            ? infoFusion.paradaRetorno
+                            : pedido;
 
                     window.overlayMenuActivo = new MenuClass(
                         posActual,
                         {
-                            onEdit: () => window.cargarEdicionDesdePin(pedido),
+                            onEdit: () => window.cargarEdicionDesdePin(paradaOperativa),
                             onSequence: () => {
                                 if (typeof window.reordenarParadaManual === "function") {
                                     window.reordenarParadaManual(idParada, -1, zona);
@@ -314,7 +390,7 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
                             onMove: () =>
                                 activarArrastreMarcador(
                                     marker,
-                                    pedido,
+                                    paradaOperativa,
                                     geocodificarInversaGratis,
                                     (datosActualizados, coordsNuevas) => {
                                         ejecutarPostActualizacion(datosActualizados);
@@ -322,7 +398,7 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
                                         const paradaRef =
                                             datosActualizados && !Array.isArray(datosActualizados)
                                                 ? datosActualizados
-                                                : pedido;
+                                                : paradaOperativa;
                                         if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) {
                                             abrirModalSugerirUbicacion(paradaRef, {
                                                 lat: Number(ll.lat),
@@ -333,9 +409,9 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
                                 ),
                             onSuggestLocation: (paradaSel, posSel) => {
                                 const ll = marker.getLatLng() || posSel || posActual;
-                                abrirModalSugerirUbicacion(paradaSel || pedido, ll);
+                                abrirModalSugerirUbicacion(paradaSel || paradaOperativa, ll);
                             },
-                            onCall: () => window.iniciarLlamadaAndroid(pedido.telefono || pedido.tel),
+                            onCall: () => window.iniciarLlamadaAndroid(paradaOperativa.telefono || paradaOperativa.tel),
                             onDelete: () => eliminarParadaProceso(marker, idParada, ejecutarPostActualizacion),
                             onCopyGPS: () => {
                                 const ll = marker.getLatLng();
@@ -349,10 +425,10 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
                                         .catch(() => {});
                                 }
                             },
-                            onReport: () => abrirModalGestionParada(pedido, sec),
-                            onExternalNav: () => abrirNavegacionExterna(pedido)
+                            onReport: () => abrirModalGestionParada(paradaOperativa, sec),
+                            onExternalNav: () => abrirNavegacionExterna(paradaOperativa)
                         },
-                        { parada: pedido, modo: "pedido" }
+                        { parada: paradaOperativa, modo: "pedido" }
                     );
 
                     if (typeof window.overlayMenuActivo.addTo === "function") {
@@ -369,9 +445,14 @@ export async function renderizarMarcadoresInteractivos(listaPedidos, indiceActiv
         window.marcadoresRutaMensajero = marcadoresTemporales;
         window.__MAPA_MARCADORES_LISTA__ = marcadoresTemporales;
 
+        // Trazar siempre las polilíneas de la ruta inmediatamente después de pintar pines
+        if (typeof window.trazarPolilineaRuta === "function") {
+            window.trazarPolilineaRuta(listaPedidos, null, mapa);
+        }
+
         if (puntosBounds.length > 0) {
             mapa.fitBounds(L.latLngBounds(puntosBounds), {
-                padding: [40, 40],
+                padding: [44, 44],
                 maxZoom: ZOOM_MAXIMO_ENFOQUE
             });
         }

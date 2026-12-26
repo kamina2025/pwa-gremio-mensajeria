@@ -6,6 +6,7 @@
 import { reportarNovedadTerritorial } from "../../../../shared/novedad-direccion-sync.js";
 
 const FIREBASE_DB_URL = "https://gremio-mensajeria-6afd2-default-rtdb.firebaseio.com";
+const MAX_ESPERA_MS = 15 * 60 * 1000;
 
 let timerEsperaAprobacion = null;
 
@@ -57,10 +58,13 @@ function ocultarBannerEspera(delayMs = 4000) {
     }, delayMs);
 }
 
-/**
- * Abre el modal compacto para sugerir nueva ubicación al remitente o destinatario.
- * La tarifa nueva se pre-calcula en shared/novedad-direccion-sync.js antes de notificar al cliente.
- */
+export function detenerEscuchaAprobacionUbicacion() {
+    if (timerEsperaAprobacion) {
+        clearInterval(timerEsperaAprobacion);
+        timerEsperaAprobacion = null;
+    }
+}
+
 export function abrirModalSugerirUbicacion(parada, coordsSugeridas = null) {
     document.getElementById("modal-sugerir-ubicacion")?.remove();
 
@@ -203,16 +207,24 @@ export function abrirModalSugerirUbicacion(parada, coordsSugeridas = null) {
     });
 }
 
-/**
- * Escucha la respuesta del remitente/destinatario para esa propuesta específica
- * sin sobrescribir la liquidación aprobada en Firebase.
- */
 export function iniciarEscuchaAprobacionUbicacion(contratoId, puntoAfectado, creadoMsEsperado = null) {
-    if (timerEsperaAprobacion) clearInterval(timerEsperaAprobacion);
+    detenerEscuchaAprobacionUbicacion();
     const clave = normalizarClaveContrato(contratoId);
     if (!clave) return;
 
+    const inicioMs = Date.now();
+
     timerEsperaAprobacion = setInterval(async () => {
+        if (Date.now() - inicioMs > MAX_ESPERA_MS) {
+            detenerEscuchaAprobacionUbicacion();
+            mostrarBannerEspera(
+                `⏱️ Tiempo de espera agotado para ${contratoId}. Puedes reenviar la propuesta si el cliente no ha respondido.`,
+                "rechazado"
+            );
+            ocultarBannerEspera(6000);
+            return;
+        }
+
         try {
             const resp = await fetch(`${FIREBASE_DB_URL}/transito_pedidos/${clave}.json`, { cache: "no-store" });
             if (!resp.ok) return;
@@ -225,8 +237,7 @@ export function iniciarEscuchaAprobacionUbicacion(contratoId, puntoAfectado, cre
             }
 
             if (nov.estado === "RECHAZADO") {
-                clearInterval(timerEsperaAprobacion);
-                timerEsperaAprobacion = null;
+                detenerEscuchaAprobacionUbicacion();
                 mostrarBannerEspera(
                     "❌ El cliente rechazó la ubicación y tarifa sugerida. Mantén el punto original.",
                     "rechazado"
@@ -236,8 +247,7 @@ export function iniciarEscuchaAprobacionUbicacion(contratoId, puntoAfectado, cre
             }
 
             if (nov.estado === "APROBADO" && nov.nuevasCoords) {
-                clearInterval(timerEsperaAprobacion);
-                timerEsperaAprobacion = null;
+                detenerEscuchaAprobacionUbicacion();
 
                 const liqFinal = pedido.liquidacion || nov.liquidacionFinal || nov.liquidacionPropuesta || null;
                 const rec = nov.recompensaAcreditada;
@@ -267,3 +277,4 @@ export function iniciarEscuchaAprobacionUbicacion(contratoId, puntoAfectado, cre
 }
 
 window.abrirModalSugerirUbicacion = abrirModalSugerirUbicacion;
+window.detenerEscuchaAprobacionUbicacion = detenerEscuchaAprobacionUbicacion;

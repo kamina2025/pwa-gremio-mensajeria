@@ -1,12 +1,14 @@
 /**
  * PROTOCOLO MACONDO - SUBSISTEMA MAPA: TRAZADO, MINIRUTAS Y NAVEGACIÓN GPS (LEAFLET + OSRM)
  * Ubicación: pwa-mensajero/modulos/mapa/mapa-rutas.js
- * Arquitectura: Leaflet / OSRM Routing Client / Local-First / $0.00 COP
+ * Arquitectura: Fallback inmediato + Ruta vial real OSRM (Ida sólida verde / Retorno punteado ámbar)
  */
 
 import { estandarizarZonaCanonica, obtenerZonaParadaCanonica } from "./zonificacion/estandar-zonas.js";
 import { obtenerCoordenadasValidasParada, esCoordenadaValida } from "./utils/mapa-coordenadas.js";
 
+const COLOR_IDA_VIAL = "#00ff88";
+const COLOR_RETORNO_VIAL = "#ffd166";
 const COLOR_CONECTOR_INTERGRUPAL = "#d2a8ff";
 const OSRM_TIMEOUT_MS = 4500;
 const ESTADOS_CERRADOS = new Set([
@@ -25,6 +27,7 @@ let polylineVialNavegacion = null;
 let animacionPasoId = null;
 let offsetBarberPoleActual = 0;
 let osrmAbortController = null;
+let osrmSecuenciaAbortController = null;
 
 const polilineasCache = {
     tramoActivo: null,
@@ -66,11 +69,24 @@ const esParadaPendiente = (p) => {
     return !ESTADOS_CERRADOS.has(estadoActual);
 };
 
+function distanciaMetros(a, b) {
+    if (!a || !b) return Infinity;
+    const R = 6371000;
+    const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+    const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+    const lat1 = (a.lat * Math.PI) / 180;
+    const lat2 = (b.lat * Math.PI) / 180;
+    const h =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+}
+
 function agruparParadasPorCluster(listaParadas = []) {
     const clustersMap = new Map();
     listaParadas.forEach((parada, idx) => {
         if (!parada) return;
-        const grupoKey = parada.grupoId || `GRUPO-${String(Math.ceil((idx + 1) / 4)).padStart(2, "0")}`;
+        const grupoKey = parada.grupoId || "GRUPO-UNICO";
         if (!clustersMap.has(grupoKey)) clustersMap.set(grupoKey, []);
         clustersMap.get(grupoKey).push(parada);
     });
@@ -119,7 +135,6 @@ function iniciarAnimacionBarberPole(polyline) {
             animacionPasoId = null;
             return;
         }
-
         const deltaMs = ahora - ultimoTimestamp;
         if (deltaMs >= 33) {
             ultimoTimestamp = ahora;
@@ -128,7 +143,6 @@ function iniciarAnimacionBarberPole(polyline) {
                 polyline._path.style.strokeDashoffset = `${offsetBarberPoleActual.toFixed(1)}px`;
             }
         }
-
         animacionPasoId = requestAnimationFrame(pasoAnimacion);
     }
 
@@ -149,15 +163,12 @@ function decodificarPolylineOSRM(str, precision = 5) {
     let lat = 0;
     let lng = 0;
     const coordinates = [];
-    let shift = 0;
-    let result = 0;
-    let byte = null;
     const factor = Math.pow(10, precision);
 
     while (index < str.length) {
-        byte = null;
-        shift = 0;
-        result = 0;
+        let byte = null;
+        let shift = 0;
+        let result = 0;
         do {
             byte = str.charCodeAt(index++) - 63;
             result |= (byte & 0x1f) << shift;
@@ -179,16 +190,25 @@ function decodificarPolylineOSRM(str, precision = 5) {
     return coordinates;
 }
 
+async function obtenerTramoVialOSRM(listaCoords = [], signal = null) {
+    if (!Array.isArray(listaCoords) || listaCoords.length < 2) return [];
+    const query = listaCoords.map((c) => `${c.lng},${c.lat}`).join(";");
+    const url = `https://router.project-osrm.org/route/v1/driving/${query}?overview=full&geometries=polyline`;
+    const resp = await fetch(url, { signal });
+    if (!resp.ok) throw new Error(`HTTP Error OSRM: ${resp.status}`);
+    const data = await resp.json();
+    const geom = data.routes?.[0]?.geometry;
+    if (!geom) return [];
+    return decodificarPolylineOSRM(geom);
+}
+
 async function obtenerPuntosRutaCalle(origen, destino) {
     if (!origen || !destino) return [];
-
     if (Math.abs(origen.lat - destino.lat) < 0.00005 && Math.abs(origen.lng - destino.lng) < 0.00005) {
         return [origen, destino];
     }
 
-    if (osrmAbortController) {
-        osrmAbortController.abort();
-    }
+    if (osrmAbortController) osrmAbortController.abort();
     const controllerActual = new AbortController();
     osrmAbortController = controllerActual;
 
@@ -199,25 +219,14 @@ async function obtenerPuntosRutaCalle(origen, destino) {
     }, OSRM_TIMEOUT_MS);
 
     try {
-        const url = `https://router.project-osrm.org/route/v1/driving/${origen.lng},${origen.lat};${destino.lng},${destino.lat}?overview=full&geometries=polyline`;
-        const resp = await fetch(url, { signal: controllerActual.signal });
-        if (!resp.ok) throw new Error(`HTTP Error OSRM: ${resp.status}`);
-
-        const data = await resp.json();
-        if (data.routes && data.routes.length > 0 && data.routes[0].geometry) {
-            const puntosViales = decodificarPolylineOSRM(data.routes[0].geometry);
-            if (puntosViales.length > 0) return puntosViales;
-        }
+        const puntosViales = await obtenerTramoVialOSRM([origen, destino], controllerActual.signal);
+        if (puntosViales.length > 0) return puntosViales;
     } catch (err) {
-        if (err.name === "AbortError" && !timeoutDisparado) {
-            return null;
-        }
+        if (err.name === "AbortError" && !timeoutDisparado) return null;
         console.warn("⚠️ [MAPA_RUTAS_OSRM]: Fallback vectorial directo local:", err.message || err);
     } finally {
         clearTimeout(timerId);
-        if (osrmAbortController === controllerActual) {
-            osrmAbortController = null;
-        }
+        if (osrmAbortController === controllerActual) osrmAbortController = null;
     }
 
     return [origen, destino];
@@ -246,6 +255,11 @@ export function limpiarRutaNavegacionGPS() {
 }
 
 export function limpiarRutaTrazada() {
+    if (osrmSecuenciaAbortController) {
+        osrmSecuenciaAbortController.abort();
+        osrmSecuenciaAbortController = null;
+    }
+
     removerCapaLeaflet(polilineasCache.tramoActivo);
     polilineasCache.tramoActivo = null;
 
@@ -294,83 +308,119 @@ export async function dibujarTrazadosSecuenciales(mapaInstancia, posUbicacionMen
     limpiarRutaTrazada();
 
     const nodosPendientesLineales = [];
-
     for (let gIdx = 0; gIdx < listaGruposParadas.length; gIdx++) {
-        const paradasPendientesEnGrupo = (listaGruposParadas[gIdx] || []).filter(esParadaPendiente);
-        paradasPendientesEnGrupo.forEach((parada) => {
-            nodosPendientesLineales.push({ parada, grupoIndex: gIdx });
+        const pendientesEnGrupo = (listaGruposParadas[gIdx] || []).filter(esParadaPendiente);
+        pendientesEnGrupo.forEach((parada) => {
+            const coord = extraerCoordenadaValida(parada);
+            if (coord) nodosPendientesLineales.push({ parada, coord, grupoIndex: gIdx });
         });
     }
 
-    if (nodosPendientesLineales.length > 0) {
-        let anclaOrigen = null;
-        const indexGrupoAncla = nodosPendientesLineales[0].grupoIndex;
-        const coordsMensajero = obtenerCoordenadasValidasParada(posUbicacionMensajero);
-
-        if (coordsMensajero) {
-            anclaOrigen = coordsMensajero;
-        } else {
-            let ultimaCompletada = null;
-            for (let gIdx = listaGruposParadas.length - 1; gIdx >= 0; gIdx--) {
-                const grupo = listaGruposParadas[gIdx] || [];
-                for (let i = grupo.length - 1; i >= 0; i--) {
-                    if (!esParadaPendiente(grupo[i])) {
-                        ultimaCompletada = grupo[i];
-                        break;
-                    }
-                }
-                if (ultimaCompletada) break;
-            }
-            if (ultimaCompletada) {
-                anclaOrigen = extraerCoordenadaValida(ultimaCompletada);
-            }
+    if (nodosPendientesLineales.length < 2) {
+        // Si solo queda 1 parada pendiente, intentar conectar desde el GPS del mensajero
+        const gps = extraerCoordenadaValida(posUbicacionMensajero);
+        if (nodosPendientesLineales.length === 1 && gps) {
+            const p0 = nodosPendientesLineales[0].coord;
+            const poly = L.polyline([[gps.lat, gps.lng], [p0.lat, p0.lng]], {
+                color: COLOR_IDA_VIAL,
+                opacity: 0.75,
+                weight: 4,
+                dashArray: "8, 8"
+            }).addTo(mapa);
+            polilineasCache.tramosFaltantes.push(poly);
         }
-
-        if (anclaOrigen) {
-            const coordPrimerNodo = extraerCoordenadaValida(nodosPendientesLineales[0].parada);
-            if (coordPrimerNodo) {
-                const diffLat = Math.abs(anclaOrigen.lat - coordPrimerNodo.lat);
-                const diffLng = Math.abs(anclaOrigen.lng - coordPrimerNodo.lng);
-
-                if (diffLat > 0.0001 || diffLng > 0.0001) {
-                    nodosPendientesLineales.unshift({
-                        parada: anclaOrigen,
-                        grupoIndex: indexGrupoAncla
-                    });
-                }
-            }
-        }
+        return;
     }
 
-    for (let i = 0; i < nodosPendientesLineales.length - 1; i++) {
-        const nodoOrigen = nodosPendientesLineales[i];
-        const nodoDestino = nodosPendientesLineales[i + 1];
+    // Detectar si el último nodo es retorno al origen
+    const primero = nodosPendientesLineales[0];
+    const ultimo = nodosPendientesLineales[nodosPendientesLineales.length - 1];
+    const esRetornoFinal =
+        nodosPendientesLineales.length >= 3 &&
+        (String(ultimo.parada?.tipoParada || "").toUpperCase() === "RETORNO" ||
+            distanciaMetros(primero.coord, ultimo.coord) <= 25);
 
-        const coordA = extraerCoordenadaValida(nodoOrigen.parada);
-        const coordB = extraerCoordenadaValida(nodoDestino.parada);
+    const nodosIda = esRetornoFinal
+        ? nodosPendientesLineales.slice(0, nodosPendientesLineales.length - 1)
+        : nodosPendientesLineales;
 
-        if (coordA && coordB) {
-            const esMismoGrupo = nodoOrigen.grupoIndex === nodoDestino.grupoIndex;
-            const colorTramo = esMismoGrupo ? "#ffb300" : COLOR_CONECTOR_INTERGRUPAL;
+    const coordsIda = nodosIda.map((n) => n.coord);
+    const coordsRetorno = esRetornoFinal ? [nodosIda[nodosIda.length - 1].coord, ultimo.coord] : [];
 
-            const polyTramo = L.polyline(
-                [
-                    [coordA.lat, coordA.lng],
-                    [coordB.lat, coordB.lng]
-                ],
+    // 1. Pintar fallback inmediato para que el mapa nunca se vea sin líneas
+    const polyFallbackIda = L.polyline(
+        coordsIda.map((c) => [c.lat, c.lng]),
+        {
+            color: COLOR_IDA_VIAL,
+            opacity: 0.55,
+            weight: 4,
+            dashArray: "6, 6"
+        }
+    ).addTo(mapa);
+    polilineasCache.tramosFaltantes.push(polyFallbackIda);
+
+    let polyFallbackRet = null;
+    if (coordsRetorno.length === 2) {
+        polyFallbackRet = L.polyline(
+            coordsRetorno.map((c) => [c.lat, c.lng]),
+            {
+                color: COLOR_RETORNO_VIAL,
+                opacity: 0.7,
+                weight: 3.5,
+                dashArray: "8, 8"
+            }
+        ).addTo(mapa);
+        polilineasCache.tramosIntergrupales.push(polyFallbackRet);
+    }
+
+    // 2. Reemplazar con geometría vial real de OSRM
+    const controller = new AbortController();
+    osrmSecuenciaAbortController = controller;
+    const timer = setTimeout(() => controller.abort(), OSRM_TIMEOUT_MS);
+
+    try {
+        const puntosVialesIda = await obtenerTramoVialOSRM(coordsIda, controller.signal);
+        if (controller.signal.aborted) return;
+
+        if (puntosVialesIda.length > 1) {
+            removerCapaLeaflet(polyFallbackIda);
+            const polyRealIda = L.polyline(
+                puntosVialesIda.map((c) => [c.lat, c.lng]),
                 {
-                    color: colorTramo,
-                    opacity: esMismoGrupo ? 0.65 : 0.75,
-                    weight: 4,
-                    dashArray: "10, 8"
+                    color: COLOR_IDA_VIAL,
+                    opacity: 0.88,
+                    weight: 4.5
                 }
             ).addTo(mapa);
+            polilineasCache.tramosFaltantes = [polyRealIda];
+        }
 
-            if (esMismoGrupo) {
-                polilineasCache.tramosFaltantes.push(polyTramo);
-            } else {
-                polilineasCache.tramosIntergrupales.push(polyTramo);
+        if (coordsRetorno.length === 2) {
+            const puntosVialesRet = await obtenerTramoVialOSRM(coordsRetorno, controller.signal);
+            if (controller.signal.aborted) return;
+
+            if (puntosVialesRet.length > 1) {
+                removerCapaLeaflet(polyFallbackRet);
+                const polyRealRet = L.polyline(
+                    puntosVialesRet.map((c) => [c.lat, c.lng]),
+                    {
+                        color: COLOR_RETORNO_VIAL,
+                        opacity: 0.9,
+                        weight: 3.5,
+                        dashArray: "8, 8"
+                    }
+                ).addTo(mapa);
+                polilineasCache.tramosIntergrupales = [polyRealRet];
             }
+        }
+    } catch (err) {
+        if (err?.name !== "AbortError") {
+            console.warn("⚠️ [MAPA_RUTAS_OSRM]: Conservando polilínea local:", err.message || err);
+        }
+    } finally {
+        clearTimeout(timer);
+        if (osrmSecuenciaAbortController === controller) {
+            osrmSecuenciaAbortController = null;
         }
     }
 }
@@ -483,7 +533,6 @@ if (typeof window !== "undefined") {
 
         const cacheGlobal = window.__CACHE_PARADAS_MACONDO__ || window.paradasRutaActiva;
 
-        // Si la caché global existe pero quedó en 0 paradas, purgar trazos residuales
         if (Array.isArray(cacheGlobal) && cacheGlobal.length === 0) {
             if (ultimaListaGruposCache || ultimoHashPendientes) {
                 ultimaListaGruposCache = null;

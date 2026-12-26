@@ -12,9 +12,21 @@ import {
 
 estadoCliente.paradasAdicionales = estadoCliente.paradasAdicionales || [];
 
+function limpiarCelularCO(valorRaw) {
+    let digitos = String(valorRaw || "").replace(/\D/g, "");
+    if (digitos.length === 12 && digitos.startsWith("573")) {
+        digitos = digitos.slice(2);
+    }
+    return digitos.slice(0, 10);
+}
+
+function esCelularCOValido(digitos) {
+    return /^3\d{9}$/.test(digitos);
+}
+
 /**
  * Crea una nueva parada intermedia y la renderiza con constructor de dirección,
- * nombre, teléfono y nota.
+ * nombre, teléfono validado (10 dígitos) y nota.
  */
 export function agregarParadaAdicionalUI({
     contenedorListaId = "lista-paradas-adicionales",
@@ -74,9 +86,12 @@ export function agregarParadaAdicionalUI({
             style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(15,23,42,0.85); color:#f8fafc; font-size:0.86rem;" />
         </div>
         <div>
-          <label for="tel-${uid}" style="display:block; font-size:0.75rem; color:#cbd5e1; margin-bottom:3px;">Teléfono</label>
-          <input type="tel" id="tel-${uid}" inputmode="tel" placeholder="Ej: 3001234567"
+          <label for="tel-${uid}" style="display:block; font-size:0.75rem; color:#cbd5e1; margin-bottom:3px;">Teléfono (10 dígitos)</label>
+          <input type="tel" id="tel-${uid}" inputmode="numeric" maxlength="10" placeholder="Ej: 3001234567"
             style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(15,23,42,0.85); color:#f8fafc; font-size:0.86rem;" />
+          <div id="tel-err-${uid}" style="font-size:0.7rem; color:#fca5a5; margin-top:2px; display:none;">
+            Debe tener 10 dígitos y empezar en 3.
+          </div>
         </div>
       </div>
 
@@ -92,6 +107,7 @@ export function agregarParadaAdicionalUI({
     const inputDir = document.getElementById(`input-dir-${uid}`);
     const inpNombre = document.getElementById(`nombre-${uid}`);
     const inpTel = document.getElementById(`tel-${uid}`);
+    const telErr = document.getElementById(`tel-err-${uid}`);
     const inpNota = document.getElementById(`nota-${uid}`);
     const logEl = document.getElementById(`geo-log-${uid}`);
 
@@ -148,20 +164,31 @@ export function agregarParadaAdicionalUI({
         }
     });
 
-    // Soporte cuando el usuario cambia a texto libre
     inputDir?.addEventListener("change", async () => {
         const texto = inputDir.value.trim();
         const est = obtenerEstructuraDesdeInput(inputDir);
         await resolverYNotificar(est, texto);
     });
 
-    // Datos de contacto y nota actualizan memoria sin disparar OSRM por cada tecla
     inpNombre?.addEventListener("input", () => {
         paradaObj.nombre = inpNombre.value.trim();
     });
 
     inpTel?.addEventListener("input", () => {
-        paradaObj.telefono = inpTel.value.replace(/[^\d+\s-]/g, "").trim();
+        const limpio = limpiarCelularCO(inpTel.value);
+        if (inpTel.value !== limpio) inpTel.value = limpio;
+        paradaObj.telefono = limpio;
+
+        if (!limpio) {
+            inpTel.style.borderColor = "rgba(255,255,255,0.18)";
+            if (telErr) telErr.style.display = "none";
+        } else if (esCelularCOValido(limpio)) {
+            inpTel.style.borderColor = "var(--chlorophyll, #22c55e)";
+            if (telErr) telErr.style.display = "none";
+        } else {
+            inpTel.style.borderColor = "#ef4444";
+            if (telErr) telErr.style.display = "block";
+        }
     });
 
     inpNota?.addEventListener("input", () => {

@@ -10,7 +10,7 @@ import { esCoordenadaValida } from "../mapa/utils/mapa-coordenadas.js";
 import { hablarAlertaGps } from "../mapa/gps/mapa-gps.js";
 
 // Cambiar a false cuando el cierre multi-parada esté listo en pwa-mensajero
-const PAUSAR_RUTA_EXPRES_MULTIPARADA = true;
+const PAUSAR_RUTA_EXPRES_MULTIPARADA = false;
 
 export const NIVELES_RADAR = [
     {
@@ -66,8 +66,12 @@ function escaparHTMLSeguro(valor) {
 
 function tieneParadasAdicionalesORetorno(pedido) {
     if (!pedido || typeof pedido !== "object") return false;
-    const explicito = String(pedido.tipoContrato || "").trim().toUpperCase();
-    const subMod = String(pedido.subModalidad || pedido.modalidad || "").trim().toUpperCase();
+    const explicito = String(pedido.tipoContrato || "")
+        .trim()
+        .toUpperCase();
+    const subMod = String(pedido.subModalidad || pedido.modalidad || "")
+        .trim()
+        .toUpperCase();
     const extras = Array.isArray(pedido.paradasAdicionales) ? pedido.paradasAdicionales.length : 0;
     const numParadas = Number(pedido.paradas || 0);
     return (
@@ -84,22 +88,32 @@ function tieneParadasAdicionalesORetorno(pedido) {
  */
 export function clasificarTipoContrato(pedido) {
     if (!pedido || typeof pedido !== "object") {
-        return { codigo: "EXPRES", etiqueta: "⚡ EXPRÉS", detalle: "Cliente", color: "#00e5ff", bg: "rgba(0,229,255,0.16)" };
+        return {
+            codigo: "EXPRES",
+            etiqueta: "⚡ EXPRÉS",
+            detalle: "Cliente",
+            color: "#00e5ff",
+            bg: "rgba(0,229,255,0.16)"
+        };
     }
 
-    const explicito = String(pedido.tipoContrato || "").trim().toUpperCase();
-    const idUpper = String(pedido.id || pedido.contratoId || "").trim().toUpperCase();
-    const textos = [
-        pedido.tipoServicio,
-        pedido.modalidad,
-        pedido.subModalidad,
-        pedido.categoria,
-        pedido.origenTipo
-    ]
-        .map((v) => String(v || "").trim().toUpperCase())
+    const explicito = String(pedido.tipoContrato || "")
+        .trim()
+        .toUpperCase();
+    const idUpper = String(pedido.id || pedido.contratoId || "")
+        .trim()
+        .toUpperCase();
+    const textos = [pedido.tipoServicio, pedido.modalidad, pedido.subModalidad, pedido.categoria, pedido.origenTipo]
+        .map((v) =>
+            String(v || "")
+                .trim()
+                .toUpperCase()
+        )
         .filter(Boolean);
 
-    const numParadas = Number(pedido.paradas || 1 + (Array.isArray(pedido.paradasAdicionales) ? pedido.paradasAdicionales.length : 0));
+    const numParadas = Number(
+        pedido.paradas || 1 + (Array.isArray(pedido.paradasAdicionales) ? pedido.paradasAdicionales.length : 0)
+    );
     const numArticulos = Array.isArray(pedido.shopper?.tareas) ? pedido.shopper.tareas.length : 0;
     const retornoTxt = pedido.retornoAlInicio ? " · ↩️ Ida y vuelta" : "";
 
@@ -153,7 +167,10 @@ export function esServicioTipoRuta(pedido) {
 }
 
 function normalizarIdClaveRadar(idRaw) {
-    return String(idRaw || "").trim().replace(/^#+/, "").toUpperCase();
+    return String(idRaw || "")
+        .trim()
+        .replace(/^#+/, "")
+        .toUpperCase();
 }
 
 function extraerParCoordenadas(obj, candidatos) {
@@ -321,12 +338,9 @@ export function evaluarPedidoEnRadar(pedido, posMensajero = window.posicionActua
     }
 
     const distanciaMensajeroKm = Number(
-        calcularDistanciaHaversine(
-            posMensajero.lat,
-            posMensajero.lng,
-            coordsRecogida.lat,
-            coordsRecogida.lng
-        ).toFixed(2)
+        calcularDistanciaHaversine(posMensajero.lat, posMensajero.lng, coordsRecogida.lat, coordsRecogida.lng).toFixed(
+            2
+        )
     );
 
     const nivelRadar = clasificarNivelRadar(distanciaMensajeroKm);
@@ -605,9 +619,7 @@ function asegurarModalNotificadorForzoso() {
 export function mostrarNotificadorForzosoPedido(datosEvaluados) {
     if (!datosEvaluados) return;
 
-    const evaluacion = datosEvaluados.nivelRadar
-        ? datosEvaluados
-        : evaluarPedidoEnRadar(datosEvaluados);
+    const evaluacion = datosEvaluados.nivelRadar ? datosEvaluados : evaluarPedidoEnRadar(datosEvaluados);
 
     if (!evaluacion || !evaluacion.visible) return;
 
@@ -647,9 +659,7 @@ export function mostrarNotificadorForzosoPedido(datosEvaluados) {
     const exigeBase =
         Boolean(baseInfo.exigida && Number(baseInfo.valorCop) > 0) ||
         Boolean(pedido?.shopper?.requiereAdelantoMensajero && Number(pedido?.shopper?.topeAdelantoCop) > 0);
-    const valorBaseCop = exigeBase
-        ? Number(baseInfo.valorCop || pedido?.shopper?.topeAdelantoCop || 0)
-        : 0;
+    const valorBaseCop = exigeBase ? Number(baseInfo.valorCop || pedido?.shopper?.topeAdelantoCop || 0) : 0;
     const puntoBaseTexto = ETIQUETAS_PUNTO_BASE[baseInfo.puntoPago] || "Tienda / Origen";
 
     const precioFormateado = formatearCOP(precio);

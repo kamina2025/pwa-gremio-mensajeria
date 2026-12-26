@@ -34,7 +34,9 @@ function esEntornoEstatico() {
 }
 
 function sanitizarClaveFirebase(id) {
-    return String(id || "").trim().replace(/[.#$\[\]\/]/g, "_");
+    return String(id || "")
+        .trim()
+        .replace(/[.#$\[\]\/]/g, "_");
 }
 
 function normalizarParadaConCoords(paradaObj) {
@@ -46,10 +48,7 @@ function normalizarParadaConCoords(paradaObj) {
         paradaObj.coordsDestino?.lon ??
         paradaObj.coordsOrigen?.lng ??
         paradaObj.coordsOrigen?.lon;
-    const latResuelto =
-        paradaObj.lat ??
-        paradaObj.coordsDestino?.lat ??
-        paradaObj.coordsOrigen?.lat;
+    const latResuelto = paradaObj.lat ?? paradaObj.coordsDestino?.lat ?? paradaObj.coordsOrigen?.lat;
     return {
         ...paradaObj,
         lat: latResuelto !== undefined ? Number(latResuelto) : paradaObj.lat,
@@ -452,7 +451,10 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
 
         let resultadoCripto = null;
         if (window.MacondoIdentidad) {
-            if (esEntregaFinalCliente && typeof window.MacondoIdentidad.ejecutarCierreCriptograficoEntrega === "function") {
+            if (
+                esEntregaFinalCliente &&
+                typeof window.MacondoIdentidad.ejecutarCierreCriptograficoEntrega === "function"
+            ) {
                 resultadoCripto = await window.MacondoIdentidad.ejecutarCierreCriptograficoEntrega({
                     contratoId: paradaObjetivo.contratoId || idPedido,
                     tokenEsperado: paradaObjetivo.tokenCierre || "",
@@ -511,7 +513,28 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
         const contratoIdFinal = paradaCerrada?.contratoId || cleanTargetId.replace(/-(INICIO|FINAL)$/i, "");
 
         // Si es entrega final de un contrato, purgar definitivamente ambas paradas (-INICIO y -FINAL)
-        if (esEntregaFinalCliente && typeof window.completarRedencionContrato === "function") {
+        const normalizarBaseLocal = (val) =>
+            String(val || "")
+                .trim()
+                .replace(/^#+/, "")
+                .replace(/-(INICIO|FINAL|REC|ENT|RET|RETORNO|P\d+)$/i, "")
+                .toUpperCase();
+
+        const quedanOtrasPendientes = listaActualizada.some((p) => {
+            if (!p) return false;
+            if (normalizarBaseLocal(p.contratoId || p.id) !== normalizarBaseLocal(contratoIdFinal)) return false;
+            const est = String(p.estado || p.status || p.causal || "")
+                .trim()
+                .toUpperCase();
+            return !["FINALIZADO", "COMPLETADO", "ENTREGADO", "CANCELADO"].includes(est);
+        });
+
+        // Solo purgar el contrato completo si es entrega final y NO quedan paradas adicionales o retorno pendientes
+        if (
+            esEntregaFinalCliente &&
+            !quedanOtrasPendientes &&
+            typeof window.completarRedencionContrato === "function"
+        ) {
             await window.completarRedencionContrato(contratoIdFinal, true);
         } else {
             await sincronizarAtomicamenteRAM(listaActualizada);
@@ -525,11 +548,15 @@ export async function ejecutarPasoFinalizarPedido(idPedido) {
                         ? { lat: latRec, lng: lngRec, fuente: "FALLBACK_ORIGEN" }
                         : null);
 
-                await sincronizarEstadoContratoEnFirebase(paradaCerrada, "RECOGIDO_EN_RUTA", {
-                    gpsRecogida: gpsRecogidaSeguro,
-                    hashFotoRecogidaSHA256: testigoFoto.sha256,
-                    actaRecogidaPGP: resultadoCripto?.actaRecogida || null
-                });
+                await sincronizarEstadoContratoEnFirebase(
+                    paradaCerrada,
+                    esEntregaFinalCliente ? "TRASLADANDOSE" : "RECOGIDO_EN_RUTA",
+                    {
+                        gpsRecogida: gpsRecogidaSeguro,
+                        hashFotoRecogidaSHA256: testigoFoto.sha256,
+                        actaRecogidaPGP: resultadoCripto?.actaRecogida || null
+                    }
+                );
             }
         }
 
@@ -614,7 +641,8 @@ export async function purgarTodaLaRutaUI() {
 
 export async function iniciarRutaCompleta() {
     const paradasStorage = await obtenerRutaZonificada();
-    listaPedidosGlobal = Array.isArray(paradasStorage) && paradasStorage.length > 0 ? paradasStorage : listaPedidosGlobal;
+    listaPedidosGlobal =
+        Array.isArray(paradasStorage) && paradasStorage.length > 0 ? paradasStorage : listaPedidosGlobal;
 
     if (!listaPedidosGlobal || listaPedidosGlobal.length === 0) {
         window.mostrarAvisoProceso?.({

@@ -43,7 +43,61 @@ export const ESTADOS_PEDIDO_FLUJO = [
     }
 ];
 
+const ESTADOS_PARADA_CERRADA = new Set([
+    "FINALIZADO",
+    "COMPLETADO",
+    "ENTREGADO",
+    "NO-ENTREGADO",
+    "NO ENTREGADO",
+    "FALLIDO",
+    "NOVEDAD",
+    "CANCELADO"
+]);
+
 let modoForzadoManual = null; // null (auto) | "pedido" | "ruta"
+
+function obtenerSecuenciaParada(p, idxFallback = 0) {
+    const val = parseInt(
+        p?.secuencia ?? p?.orden ?? p?.consecutivoZona ?? p?.secuenciaZona ?? idxFallback + 1,
+        10
+    );
+    return Number.isFinite(val) ? val : idxFallback + 1;
+}
+
+export function esParadaCerrada(p) {
+    if (!p) return true;
+    if (p.completada === true || p.completada === "true" || p.completada === 1) return true;
+    const est = String(p.estado || p.status || p.causal || "").trim().toUpperCase();
+    return ESTADOS_PARADA_CERRADA.has(est);
+}
+
+function normalizarIdContratoBase(valor) {
+    return String(valor || "")
+        .trim()
+        .replace(/-(INICIO|FINAL|REC|ENT|RET|RETORNO|P\d+)$/i, "");
+}
+
+function obtenerClaveParada(p) {
+    return String(p?.idParada || p?.id || p?.ssc || p?.scc || "").trim().toUpperCase();
+}
+
+export function esParadaRetorno(p) {
+    const tipo = String(p?.tipoParada || "").trim().toUpperCase();
+    const id = obtenerClaveParada(p);
+    return tipo === "RETORNO" || /-(RET|RETORNO)$/i.test(id);
+}
+
+export function esParadaDestinoFinal(p) {
+    const tipo = String(p?.tipoParada || "").trim().toUpperCase();
+    const id = obtenerClaveParada(p);
+    return tipo === "ENTREGA" || /-FINAL$/i.test(id);
+}
+
+export function esParadaIntermedia(p) {
+    const tipo = String(p?.tipoParada || "").trim().toUpperCase();
+    const id = obtenerClaveParada(p);
+    return tipo === "ENTREGA_PARADA" || /-P\d+$/i.test(id);
+}
 
 export function establecerModoForzadoManual(modo) {
     modoForzadoManual = modo;
@@ -72,13 +126,16 @@ export function resolverTelefonoParada(parada, esRecogida = false) {
 }
 
 export function esParadaDePedido(p) {
-    if (!p || p.estado === "FINALIZADO" || p.estado === "ENTREGADO" || p.estado === "CANCELADO") {
+    if (!p || esParadaCerrada(p)) {
         return false;
     }
+    const tipo = String(p.tipoParada || "").toUpperCase();
     return Boolean(
         p.contratoId ||
-            p.tipoParada === "RECOGIDA" ||
-            p.tipoParada === "ENTREGA" ||
+            tipo === "RECOGIDA" ||
+            tipo === "ENTREGA" ||
+            tipo === "ENTREGA_PARADA" ||
+            tipo === "RETORNO" ||
             /^(SOL|MAC|CTR)-/i.test(String(p.id || ""))
     );
 }
@@ -89,11 +146,11 @@ export function calcularEstadoMacroPedido(recogida, entrega) {
         return estadoGuardado;
     }
 
-    if (recogida && recogida.estado !== "FINALIZADO") {
-        return recogida.estado === "LLEGADO" ? "RECOGIENDO" : "EN_RUTA";
+    if (recogida && !esParadaCerrada(recogida)) {
+        return String(recogida.estado || "").toUpperCase() === "LLEGADO" ? "RECOGIENDO" : "EN_RUTA";
     }
-    if (entrega && entrega.estado !== "FINALIZADO") {
-        return entrega.estado === "LLEGADO" ? "LLEGANDO" : "TRASLADANDOSE";
+    if (entrega && !esParadaCerrada(entrega)) {
+        return String(entrega.estado || "").toUpperCase() === "LLEGADO" ? "LLEGANDO" : "TRASLADANDOSE";
     }
     return "FINALIZAR_PEDIDO";
 }
@@ -102,7 +159,7 @@ export async function obtenerGpsValidoSeguro(paradaFallback = null) {
     try {
         const raw = await capturarCoordenadasGPS();
         const lat = Number(raw?.lat);
-        const lng = Number(raw?.lng);
+        const lng = Number(raw?.lng ?? raw?.lon);
         if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) > 0.1 && Math.abs(lng) > 0.1) {
             return {
                 lat: Number(lat.toFixed(6)),
@@ -115,7 +172,7 @@ export async function obtenerGpsValidoSeguro(paradaFallback = null) {
     }
 
     const latFb = Number(paradaFallback?.lat);
-    const lngFb = Number(paradaFallback?.lng);
+    const lngFb = Number(paradaFallback?.lng ?? paradaFallback?.lon);
     if (Number.isFinite(latFb) && Number.isFinite(lngFb) && Math.abs(latFb) > 0.1) {
         return {
             lat: Number(latFb.toFixed(6)),
@@ -132,27 +189,48 @@ export async function obtenerContextoPedidoActivo() {
 
     window.__CACHE_PARADAS_MACONDO__ = paradas;
 
-    const paradaPedido = paradas.find(esParadaDePedido);
-    if (!paradaPedido) return null;
-
-    const contratoId = String(paradaPedido.contratoId || paradaPedido.id).replace(/-(INICIO|FINAL)$/i, "");
-    const paradasContrato = paradas.filter(
-        (p) => String(p.contratoId || p.id).replace(/-(INICIO|FINAL)$/i, "") === contratoId
+    // Respetar siempre el orden secuencial de la ruta
+    const paradasOrdenadas = [...paradas].sort(
+        (a, b) => obtenerSecuenciaParada(a) - obtenerSecuenciaParada(b)
     );
 
-    const paradaRecogida = paradasContrato.find((p) => p.tipoParada === "RECOGIDA") || paradasContrato[0] || null;
+    const paradaPedido = paradasOrdenadas.find(esParadaDePedido);
+    if (!paradaPedido) return null;
+
+    const contratoId = normalizarIdContratoBase(paradaPedido.contratoId || paradaPedido.id);
+    const paradasContrato = paradasOrdenadas.filter(
+        (p) => normalizarIdContratoBase(p.contratoId || p.id) === contratoId
+    );
+
+    const paradaRecogida =
+        paradasContrato.find((p) => String(p.tipoParada || "").toUpperCase() === "RECOGIDA") ||
+        paradasContrato[0] ||
+        null;
+
+    const claveRecogida = obtenerClaveParada(paradaRecogida);
+
+    // PRIORIDAD #1: primera parada pendiente en estricto orden secuencial distinta de la recogida
     const paradaEntrega =
-        paradasContrato.find((p) => p.tipoParada === "ENTREGA") ||
-        (paradasContrato.length > 1 ? paradasContrato[paradasContrato.length - 1] : paradaRecogida);
+        paradasContrato.find(
+            (p) => obtenerClaveParada(p) !== claveRecogida && !esParadaCerrada(p)
+        ) ||
+        paradasContrato.find((p) => String(p.tipoParada || "").toUpperCase() === "ENTREGA") ||
+        paradasContrato.find((p) => obtenerClaveParada(p) !== claveRecogida) ||
+        paradaRecogida;
 
     const estadoMacro = calcularEstadoMacroPedido(paradaRecogida, paradaEntrega);
+    const paradaActiva =
+        estadoMacro === "EN_RUTA" || estadoMacro === "RECOGIENDO" ? paradaRecogida : paradaEntrega;
 
     return {
         contratoId,
         paradaRecogida,
         paradaEntrega,
-        paradaActiva: estadoMacro === "EN_RUTA" || estadoMacro === "RECOGIENDO" ? paradaRecogida : paradaEntrega,
-        estadoMacro
+        paradaActiva,
+        estadoMacro,
+        esRetorno: esParadaRetorno(paradaActiva),
+        esDestinoFinal: esParadaDestinoFinal(paradaActiva),
+        esIntermedia: esParadaIntermedia(paradaActiva)
     };
 }
 

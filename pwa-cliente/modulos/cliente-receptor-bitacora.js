@@ -1,5 +1,6 @@
 /**
  * PROTOCOLO MACONDO SOLAR - ORQUESTADOR DE RECEPCIÓN Y BITÁCORA (FACHADA COMPATIBLE)
+ * Soporta validación y cierre independiente por parada (#SOL-XXXX-P02, -FINAL, -RETORNO o ?parada=2).
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-receptor-bitacora.js
  */
 
@@ -47,6 +48,12 @@ const KEY_PRIVADA_MACONDO = "MACONDO_PRIV_KEY";
 
 export { clasificarRolUsuarioEnContrato };
 
+function sanitizarClaveRtdb(id) {
+    return String(id || "")
+        .trim()
+        .replace(/[^A-Za-z0-9_-]/g, "_");
+}
+
 function tieneLlavePrivadaDisponible() {
     try {
         const raw = localStorage.getItem(KEY_PRIVADA_MACONDO);
@@ -56,9 +63,206 @@ function tieneLlavePrivadaDisponible() {
     }
 }
 
+/**
+ * Extrae el ID base del contrato y el identificador de parada opcional.
+ */
+function parsearReferenciaContrato(rawInput, paradaQueryParam = null) {
+    const limpio = String(rawInput || "").trim().toUpperCase();
+    const conHash = limpio.startsWith("#") ? limpio : `#${limpio}`;
+
+    const matchP = conHash.match(/^(#[^-]+-[^-]+)-P(\d+)$/i);
+    if (matchP) {
+        const idBase = matchP[1].toUpperCase();
+        const num = parseInt(matchP[2], 10);
+        return {
+            idBase,
+            paradaId: `${idBase}-P${String(num).padStart(2, "0")}`,
+            ordenParada: num,
+            tipoRef: "INTERMEDIA"
+        };
+    }
+
+    const matchEspecial = conHash.match(/^(#[^-]+-[^-]+)-(FINAL|RETORNO|DEST)$/i);
+    if (matchEspecial) {
+        const idBase = matchEspecial[1].toUpperCase();
+        const sufijo = matchEspecial[2].toUpperCase() === "DEST" ? "FINAL" : matchEspecial[2].toUpperCase();
+        return {
+            idBase,
+            paradaId: `${idBase}-${sufijo}`,
+            ordenParada: null,
+            tipoRef: sufijo
+        };
+    }
+
+    if (paradaQueryParam !== null && paradaQueryParam !== undefined && String(paradaQueryParam).trim() !== "") {
+        const rawP = String(paradaQueryParam).trim().toUpperCase();
+        if (rawP === "FINAL" || rawP === "RETORNO") {
+            return {
+                idBase: conHash,
+                paradaId: `${conHash}-${rawP}`,
+                ordenParada: null,
+                tipoRef: rawP
+            };
+        }
+        const num = parseInt(rawP.replace(/\D/g, ""), 10);
+        if (Number.isFinite(num) && num >= 1) {
+            return {
+                idBase: conHash,
+                paradaId: `${conHash}-P${String(num).padStart(2, "0")}`,
+                ordenParada: num,
+                tipoRef: "INTERMEDIA"
+            };
+        }
+    }
+
+    return {
+        idBase: conHash,
+        paradaId: null,
+        ordenParada: null,
+        tipoRef: "RAIZ"
+    };
+}
+
+function buscarParadaEnContrato(contrato, ref) {
+    if (!contrato || !ref) return null;
+
+    if (ref.tipoRef === "FINAL") {
+        const idFinal = contrato.idParadaDestino || `${contrato.id}-FINAL`;
+        return {
+            idParada: idFinal,
+            tipoParada: "FINAL",
+            orden: (Array.isArray(contrato.paradasAdicionales) ? contrato.paradasAdicionales.length : 0) + 2,
+            direccion: contrato.ruta?.destino?.direccion || contrato.direccion || contrato.destino || "",
+            nombre: contrato.actores?.destinatarioNombre || contrato.destinatario || "Destinatario",
+            nota: contrato.carga || "Entrega final",
+            tokenCierre: contrato.tokenCierreDestino || contrato.tokenCierre || generarTokenDeterminista(idFinal),
+            estado: contrato.estadoOperativo || contrato.estado || "PENDIENTE",
+            confirmadoPorDestinatario: Boolean(contrato.confirmadoPorDestinatario)
+        };
+    }
+
+    if (ref.tipoRef === "RETORNO") {
+        const idRetorno = contrato.idParadaRetorno || `${contrato.id}-RETORNO`;
+        return {
+            idParada: idRetorno,
+            tipoParada: "RETORNO",
+            orden: (Array.isArray(contrato.paradasAdicionales) ? contrato.paradasAdicionales.length : 0) + 3,
+            direccion: contrato.ruta?.origen?.direccion || contrato.puntoRecogida || "",
+            nombre: contrato.actores?.emisorNombre || contrato.remitente || "Remitente",
+            nota: `[RETORNO AL INICIO] ${contrato.carga || ""}`.trim(),
+            tokenCierre: contrato.tokenCierre || generarTokenDeterminista(idRetorno),
+            estado: contrato.estadoOperativo || contrato.estado || "PENDIENTE",
+            confirmadoPorDestinatario: Boolean(contrato.confirmadoPorDestinatario)
+        };
+    }
+
+    const paradas = Array.isArray(contrato.paradasAdicionales) ? contrato.paradasAdicionales : [];
+    if (!paradas.length) return null;
+
+    if (ref.paradaId) {
+        const porId = paradas.find(
+            (p) => String(p?.idParada || "").trim().toUpperCase() === String(ref.paradaId).trim().toUpperCase()
+        );
+        if (porId) return { ...porId, tipoParada: "INTERMEDIA" };
+    }
+
+    if (Number.isFinite(ref.ordenParada)) {
+        const porOrden = paradas.find((p) => Number(p?.orden) === Number(ref.ordenParada));
+        if (porOrden) return { ...porOrden, tipoParada: "INTERMEDIA" };
+    }
+
+    return null;
+}
+
+function esEstadoParadaCerrada(parada) {
+    if (!parada) return false;
+    const est = String(parada.estado || "").toUpperCase();
+    return ["ENTREGADO", "FINALIZADO", "FINALIZADA"].includes(est) || Boolean(parada.confirmadoPorDestinatario);
+}
+
+function evaluarEstadoRecepcion(contrato, paradaObjetivo = null, ref = null) {
+    if (paradaObjetivo && paradaObjetivo.tipoParada === "INTERMEDIA") {
+        const estadoParada = String(paradaObjetivo.estado || "PENDIENTE").toUpperCase();
+        if (esEstadoParadaCerrada(paradaObjetivo)) {
+            return {
+                esEntregado: true,
+                habilitado: false,
+                titulo: `Parada #${paradaObjetivo.orden} (${paradaObjetivo.idParada}) ya confirmada`,
+                detalle: "Tu entrega en este punto ya fue registrada y cerrada."
+            };
+        }
+
+        const presencia = contrato?.presenciaMensajero || null;
+        const presenciaEsDeEstaParada =
+            presencia?.etapa === "LLEGANDO" &&
+            (
+                (presencia?.idParada &&
+                    String(presencia.idParada).trim().toUpperCase() ===
+                        String(paradaObjetivo.idParada).trim().toUpperCase()) ||
+                (contrato?.faseActual === "ENTREGA_PARADA" &&
+                    Number(presencia?.ordenParada) === Number(paradaObjetivo.orden))
+            );
+
+        const mensajeroEnParada = ["LLEGANDO", "EN_DESTINO"].includes(estadoParada) || presenciaEsDeEstaParada;
+        if (mensajeroEnParada) {
+            return {
+                esEntregado: false,
+                habilitado: true,
+                titulo: `🔔 ¡El mensajero ya llegó a tu parada #${paradaObjetivo.orden}!`,
+                detalle: "Verifica tu paquete, muéstrale el token de esta parada y confirma la recepción."
+            };
+        }
+
+        return {
+            esEntregado: false,
+            habilitado: false,
+            titulo: `⏳ El mensajero aún no llega a la parada #${paradaObjetivo.orden}`,
+            detalle: "El botón se habilitará cuando el mensajero marque llegada en tu dirección."
+        };
+    }
+
+    if (ref?.tipoRef === "INTERMEDIA" && !paradaObjetivo) {
+        return {
+            esEntregado: false,
+            habilitado: false,
+            titulo: `Parada ${ref.paradaId} no encontrada en este contrato`,
+            detalle: "Verifica el código de seguimiento o consulta con el remitente."
+        };
+    }
+
+    // Parada FINAL, RETORNO o contrato raíz
+    const yaCerradoGlobal = esContratoYaEntregado(contrato);
+    if (yaCerradoGlobal) {
+        return {
+            esEntregado: true,
+            habilitado: false,
+            titulo: "Entrega física ya completada",
+            detalle: "Este contrato ya fue cerrado y certificado."
+        };
+    }
+
+    // Evitar confirmar sobre la raíz cuando existen paradas intermedias pendientes
+    const paradasExtra = Array.isArray(contrato?.paradasAdicionales) ? contrato.paradasAdicionales : [];
+    const hayIntermediasPendientes = paradasExtra.some((p) => !esEstadoParadaCerrada(p));
+    if (ref?.tipoRef === "RAIZ" && hayIntermediasPendientes) {
+        return {
+            esEntregado: false,
+            habilitado: false,
+            titulo: "⏳ Contrato multiparada en curso",
+            detalle: "Usa el enlace específico de tu parada (ej. -P02, -P03 o -FINAL) para confirmar sin cerrar el contrato completo."
+        };
+    }
+
+    return {
+        esEntregado: false,
+        ...evaluarLlegadaMensajeroDestino(contrato)
+    };
+}
+
 export async function procesarEnlaceEntranteDestinatario(navegarFn) {
     const params = new URLSearchParams(window.location.search);
     const trackId = params.get("track");
+    const paradaParam = params.get("parada");
     const dataRaw = params.get("data");
 
     if (dataRaw) {
@@ -75,11 +279,13 @@ export async function procesarEnlaceEntranteDestinatario(navegarFn) {
     }
 
     if (trackId) {
-        console.log("🔎 [DESTINATARIO_LINK]: Abriendo rastreo automático en modo Destinatario ->", trackId);
+        const ref = parsearReferenciaContrato(trackId, paradaParam);
+        const displayId = ref.paradaId || ref.idBase;
+        console.log("🔎 [DESTINATARIO_LINK]: Abriendo rastreo automático en modo Destinatario ->", displayId);
         aplicarModoRolCliente("DESTINATARIO", navegarFn);
         const inputBuscar = document.getElementById("id-contrato-buscar");
-        if (inputBuscar) inputBuscar.value = trackId;
-        await buscarContratoEntrante(trackId);
+        if (inputBuscar) inputBuscar.value = displayId;
+        await buscarContratoEntrante(displayId, ref.ordenParada);
     }
 }
 
@@ -93,7 +299,7 @@ export function cargarContratoEnReceptor(idContrato) {
     buscarContratoEntrante(idContrato);
 }
 
-export async function buscarContratoEntrante(idOpcional = null) {
+export async function buscarContratoEntrante(idOpcional = null, paradaOpcional = null) {
     actualizarEstadoReceptorPGP();
 
     const rawInput =
@@ -101,17 +307,18 @@ export async function buscarContratoEntrante(idOpcional = null) {
         document.getElementById("id-contrato-buscar")?.value.trim() ||
         "";
     if (!rawInput) {
-        alert("📬 Ingresa un código de contrato válido (ej. #SOL-4821).");
+        alert("📬 Ingresa un código de contrato válido (ej. #SOL-4821, #SOL-4821-P02 o #SOL-4821-FINAL).");
         return;
     }
 
-    const idNormalizado = rawInput.startsWith("#") ? rawInput.toUpperCase() : `#${rawInput.toUpperCase()}`;
+    const ref = parsearReferenciaContrato(rawInput, paradaOpcional);
+    const idBase = ref.idBase;
     const localMatch =
-        obtenerEnviosLocales().find((e) => String(e?.id || "").toUpperCase() === idNormalizado) || null;
-    const remotoMatch = await consultarContratoEnFirebase(idNormalizado);
-    const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id: idNormalizado } : localMatch;
+        obtenerEnviosLocales().find((e) => String(e?.id || "").toUpperCase() === idBase) || null;
+    const remotoMatch = await consultarContratoEnFirebase(idBase);
+    const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id: idBase } : localMatch;
 
-    if (encontrado && esContratoYaEntregado(localMatch) && !esContratoYaEntregado(encontrado)) {
+    if (encontrado && ref.tipoRef === "RAIZ" && esContratoYaEntregado(localMatch) && !esContratoYaEntregado(encontrado)) {
         encontrado.estado = "ENTREGADO";
         encontrado.estadoOperativo = "ENTREGADO";
     }
@@ -125,14 +332,19 @@ export async function buscarContratoEntrante(idOpcional = null) {
     const avisoTitulo = document.getElementById("aviso-llegada-titulo");
     const avisoDetalle = document.getElementById("aviso-llegada-detalle");
 
-    estadoCliente.contratoEnRecepcionId = idNormalizado;
+    estadoCliente.contratoEnRecepcionId = idBase;
+    estadoCliente.paradaEnRecepcionId = ref.paradaId || null;
 
+    const paradaObjetivo = encontrado ? buscarParadaEnContrato(encontrado, ref) : null;
+    const idDisplay = paradaObjetivo?.idParada || ref.paradaId || idBase;
     const rolContrato = clasificarRolUsuarioEnContrato(encontrado);
-    const estadoLlegada = evaluarLlegadaMensajeroDestino(encontrado);
+    const estadoEval = evaluarEstadoRecepcion(encontrado, paradaObjetivo, ref);
 
     if (encontrado) {
-        const estadoActual = encontrado.estadoOperativo || encontrado.estado || "EN_CUSTODIA";
-        const esEntregado = esContratoYaEntregado(encontrado);
+        const esEntregado = estadoEval.esEntregado;
+        const estadoActual = paradaObjetivo
+            ? String(paradaObjetivo.estado || "PENDIENTE").toUpperCase()
+            : encontrado.estadoOperativo || encontrado.estado || "EN_CUSTODIA";
         const total = encontrado.liquidacion?.cobroTotalClienteCop ?? encontrado.liquidacion?.cobro_total_cliente_cop ?? 0;
         const metodoPago = encontrado.liquidacion?.metodoPagoMensajero || encontrado.metodoPago || "";
         const textoPago =
@@ -140,28 +352,35 @@ export async function buscarContratoEntrante(idOpcional = null) {
                 ? `$${total.toLocaleString("es-CO")} COP (Pagar al recibir)`
                 : `$0 COP (Saldado en origen / Transferencia)`;
 
-        const dirDestino = encontrado.ruta?.destino?.direccion || encontrado.direccion || encontrado.destino || "Punto de entrega registrado";
+        const dirDestino = paradaObjetivo
+            ? paradaObjetivo.direccion || "Punto de parada registrado"
+            : encontrado.ruta?.destino?.direccion || encontrado.direccion || encontrado.destino || "Punto de entrega registrado";
         const firmaPgpOrigen = encontrado.handshakePgp?.emisor_codigo
             ? ` [PGP: ${encontrado.handshakePgp.emisor_codigo}]`
             : "";
         const nomRemitente = `${encontrado.actores?.emisorNombre || encontrado.remitente || "Nodo Remitente"}${firmaPgpOrigen}`;
         const puntoOrigen = encontrado.ruta?.origen?.direccion || encontrado.puntoRecogida || "Origen registrado";
-        const nomDestinatario = encontrado.actores?.destinatarioNombre || encontrado.destinatario || "Destinatario";
+        const nomDestinatario = paradaObjetivo
+            ? paradaObjetivo.nombre || `Destinatario Parada #${paradaObjetivo.orden}`
+            : encontrado.actores?.destinatarioNombre || encontrado.destinatario || "Destinatario";
+        const tokenMostrar = paradaObjetivo
+            ? paradaObjetivo.tokenCierre || generarTokenDeterminista(paradaObjetivo.idParada || idDisplay)
+            : encontrado.cierre?.tokenValidado || encontrado.tokenCierre || generarTokenDeterminista(idBase);
 
-        setTextoSeguro("txt-id-activo", idNormalizado);
+        setTextoSeguro("txt-id-activo", idDisplay);
         setTextoSeguro("rec-estado-texto", esEntregado ? "ENTREGADO_Y_LIBERADO" : estadoActual);
         setTextoSeguro("rec-origen-texto", `${nomRemitente} (${puntoOrigen})`);
         setTextoSeguro("rec-destino-texto", `${dirDestino} (${nomDestinatario})`);
-        setTextoSeguro("rec-carga-texto", encontrado.carga || "Paquete bajo custodia");
+        setTextoSeguro("rec-carga-texto", paradaObjetivo?.nota || encontrado.carga || "Paquete bajo custodia");
         setTextoSeguro("rec-recaudo-texto", textoPago);
-        setTextoSeguro("token-display", encontrado.cierre?.tokenValidado || encontrado.tokenCierre || generarTokenDeterminista(idNormalizado));
+        setTextoSeguro("token-display", tokenMostrar);
 
         const subCanalCliente = resolverSubCanalCliente(rolContrato);
         renderizarDetalleShopperEnReceptor(encontrado);
         renderizarEvidenciaP2PEnReceptor(encontrado);
         renderizarChatP2PEnReceptor(encontrado, esEntregado, subCanalCliente);
 
-        if (rolContrato.soloLecturaReceptor) {
+        if (rolContrato.soloLecturaReceptor && ref.tipoRef !== "RETORNO") {
             setTextoSeguro("aviso-llegada-titulo", "📤 Envío emitido por ti (Modo Solo Monitoreo)");
             setTextoSeguro(
                 "aviso-llegada-detalle",
@@ -172,31 +391,31 @@ export async function buscarContratoEntrante(idOpcional = null) {
                 btnConfirmar.textContent = "🔒 Cierre exclusivo del Destinatario";
             }
         } else {
-            if (avisoTitulo) setTextoSeguro("aviso-llegada-titulo", estadoLlegada.titulo);
-            if (avisoDetalle) setTextoSeguro("aviso-llegada-detalle", estadoLlegada.detalle);
+            if (avisoTitulo) setTextoSeguro("aviso-llegada-titulo", estadoEval.titulo);
+            if (avisoDetalle) setTextoSeguro("aviso-llegada-detalle", estadoEval.detalle);
             if (btnConfirmar) {
-                btnConfirmar.disabled = !estadoLlegada.habilitado;
+                btnConfirmar.disabled = !estadoEval.habilitado;
                 btnConfirmar.textContent = esEntregado
                     ? "✅ Entrega Física Ya Confirmada"
-                    : estadoLlegada.habilitado
+                    : estadoEval.habilitado
                     ? "✅ Confirmar Pedido Recibido en Mano"
                     : "⏳ Esperando Llegada del Mensajero";
             }
         }
     } else {
-        setTextoSeguro("txt-id-activo", idNormalizado);
+        setTextoSeguro("txt-id-activo", idDisplay);
         setTextoSeguro("rec-estado-texto", "CUSTODIO_EN_RUTA (Verificación Nodal)");
         setTextoSeguro("rec-origen-texto", "Nodo Remitente / Comercio Macondo");
         setTextoSeguro("rec-destino-texto", "Tu punto de entrega registrado");
         setTextoSeguro("rec-carga-texto", "Pedido bajo custodia");
         setTextoSeguro("rec-recaudo-texto", "Verificar acuerdo con origen");
-        setTextoSeguro("token-display", generarTokenDeterminista(idNormalizado));
+        setTextoSeguro("token-display", generarTokenDeterminista(idDisplay));
         renderizarDetalleShopperEnReceptor(null);
         renderizarEvidenciaP2PEnReceptor(null);
         renderizarChatP2PEnReceptor(null, true);
 
-        if (avisoTitulo) setTextoSeguro("aviso-llegada-titulo", estadoLlegada.titulo);
-        if (avisoDetalle) setTextoSeguro("aviso-llegada-detalle", estadoLlegada.detalle);
+        if (avisoTitulo) setTextoSeguro("aviso-llegada-titulo", estadoEval.titulo);
+        if (avisoDetalle) setTextoSeguro("aviso-llegada-detalle", estadoEval.detalle);
 
         if (btnConfirmar) {
             btnConfirmar.disabled = true;
@@ -212,23 +431,26 @@ export async function buscarContratoEntrante(idOpcional = null) {
 
 export async function confirmarRecepcionDestinatario(navegarFn) {
     const id = estadoCliente.contratoEnRecepcionId;
+    const paradaId = estadoCliente.paradaEnRecepcionId || null;
     if (!id) return;
 
+    const ref = parsearReferenciaContrato(paradaId || id);
     const envios = obtenerEnviosLocales();
     const idBuscado = String(id).toUpperCase();
     const localMatch = envios.find((e) => String(e?.id || "").toUpperCase() === idBuscado) || null;
     const remotoMatch = await consultarContratoEnFirebase(id);
     const encontrado = remotoMatch ? { ...(localMatch || {}), ...remotoMatch, id } : localMatch;
 
+    const paradaObjetivo = encontrado ? buscarParadaEnContrato(encontrado, ref) : null;
     const rolContrato = clasificarRolUsuarioEnContrato(encontrado);
-    if (rolContrato.soloLecturaReceptor) {
+    if (rolContrato.soloLecturaReceptor && ref.tipoRef !== "RETORNO") {
         alert("🔒 Este envío fue emitido por ti hacia otro destinatario. Solo el destinatario puede confirmar la recepción física.");
         return;
     }
 
-    const estadoLlegada = evaluarLlegadaMensajeroDestino(encontrado);
-    if (!estadoLlegada.habilitado) {
-        alert(`⏳ ${estadoLlegada.titulo}: ${estadoLlegada.detalle}`);
+    const estadoEval = evaluarEstadoRecepcion(encontrado, paradaObjetivo, ref);
+    if (!estadoEval.habilitado) {
+        alert(`⏳ ${estadoEval.titulo}: ${estadoEval.detalle}`);
         return;
     }
 
@@ -236,9 +458,11 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
     const codigoReceptor = normalizarCodigoMcn(carneReceptor?.codigo || carneReceptor?.id_firma_nodal);
     const fechaEntrega = new Date().toISOString();
     const privKeyOk = tieneLlavePrivadaDisponible();
+    const refActaId = paradaObjetivo?.idParada || id;
 
     let actaCierre = {
         contratoId: id,
+        paradaId: paradaObjetivo?.idParada || null,
         confirmadoPor: codigoReceptor || "DESTINATARIO_INVITADO",
         ...(codigoReceptor ? { destinatarioCodigoMcn: codigoReceptor } : {}),
         tieneCarnePGP: Boolean(codigoReceptor),
@@ -258,7 +482,7 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
             try {
                 const declaracionFirmada = await window.MacondoIdentidad.firmarDeclaracionLocal({
                     tipo: "CONFIRMACION_RECEPCION_ENTREGA",
-                    contratoId: id,
+                    contratoId: refActaId,
                     mensajeroCodigo: normalizarCodigoMcn(
                         encontrado.actores?.mensajeroCodigo ||
                         encontrado.mensajeroCodigo ||
@@ -311,9 +535,9 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
                     const resArista = await window.MacondoWoTKeyserver.publicarAristaFirmada({
                         destinoCodigo: mensajeroCodigo,
                         tipo: "SERVICIO_LIMPIO",
-                        referenciaId: String(id),
+                        referenciaId: String(refActaId),
                         hashEvidencia: extraerHashEvidenciaEntrega(encontrado),
-                        nota: `Recepción física confirmada sin novedad para ${id} desde pwa-cliente`
+                        nota: `Recepción física confirmada sin novedad para ${refActaId} desde pwa-cliente`
                     });
                     aristaPublicadaOk = Boolean(resArista?.ok || resArista?.encolada);
                     console.log(`✅ [WOT_RECEPTOR]: Arista SERVICIO_LIMPIO emitida ${codigoReceptor} -> ${mensajeroCodigo}`);
@@ -323,25 +547,50 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
             }
         }
     } else if (rolContrato.esAutoenvio) {
-        console.info(`ℹ️ [WOT_ANTIFRAUDE]: Autoenvío ${id} cerrado sin emitir arista SERVICIO_LIMPIO.`);
+        console.info(`ℹ️ [WOT_ANTIFRAUDE]: Autoenvío ${refActaId} cerrado sin emitir arista SERVICIO_LIMPIO.`);
     }
 
+    const esParadaIntermedia = paradaObjetivo?.tipoParada === "INTERMEDIA";
+    let todasIntermediasCerradas = true;
+
     if (encontrado) {
-        encontrado.estado = "ENTREGADO";
-        encontrado.estadoOperativo = "ENTREGADO";
-        encontrado.fechaEntrega = fechaEntrega;
-        encontrado.actaRecepcionDestinatario = actaCierre;
-        if (codigoReceptor) {
+        if (esParadaIntermedia && Array.isArray(encontrado.paradasAdicionales)) {
+            encontrado.paradasAdicionales = encontrado.paradasAdicionales.map((p) => {
+                if (String(p?.idParada || "").toUpperCase() === String(paradaObjetivo.idParada).toUpperCase()) {
+                    return {
+                        ...p,
+                        estado: "ENTREGADO",
+                        confirmadoPorDestinatario: true,
+                        fechaEntrega,
+                        fechaConfirmacionDestinatario: fechaEntrega,
+                        actaRecepcionDestinatario: actaCierre
+                    };
+                }
+                return p;
+            });
+
+            todasIntermediasCerradas = encontrado.paradasAdicionales.every((p) => esEstadoParadaCerrada(p));
+            await notificarRecepcionEnFirebase(id, fechaEntrega, actaCierre, paradaObjetivo.idParada);
+        } else {
+            encontrado.estado = "ENTREGADO";
+            encontrado.estadoOperativo = "ENTREGADO";
+            encontrado.confirmadoPorDestinatario = true;
+            encontrado.fechaEntrega = fechaEntrega;
+            encontrado.actaRecepcionDestinatario = actaCierre;
+            await notificarRecepcionEnFirebase(id, fechaEntrega, actaCierre, paradaObjetivo?.idParada || null);
+        }
+
+        if (codigoReceptor && !esParadaIntermedia) {
             encontrado.destinatarioCodigoMcn = codigoReceptor;
         }
         await guardarPedidoEnPool(encontrado, false);
     }
 
-    await notificarRecepcionEnFirebase(id, fechaEntrega, actaCierre);
-
-    desmontarChatReceptor(id, "destinatario");
+    if (!esParadaIntermedia || todasIntermediasCerradas) {
+        desmontarChatReceptor(id, "destinatario");
+    }
     renderizarMisEnviosUI(navegarFn);
-    await buscarContratoEntrante(id);
+    await buscarContratoEntrante(refActaId);
 
     const sufijoWoT = aristaPublicadaOk
         ? " y arista SERVICIO_LIMPIO emitida al Árbol de Confianza"
@@ -356,8 +605,8 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
             : "";
 
     const mensaje = codigoReceptor
-        ? `✅ Recepción confirmada${sufijoFirma}${sufijoWoT} para ${id}.`
-        : `✅ Recepción confirmada para ${id}. El contrato ha sido cerrado con éxito.`;
+        ? `✅ Recepción confirmada${sufijoFirma}${sufijoWoT} para ${refActaId}.`
+        : `✅ Recepción confirmada para ${refActaId}.`;
     alert(mensaje);
 }
 
@@ -366,7 +615,7 @@ export async function confirmarRecepcionDestinatario(navegarFn) {
  */
 export async function abrirActaDesdeBitacoraCliente(contratoId) {
     const idLimpio = String(contratoId || "").trim();
-    const clave = idLimpio.replace(/[^A-Za-z0-9_-]/g, "_");
+    const clave = sanitizarClaveRtdb(idLimpio);
     let data = null;
 
     if (navigator.onLine) {

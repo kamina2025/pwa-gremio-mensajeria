@@ -140,6 +140,15 @@ async function hidratarConfirmacionRemotaTransito(claveFirebase, contratoBase) {
             ...(remoto.liquidacion
                 ? { liquidacion: { ...(contratoBase.liquidacion || {}), ...remoto.liquidacion } }
                 : {}),
+            ...(Array.isArray(remoto.paradasAdicionales)
+                ? { paradasAdicionales: remoto.paradasAdicionales }
+                : {}),
+            ...(remoto.ultimaParadaCompletada
+                ? { ultimaParadaCompletada: remoto.ultimaParadaCompletada }
+                : {}),
+            ...(remoto.evidenciaUltimaParada
+                ? { evidenciaUltimaParada: remoto.evidenciaUltimaParada }
+                : {}),
             ...(novedadRemota ? { novedadTerritorial: novedadRemota } : {}),
             ...(novedadesExistentes.length > 0 ? { novedades: novedadesExistentes } : {}),
             ...(remoto.evidenciaRecogida ? { evidenciaRecogida: remoto.evidenciaRecogida } : {}),
@@ -386,6 +395,7 @@ export async function ejecutarCierreContratoUnificado({
             id: baseId,
             estado: "FINALIZADA",
             fechaFinalizacion: ahoraIso,
+            ultimaActualizacion: ahoraIso,
             gpsCierre,
             ...(mensajeroCodigo
                 ? {

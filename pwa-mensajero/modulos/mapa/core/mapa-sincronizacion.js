@@ -65,9 +65,20 @@ async function hidratarCoordenadasFaltantesGratis(paradas) {
 
         const coordsExistentes = obtenerCoordenadasValidasParada(parada);
         if (coordsExistentes) {
-            if (parada.lat !== coordsExistentes.lat || parada.lng !== coordsExistentes.lng) {
+            if (
+                parada.lat !== coordsExistentes.lat ||
+                parada.lng !== coordsExistentes.lng ||
+                parada.latitud !== coordsExistentes.lat ||
+                parada.longitud !== coordsExistentes.lng
+            ) {
                 huboCambios = true;
-                resultado.push({ ...parada, lat: coordsExistentes.lat, lng: coordsExistentes.lng });
+                resultado.push({
+                    ...parada,
+                    lat: coordsExistentes.lat,
+                    lng: coordsExistentes.lng,
+                    latitud: coordsExistentes.lat,
+                    longitud: coordsExistentes.lng
+                });
             } else {
                 resultado.push(parada);
             }
@@ -96,6 +107,8 @@ async function hidratarCoordenadasFaltantesGratis(paradas) {
                 ...parada,
                 lat: coordsGratis.lat,
                 lng: coordsGratis.lng,
+                latitud: coordsGratis.lat,
+                longitud: coordsGratis.lng,
                 zonaKey: zonaActual,
                 zona: zonaActual,
                 geocodificadoGratis: true
@@ -129,7 +142,7 @@ async function ejecutarRecargaInterna() {
               [];
 
         const { paradas: paradasHidratadas } = await hidratarCoordenadasFaltantesGratis([...paradasFrescas]);
-        paradasFrescas = paradasHidratadas;
+        paradasFrescas = paradasHidratadas.filter((p) => p && typeof p === "object");
 
         paradasFrescas.sort((a, b) => {
             const zonaA = estandarizarZonaCanonica(obtenerZonaParadaCanonica(a));
@@ -190,7 +203,6 @@ async function ejecutarRecargaInterna() {
                     mapa.fitBounds(bounds, { padding: [36, 36], maxZoom: 16 });
                 }
             } else {
-                // Sin paradas activas ([SIN_RUTA]): centrar suavemente en la última posición GPS válida
                 const posActual = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero;
                 if (posActual && esCoordenadaValida(posActual.lat, posActual.lng)) {
                     mapa.panTo([Number(posActual.lat), Number(posActual.lng)], { animate: true });
@@ -256,7 +268,6 @@ export async function actualizarPuntosEnMapa(listaPedidos, indiceActivo = 0, opc
         await renderizarMarcadoresInteractivos(pedidosListos, indiceActivo);
     }
 
-    // Re-sincronizar marcador GPS y anillos del radar tras actualizar capas
     const posGps = window.posicionActualMensajero || window.ultimaUbicacionGpsMensajero;
     if (posGps && esCoordenadaValida(posGps.lat, posGps.lng)) {
         if (typeof window.dibujarAnillosRadarEnMapa === "function") {

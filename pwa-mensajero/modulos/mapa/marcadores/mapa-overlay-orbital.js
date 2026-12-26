@@ -40,6 +40,7 @@ export function obtenerClaseMenuRadialOverlay() {
             this.container = null;
             this.mapa = null;
             this._onMapMove = this.draw.bind(this);
+            this._onMapClose = this.cerrar.bind(this);
             this._handleKeyDown = null;
             this.injectStyles();
         }
@@ -223,10 +224,13 @@ export function obtenerClaseMenuRadialOverlay() {
                     e.stopPropagation();
                     if (navigator.vibrate) navigator.vibrate(25);
                     console.log(`📢 [MENU_ORBITAL:PEDIDO]: ${acc.titulo}`);
-                    if (typeof acc.handler === "function") {
-                        acc.handler(this.parada, this.posicion);
-                    }
+                    const handler = acc.handler;
+                    const parada = this.parada;
+                    const posicion = this.posicion;
                     this.cerrar();
+                    if (typeof handler === "function") {
+                        handler(parada, posicion);
+                    }
                 });
 
                 this.container.appendChild(btn);
@@ -253,7 +257,10 @@ export function obtenerClaseMenuRadialOverlay() {
                 if (paneDestino) {
                     paneDestino.appendChild(this.container);
                 }
-                this.mapa.on("move zoom viewreset", this._onMapMove);
+                if (typeof this.mapa.on === "function") {
+                    this.mapa.on("move zoom viewreset", this._onMapMove);
+                    this.mapa.on("click unload", this._onMapClose);
+                }
             }
         }
 
@@ -264,6 +271,7 @@ export function obtenerClaseMenuRadialOverlay() {
             }
             if (this.mapa && typeof this.mapa.off === "function") {
                 this.mapa.off("move zoom viewreset", this._onMapMove);
+                this.mapa.off("click unload", this._onMapClose);
             }
             if (this.container && this.container.parentNode) {
                 this.container.parentNode.removeChild(this.container);

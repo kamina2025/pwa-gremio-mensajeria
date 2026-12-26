@@ -132,6 +132,17 @@ export function actualizarTarjetaCoordenadasUI(paradas = []) {
 /**
  * Proyecta las paradas en el lienzo táctico Leaflet usando el ID real del contenedor de mapa
  */
+const ESTADOS_CERRADOS_PUENTE = new Set([
+    "finalizado",
+    "completado",
+    "entregado",
+    "no-entregado",
+    "no entregado",
+    "fallido",
+    "novedad",
+    "cancelado"
+]);
+
 export async function enfocarRecorridoContratoEnMapa() {
     const paradas = await hidratarCoordenadasRutaActiva();
     if (!paradas.length) return;
@@ -146,7 +157,12 @@ export async function enfocarRecorridoContratoEnMapa() {
     setTimeout(async () => {
         const indiceActivo = Math.max(
             0,
-            paradas.findIndex((p) => p.estado !== "FINALIZADO" && p.estado !== "NOVEDAD")
+            paradas.findIndex((p) => {
+                if (!p) return false;
+                if (p.completada === true || p.completada === "true" || p.completada === 1) return false;
+                const est = String(p.estado || p.status || "").toLowerCase().trim();
+                return !ESTADOS_CERRADOS_PUENTE.has(est);
+            })
         );
 
         if (typeof window.renderizarMarcadoresInteractivos === "function") {
@@ -167,7 +183,6 @@ export async function enfocarRecorridoContratoEnMapa() {
         }
     }, 180);
 }
-
 if (typeof window !== "undefined") {
     window.hidratarCoordenadasRutaActiva = hidratarCoordenadasRutaActiva;
     window.actualizarTarjetaCoordenadasUI = actualizarTarjetaCoordenadasUI;

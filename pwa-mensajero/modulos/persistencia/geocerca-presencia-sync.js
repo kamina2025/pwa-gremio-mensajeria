@@ -2,11 +2,11 @@
  * PROTOCOLO MACONDO - GEOCERCA GPS (<= 80m) Y NOTIFICACIÓN DE PRESENCIA
  * Ubicación: pwa-mensajero/modulos/persistencia/geocerca-presencia-sync.js
  */
-
 import {
     sanitizarClaveFirebase,
     guardarRegistroFirebase,
-    actualizarRegistroFirebase
+    actualizarRegistroFirebase,
+    leerRegistroFirebase
 } from "../firebase-pool-config.js";
 import { capturarCoordenadasGPS } from "./ruta-local-store.js";
 
@@ -15,16 +15,23 @@ const NODO_TRANSITO = "transito_pedidos";
 const NODO_NOTIFICACIONES_PEDIDOS = "notificaciones_pedidos";
 
 /**
- * Normaliza variantes de ID ("SOL-KHF335", "#SOL-KHF335", "_SOL-KHF335-REC")
+ * Normaliza variantes de ID ("SOL-KHF335", "#SOL-KHF335", "_SOL-KHF335-P02")
  * al formato canónico "#SOL-KHF335" antes de sanitizar -> "_SOL-KHF335".
  */
 export function obtenerClaveContratoFirebase(idCrudo) {
     const limpio = String(idCrudo || "")
         .trim()
-        .replace(/-(INICIO|FINAL|REC|ENT)$/i, "")
+        .replace(/-(INICIO|FINAL|RETORNO|DEST|REC|ENT|P\d+)$/i, "")
         .replace(/^[#_]+/, "")
         .toUpperCase();
     return limpio ? sanitizarClaveFirebase(`#${limpio}`) : "";
+}
+
+function normalizarIdParadaComparable(id) {
+    return String(id || "")
+        .trim()
+        .replace(/^#+/, "")
+        .toUpperCase();
 }
 
 export function calcularDistanciaMetrosHaversine(lat1, lng1, lat2, lng2) {
@@ -48,19 +55,25 @@ export function extraerCoordenadasParadaNormalizadas(parada, etapaUpper = "") {
     const origenObj = parada.coordsOrigen || parada.origenCoords || null;
     const destinoObj = parada.coordsDestino || parada.destinoCoords || null;
 
-    const candidatos = esRecogida
+    // Priorizar SIEMPRE las coordenadas propias de la parada (lat/lng del pin en secuencia)
+    // antes de los campos heredados del contrato (latOrigen/latDestino).
+    const candidatosPropios = [
+        { lat: parada.lat, lng: parada.lng ?? parada.lon },
+        { lat: parada.latitud, lng: parada.longitud },
+        { lat: parada.coordenadas?.lat, lng: parada.coordenadas?.lng ?? parada.coordenadas?.lon }
+    ];
+
+    const candidatosRespaldoContrato = esRecogida
         ? [
               { lat: parada.latOrigen, lng: parada.lngOrigen ?? parada.lonOrigen },
-              { lat: origenObj?.lat, lng: origenObj?.lng ?? origenObj?.lon },
-              { lat: parada.lat, lng: parada.lng ?? parada.lon }
+              { lat: origenObj?.lat, lng: origenObj?.lng ?? origenObj?.lon }
           ]
         : [
               { lat: parada.latDestino, lng: parada.lngDestino ?? parada.lonDestino },
-              { lat: destinoObj?.lat, lng: destinoObj?.lng ?? destinoObj?.lon },
-              { lat: parada.lat, lng: parada.lng ?? parada.lon }
+              { lat: destinoObj?.lat, lng: destinoObj?.lng ?? destinoObj?.lon }
           ];
 
-    for (const c of candidatos) {
+    for (const c of [...candidatosPropios, ...candidatosRespaldoContrato]) {
         const lat = Number(c.lat);
         const lng = Number(c.lng);
         if (
@@ -176,6 +189,11 @@ export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
     if (!claveContrato) return { ok: false, motivo: "SIN_ID_CONTRATO" };
 
     const idLegible = `#${claveContrato.replace(/^_+/, "")}`;
+    const idParadaActiva = String(parada?.idParada || parada?.id || "").trim() || null;
+    const ordenParadaActiva = Number.isFinite(Number(parada?.orden)) ? Number(parada.orden) : null;
+    const tipoParadaActiva = String(parada?.tipoParada || "").toUpperCase() || null;
+    const esParadaIntermedia = Boolean(idParadaActiva && /-P\d+$/i.test(idParadaActiva));
+
     const coordsObjetivo = extraerCoordenadasParadaNormalizadas(parada, etapaUpper);
     const gpsActual = await obtenerGpsMensajeroActual({ rechazarFallback: true });
 
@@ -233,19 +251,23 @@ export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
     }
 
     const ahoraIso = new Date().toISOString();
+    const etiquetaRef = idParadaActiva || idLegible;
 
     const mensajeRemitente =
         etapaUpper === "RECOGIENDO"
             ? `🛵 El mensajero ya está en el punto de recogida de tu envío ${idLegible}.`
-            : `📍 El mensajero va llegando al destino de tu envío ${idLegible}.`;
+            : `📍 El mensajero va llegando al punto ${etiquetaRef} de tu envío ${idLegible}.`;
 
     const mensajeDestinatario =
         etapaUpper === "RECOGIENDO"
             ? `📦 El mensajero está recogiendo tu paquete (${idLegible}). Pronto irá en camino.`
-            : `🔔 ¡Tu mensajero está llegando con el pedido ${idLegible}! Ten lista tu Llave Token.`;
+            : `🔔 ¡Tu mensajero está llegando con el pedido ${etiquetaRef}! Ten lista tu Llave Token.`;
 
     const payloadNotificacion = {
         contratoId: idLegible,
+        ...(idParadaActiva ? { idParada: idParadaActiva } : {}),
+        ...(ordenParadaActiva !== null ? { ordenParada: ordenParadaActiva } : {}),
+        ...(tipoParadaActiva ? { tipoParada: tipoParadaActiva } : {}),
         etapa: etapaUpper,
         distanciaMetros,
         overrideGpsManual,
@@ -255,6 +277,43 @@ export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
         mensajeDestinatario,
         timestamp: ahoraIso
     };
+
+    const patchTransito = {
+        presenciaMensajero: payloadNotificacion,
+        ultimaActualizacion: ahoraIso
+    };
+
+    if (etapaUpper === "LLEGANDO" && esParadaIntermedia) {
+        patchTransito.faseActual = "ENTREGA_PARADA";
+        try {
+            const remoto =
+                typeof leerRegistroFirebase === "function"
+                    ? await leerRegistroFirebase(NODO_TRANSITO, claveContrato)
+                    : null;
+            if (remoto && Array.isArray(remoto.paradasAdicionales)) {
+                const targetNorm = normalizarIdParadaComparable(idParadaActiva);
+                patchTransito.paradasAdicionales = remoto.paradasAdicionales.map((p) => {
+                    if (!p || typeof p !== "object") return p;
+                    const esLaParada =
+                        normalizarIdParadaComparable(p.idParada) === targetNorm ||
+                        (ordenParadaActiva !== null && Number(p.orden) === ordenParadaActiva);
+                    if (!esLaParada) return p;
+
+                    const estadoPrev = String(p.estado || "").toUpperCase();
+                    if (["ENTREGADO", "FINALIZADO", "FINALIZADA"].includes(estadoPrev)) {
+                        return p;
+                    }
+                    return {
+                        ...p,
+                        estado: "LLEGANDO",
+                        fechaLlegadaMensajero: ahoraIso
+                    };
+                });
+            }
+        } catch (errLee) {
+            console.warn("⚠️ [PRESENCIA_SYNC_WARN]: No se pudo hidratar paradasAdicionales al marcar LLEGANDO:", errLee);
+        }
+    }
 
     if (etapaUpper === "RECOGIENDO" && typeof document !== "undefined") {
         document.dispatchEvent(
@@ -266,16 +325,13 @@ export async function validarGeocercaYNotificarPresencia(parada, nuevaEtapa) {
 
     try {
         await Promise.all([
-            actualizarRegistroFirebase(NODO_TRANSITO, claveContrato, {
-                presenciaMensajero: payloadNotificacion,
-                ultimaActualizacion: ahoraIso
-            }),
+            actualizarRegistroFirebase(NODO_TRANSITO, claveContrato, patchTransito),
             guardarRegistroFirebase(NODO_NOTIFICACIONES_PEDIDOS, claveContrato, payloadNotificacion).catch(() => null)
         ]);
         console.log(
-            `📡 [PRESENCIA_SYNC_OK]: Aviso ${etapaUpper} emitido en /transito_pedidos/${claveContrato} (${
-                distanciaMetros !== null ? `${distanciaMetros} m` : "OVERRIDE_AUDITADO"
-            })`
+            `📡 [PRESENCIA_SYNC_OK]: Aviso ${etapaUpper} emitido en /transito_pedidos/${claveContrato}` +
+                (idParadaActiva ? ` [${idParadaActiva}]` : "") +
+                ` (${distanciaMetros !== null ? `${distanciaMetros} m` : "OVERRIDE_AUDITADO"})`
         );
         return { ok: true, distanciaMetros, overrideGpsManual, gpsMensajero: gpsActual };
     } catch (err) {

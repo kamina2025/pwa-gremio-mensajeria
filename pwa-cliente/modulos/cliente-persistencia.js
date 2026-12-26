@@ -11,17 +11,60 @@ const BASE_RTDB_URL = String(
     .trim()
     .replace(/\/+$/, "");
 
+const REQUEST_TIMEOUT_MS = 10000;
+
 export function sanitizarClaveFirebase(idContrato) {
     return encodeURIComponent(
         String(idContrato ?? "").trim().replace(/[.#$\[\]\/]/g, "_")
     );
 }
 
+function normalizarIdComparable(idContrato) {
+    return String(idContrato ?? "")
+        .trim()
+        .replace(/^#+/, "")
+        .toUpperCase();
+}
+
+async function fetchConTimeout(url, init = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        return await fetch(url, {
+            ...init,
+            signal: controller ? controller.signal : undefined
+        });
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
 // ============================================================================
 // FIREBASE REALTIME DATABASE (SINCRONIZACIÓN Y CONSULTA DE CONTRATOS)
 // ============================================================================
+function normalizarParadasAdicionales(paradas) {
+    if (!Array.isArray(paradas)) return [];
+    return paradas.map((parada, idx) => {
+        if (!parada || typeof parada !== "object") return parada;
+        return {
+            ...parada,
+            orden: parada.orden ?? idx + 2,
+            ...(parada.idParada ? { idParada: String(parada.idParada).trim() } : {}),
+            ...(parada.tokenCierre ? { tokenCierre: String(parada.tokenCierre).trim().toUpperCase() } : {}),
+            estado: parada.estado || "PENDIENTE",
+            confirmadoPorDestinatario: Boolean(parada.confirmadoPorDestinatario)
+        };
+    });
+}
+
 function sanitizarPayloadPoolParaNube(pedido) {
     const copia = { ...pedido };
+
+    // Preservar íntegramente metadatos y tokens de cierre en rutas multiparada
+    if (Array.isArray(copia.paradasAdicionales)) {
+        copia.paradasAdicionales = normalizarParadasAdicionales(copia.paradasAdicionales);
+    }
+
     const dataUrl = copia.finanzasExternas?.voucherMercancia?.dataUrl;
     if (typeof dataUrl === "string" && dataUrl.length > 240000) {
         copia.finanzasExternas = {
@@ -33,6 +76,7 @@ function sanitizarPayloadPoolParaNube(pedido) {
             }
         };
     }
+
     return copia;
 }
 
@@ -43,13 +87,15 @@ export async function publicarPedidoEnFirebase(pedido) {
     }
 
     const claveSegura = sanitizarClaveFirebase(pedido.id);
+    const ahoraIso = new Date().toISOString();
     const payloadPool = {
         ...sanitizarPayloadPoolParaNube(pedido),
         estado: "POOL_DISPONIBLE",
-        publicadoPoolAt: new Date().toISOString()
+        publicadoPoolAt: ahoraIso,
+        ultimaActualizacion: ahoraIso
     };
 
-    const res = await fetch(`${BASE_RTDB_URL}/pool_pedidos/${claveSegura}.json`, {
+    const res = await fetchConTimeout(`${BASE_RTDB_URL}/pool_pedidos/${claveSegura}.json`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payloadPool)
@@ -70,7 +116,7 @@ export async function consultarContratoEnFirebase(idContrato) {
 
     for (const nodo of nodos) {
         try {
-            const res = await fetch(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, {
+            const res = await fetchConTimeout(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, {
                 cache: "no-store"
             });
             if (!res.ok) continue;
@@ -85,38 +131,109 @@ export async function consultarContratoEnFirebase(idContrato) {
     return null;
 }
 
-export async function notificarRecepcionEnFirebase(idContrato, fechaEntregaIso, actaRecepcion = null) {
+/**
+ * Registra la confirmación del destinatario en Firebase.
+ * - Si se especifica `idParada` intermedia (ej. `#SOL-HDP164-P02`), confirma ÚNICAMENTE
+ *   esa parada dentro de `paradasAdicionales`, sin alterar la raíz (`estado`, `confirmadoPorDestinatario`,
+ *   ni `actaRecepcionDestinatario`), dejando el contrato vivo hasta `-FINAL` / `-RETORNO`.
+ */
+export async function notificarRecepcionEnFirebase(
+    idContrato,
+    fechaEntregaIso,
+    actaRecepcion = null,
+    idParada = null
+) {
     if (!navigator.onLine || !idContrato) return false;
+
     const claveSegura = sanitizarClaveFirebase(idContrato);
-
-    const patchPayload = {
-        estado: "ENTREGADO",
-        estadoOperativo: "ENTREGADO",
-        confirmadoPorDestinatario: true,
-        fechaConfirmacionDestinatario: fechaEntregaIso || new Date().toISOString(),
-        ultimaActualizacion: new Date().toISOString()
-    };
-
-    if (actaRecepcion && typeof actaRecepcion === "object") {
-        patchPayload.actaRecepcionDestinatario = actaRecepcion;
-    }
+    const ahoraIso = new Date().toISOString();
+    const fechaIso = fechaEntregaIso || ahoraIso;
+    const confirmacionMs = Date.parse(fechaIso) || Date.now();
+    const paradaObjetivo = String(idParada || actaRecepcion?.paradaId || actaRecepcion?.idParada || "").trim();
+    const idParadaComparable = normalizarIdComparable(paradaObjetivo);
+    const esIntermediaRef = /-P\d+$/i.test(paradaObjetivo);
 
     const nodosCandidatos = ["transito_pedidos", "finalizados_pedidos"];
     for (const nodo of nodosCandidatos) {
         try {
-            const checkResp = await fetch(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, { cache: "no-store" });
+            const checkResp = await fetchConTimeout(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, {
+                cache: "no-store"
+            });
             if (!checkResp.ok) continue;
+
             const existente = await checkResp.json();
             if (!existente || typeof existente !== "object" || !existente.id) continue;
 
-            const patchResp = await fetch(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, {
+            const tieneParadasAdicionales =
+                Array.isArray(existente.paradasAdicionales) && existente.paradasAdicionales.length > 0;
+
+            let patchPayload = {
+                ultimaActualizacion: ahoraIso
+            };
+
+            if (tieneParadasAdicionales && idParadaComparable && esIntermediaRef) {
+                let paradaEncontrada = false;
+                const paradasActualizadas = existente.paradasAdicionales.map((p) => {
+                    if (!p || typeof p !== "object") return p;
+                    const esLaParada = normalizarIdComparable(p.idParada) === idParadaComparable;
+                    if (!esLaParada) return p;
+                    paradaEncontrada = true;
+                    return {
+                        ...p,
+                        estado: "ENTREGADO",
+                        confirmadoPorDestinatario: true,
+                        fechaEntrega: fechaIso,
+                        fechaConfirmacionDestinatario: fechaIso,
+                        ...(actaRecepcion && typeof actaRecepcion === "object"
+                            ? { actaRecepcionDestinatario: actaRecepcion }
+                            : {})
+                    };
+                });
+
+                if (!paradaEncontrada) {
+                    console.warn(`⚠️ [FIREBASE_RECEPTOR]: Parada ${paradaObjetivo} no encontrada en ${idContrato}; se aborta escritura en raíz.`);
+                    return false;
+                }
+
+                patchPayload.paradasAdicionales = paradasActualizadas;
+            } else {
+                patchPayload = {
+                    ...patchPayload,
+                    estado: "ENTREGADO",
+                    estadoOperativo: "ENTREGADO",
+                    confirmadoPorDestinatario: true,
+                    fechaConfirmacionDestinatario: fechaIso,
+                    cierre: {
+                        ...(existente.cierre && typeof existente.cierre === "object"
+                            ? existente.cierre
+                            : {}),
+                        confirmadoPorDestinatario: true,
+                        fechaConfirmacionDestinatario: fechaIso
+                    },
+                    tiempos: {
+                        ...(existente.tiempos && typeof existente.tiempos === "object"
+                            ? existente.tiempos
+                            : {}),
+                        confirmacionDestinatarioMs: confirmacionMs
+                    }
+                };
+
+                if (actaRecepcion && typeof actaRecepcion === "object") {
+                    patchPayload.actaRecepcionDestinatario = actaRecepcion;
+                }
+            }
+
+            const patchResp = await fetchConTimeout(`${BASE_RTDB_URL}/${nodo}/${claveSegura}.json`, {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(patchPayload)
             });
 
             if (patchResp.ok) {
-                console.log(`✅ [FIREBASE_RECEPTOR]: Confirmación registrada en /${nodo}/${claveSegura}`);
+                console.log(
+                    `✅ [FIREBASE_RECEPTOR]: Confirmación registrada en /${nodo}/${claveSegura}` +
+                        (paradaObjetivo ? ` (parada ${paradaObjetivo})` : "")
+                );
                 return true;
             }
         } catch (err) {
@@ -142,20 +259,41 @@ export function obtenerEnviosLocales() {
 export async function guardarPedidoEnPool(pedido, sincronizarNube = true) {
     if (!pedido || !pedido.id) return false;
 
+    const pedidoNormalizado = Array.isArray(pedido.paradasAdicionales)
+        ? {
+              ...pedido,
+              paradasAdicionales: normalizarParadasAdicionales(pedido.paradasAdicionales)
+          }
+        : { ...pedido };
+
     try {
         const actuales = obtenerEnviosLocales();
-        const idBuscado = String(pedido.id).toUpperCase();
-        const idx = actuales.findIndex((p) => String(p?.id || "").toUpperCase() === idBuscado);
+        const idBuscado = normalizarIdComparable(pedidoNormalizado.id);
+        const idx = actuales.findIndex((p) => normalizarIdComparable(p?.id) === idBuscado);
 
         if (idx !== -1) {
             const previo = actuales[idx];
             const yaEstabaEntregado =
                 previo.estado === "ENTREGADO" || previo.estadoOperativo === "ENTREGADO";
             actuales[idx] = yaEstabaEntregado
-                ? { ...pedido, estado: "ENTREGADO", estadoOperativo: "ENTREGADO" }
-                : pedido;
+                ? {
+                      ...previo,
+                      ...pedidoNormalizado,
+                      estado: "ENTREGADO",
+                      estadoOperativo: "ENTREGADO",
+                      confirmadoPorDestinatario:
+                          previo.confirmadoPorDestinatario ??
+                          pedidoNormalizado.confirmadoPorDestinatario,
+                      fechaConfirmacionDestinatario:
+                          previo.fechaConfirmacionDestinatario ||
+                          pedidoNormalizado.fechaConfirmacionDestinatario,
+                      actaRecepcionDestinatario:
+                          previo.actaRecepcionDestinatario ||
+                          pedidoNormalizado.actaRecepcionDestinatario
+                  }
+                : { ...previo, ...pedidoNormalizado };
         } else {
-            actuales.unshift(pedido);
+            actuales.unshift(pedidoNormalizado);
         }
 
         localStorage.setItem(STORAGE_KEYS.POOL_PEDIDOS, JSON.stringify(actuales));
@@ -163,8 +301,8 @@ export async function guardarPedidoEnPool(pedido, sincronizarNube = true) {
         console.warn("⚠️ [STORAGE_CLIENTE]: Error guardando envío en localStorage:", e);
     }
 
-    if (sincronizarNube && pedido.estado !== "ENTREGADO") {
-        return await publicarPedidoEnFirebase(pedido);
+    if (sincronizarNube && pedidoNormalizado.estado !== "ENTREGADO") {
+        return await publicarPedidoEnFirebase(pedidoNormalizado);
     }
 
     return true;

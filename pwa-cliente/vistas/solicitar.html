@@ -199,16 +199,15 @@
         <span class="telemetria-texto" id="geo-log-destino" aria-live="polite">Sensor GPS en espera</span>
       </div>
 
-      <!-- PARADAS ADICIONALES + RETORNO AL INICIO (DESHABILITADO TEMPORALMENTE EN PRODUCCIÓN) -->
-      <div class="desglose-caja mt-3" id="panel-paradas-adicionales" hidden aria-hidden="true" style="display: none;">
+      <!-- PARADAS ADICIONALES + RETORNO AL INICIO (HABILITADO) -->
+      <div class="desglose-caja mt-3" id="panel-paradas-adicionales">
         <div class="acordeon-toolbar-superior">
           <strong>🗺️ Paradas adicionales (Opcional)</strong>
           <button
             type="button"
             class="btn-pill-accion"
             id="btn-agregar-parada-extra"
-            data-action="agregar-parada-extra"
-            disabled>
+            data-action="agregar-parada-extra">
             + Añadir parada
           </button>
         </div>
@@ -218,7 +217,7 @@
         <div id="lista-paradas-adicionales" class="mt-2"></div>
 
         <label class="telemetria-texto mt-2" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-          <input type="checkbox" id="comun-retorno-inicio" disabled />
+          <input type="checkbox" id="comun-retorno-inicio" />
           <span>↩️ <strong>Agregar parada de retorno al inicio</strong> (Ida y vuelta al Punto A)</span>
         </label>
       </div>

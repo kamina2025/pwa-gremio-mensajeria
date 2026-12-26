@@ -18,20 +18,24 @@ export function normalizarIdContratoBase(rawId) {
     return String(rawId || "")
         .trim()
         .replace(/^[#_]+/, "")
-        .replace(/-(INICIO|FINAL)$/i, "")
+        .replace(/-(INICIO|FINAL|RETORNO|P\d+)$/i, "")
         .toUpperCase();
 }
 
+/**
+ * Unifica EXPRES y RUTA_EXPRES en un único tipo EXPRES.
+ * Los tipos vigentes son: EXPRES, SHOPPER y BODEGA.
+ */
 export function resolverTipoContratoNormalizado(raw = {}, idCanonico = "") {
     const explicito = String(raw.tipoContrato || "").trim().toUpperCase();
-    if (["EXPRES", "SHOPPER", "RUTA_EXPRES", "BODEGA"].includes(explicito)) {
+    if (explicito === "RUTA_EXPRES") return "EXPRES";
+    if (["EXPRES", "SHOPPER", "BODEGA"].includes(explicito)) {
         return explicito;
     }
 
     const idUpper = String(idCanonico || raw.id || "").trim().toUpperCase();
     const origenUpper = String(raw.origenTipo || "").trim().toUpperCase();
     const subUpper = String(raw.subModalidad || "").trim().toUpperCase();
-    const paradas = Number(raw.paradas || (Array.isArray(raw.puntos) ? raw.puntos.length : 1));
     const rawTareas = raw.shopper?.tareas;
     const tieneTareasShopper = Array.isArray(rawTareas)
         ? rawTareas.length > 0
@@ -41,7 +45,6 @@ export function resolverTipoContratoNormalizado(raw = {}, idCanonico = "") {
 
     if (/^#?BOD-/.test(idUpper) || origenUpper.includes("BODEGA")) return "BODEGA";
     if (subUpper === "SHOPPER_TAREAS" || Boolean(raw.shopper?.habilitado) || tieneTareasShopper) return "SHOPPER";
-    if (/^#?(RUT|RUTA)-/.test(idUpper) || raw.esRutaExpres === true || paradas > 1) return "RUTA_EXPRES";
     return "EXPRES";
 }
 
@@ -61,10 +64,6 @@ export function buscarContratoEnDiccionario(diccionario, idBuscado) {
     return entrada ? { clave: entrada[0], contrato: entrada[1] } : null;
 }
 
-/**
- * Obtiene la identidad real del mensajero desde su Carné Digital PGP (MACONDO_MI_CEDULA)
- * para firmar la custodia en Firebase sin usar nombres genéricos.
- */
 export function obtenerIdentidadCustodioActivo() {
     try {
         const raw = localStorage.getItem("MACONDO_MI_CEDULA");
@@ -114,6 +113,45 @@ function normalizarTareasShopperContrato(shopperRaw) {
     });
 }
 
+function normalizarParadasAdicionales(rawList) {
+    const arr = Array.isArray(rawList)
+        ? rawList
+        : rawList && typeof rawList === "object"
+        ? Object.values(rawList)
+        : [];
+
+    return arr
+        .map((p, idx) => {
+            const latNum = Number(p?.lat || 0);
+            const lngNum = Number(p?.lng || p?.lon || 0);
+            const confirmado = Boolean(p?.confirmadoPorDestinatario);
+            const estadoRaw = String(p?.estado || "").trim().toUpperCase();
+            return {
+                ...p,
+                ...(p?.id ? { id: String(p.id).trim() } : {}),
+                ...(p?.idParada ? { idParada: String(p.idParada).trim() } : {}),
+                orden: Number(p?.orden || idx + 2),
+                direccion: String(p?.direccion || "").trim(),
+                nombre: String(p?.nombre || "").trim(),
+                telefono: String(p?.telefono || "").trim(),
+                nota: String(p?.nota || "").trim(),
+                lat: latNum,
+                lng: lngNum,
+                ...(p?.tokenCierre ? { tokenCierre: String(p.tokenCierre).trim().toUpperCase() } : {}),
+                estado: estadoRaw || (confirmado ? "ENTREGADO" : "PENDIENTE"),
+                confirmadoPorDestinatario: confirmado,
+                ...(p?.fechaConfirmacionDestinatario
+                    ? { fechaConfirmacionDestinatario: p.fechaConfirmacionDestinatario }
+                    : {}),
+                ...(p?.actaRecepcionDestinatario && typeof p.actaRecepcionDestinatario === "object"
+                    ? { actaRecepcionDestinatario: p.actaRecepcionDestinatario }
+                    : {}),
+                verificado: Boolean(p?.verificado)
+            };
+        })
+        .filter((p) => p.direccion.length > 0);
+}
+
 function limpiarEvidenciaP2P(ev) {
     if (!ev || typeof ev !== "object") return null;
     const magnetURI = String(ev.magnetURI || "").trim().slice(0, 512);
@@ -128,11 +166,6 @@ function limpiarEvidenciaP2P(ev) {
     };
 }
 
-/**
- * Normaliza un contrato publicado por pwa-cliente preservando coordenadas verificadas,
- * tipoContrato, el desglose financiero completo, la sub-modalidad Shopper, evidencias P2P,
- * actores MCN, confirmación bilateral y candado de transferencia.
- */
 export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
     const idCanonico = String(raw.id || keyFallback || "#SOL-0000").trim();
     const claveFirebase = sanitizarClaveFirebase(idCanonico);
@@ -212,12 +245,38 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         idCanonico
     );
 
+    const paradasAdicionales = normalizarParadasAdicionales(raw.paradasAdicionales);
+    const retornoAlInicio = Boolean(raw.retornoAlInicio);
+
+    const tarifaModo =
+        raw.tarifaModo === "TARIFA_ESPECIAL" ||
+        raw.liquidacion?.tarifa_modo === "TARIFA_ESPECIAL" ||
+        Boolean(raw.esTarifaEspecial) ||
+        Boolean(raw.liquidacion?.es_tarifa_especial)
+            ? "TARIFA_ESPECIAL"
+            : "BASE_RED";
+    const esTarifaEspecial = tarifaModo === "TARIFA_ESPECIAL";
+    const tarifaEspecialCop = esTarifaEspecial ? Number(raw.tarifaEspecialCop || honorarioMensajero) : 0;
+
+    const rawBase = raw.baseEfectivo || {};
+    const baseExigida =
+        Boolean(rawBase.exigida && Number(rawBase.valorCop) > 0) ||
+        Boolean(raw.shopper?.requiereAdelantoMensajero && Number(raw.shopper?.topeAdelantoCop) > 0);
+    const baseValorCop = baseExigida
+        ? Number(rawBase.valorCop || raw.shopper?.topeAdelantoCop || 0)
+        : 0;
+    const baseEfectivo = {
+        exigida: baseExigida,
+        valorCop: baseValorCop,
+        puntoPago: baseExigida ? String(rawBase.puntoPago || "TIENDA_ORIGEN") : ""
+    };
+
     const shopperNormalizado = {
         ...(raw.shopper || {}),
         habilitado: esShopperHabilitado,
         tareas: tareasShopper,
-        requiereAdelantoMensajero: Boolean(raw.shopper?.requiereAdelantoMensajero),
-        topeAdelantoCop: Number(raw.shopper?.topeAdelantoCop || 0)
+        requiereAdelantoMensajero: Boolean(raw.shopper?.requiereAdelantoMensajero || baseExigida),
+        topeAdelantoCop: Math.max(Number(raw.shopper?.topeAdelantoCop || 0), baseValorCop)
     };
 
     const emisorCodigoMcn = raw.actores?.emisorCodigo || raw.emisorCodigoMcn || "";
@@ -258,9 +317,18 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         id: idCanonico,
         _firebaseKey: claveFirebase,
         tokenCierre: raw.cierre?.tokenValidado || raw.tokenCierre || "",
+        idParadaDestino: raw.idParadaDestino || `${idCanonico}-FINAL`,
+        ...(raw.tokenCierreDestino ? { tokenCierreDestino: String(raw.tokenCierreDestino).trim().toUpperCase() } : {}),
+        ...(raw.idParadaRetorno ? { idParadaRetorno: String(raw.idParadaRetorno).trim() } : {}),
         origenTipo: raw.origenTipo || "PARTICULAR",
         tipoContrato,
         subModalidad,
+        tarifaModo,
+        esTarifaEspecial,
+        tarifaEspecialCop,
+        baseEfectivo,
+        paradasAdicionales,
+        retornoAlInicio,
         shopper: shopperNormalizado,
         metodoPago: metodoPagoCanonico,
         finanzasExternas,
@@ -277,7 +345,7 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         carga: raw.carga || "Paquete Estándar",
         masaKg: parseFloat(raw.masaKg ?? raw.masaTotal) || 1.5,
         masaTotal: raw.masaTotal || `${parseFloat(raw.masaKg) || 1.5} kg`,
-        paradas: raw.paradas || (Array.isArray(raw.puntos) ? raw.puntos.length : 1),
+        paradas: raw.paradas || 1 + paradasAdicionales.length + (retornoAlInicio ? 1 : 0),
         latOrigen: tieneOrigValido ? latOrig : 0,
         lngOrigen: tieneOrigValido ? lngOrig : 0,
         coordsOrigen: tieneOrigValido ? { lat: latOrig, lng: lngOrig } : null,
@@ -287,6 +355,9 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
         evidencias,
         liquidacion: {
             ...(raw.liquidacion || {}),
+            tarifa_modo: tarifaModo,
+            es_tarifa_especial: esTarifaEspecial,
+            recargo_paradas_cop: Number(raw.liquidacion?.recargo_paradas_cop || 0),
             recargo_shopper_tareas_cop: Number(
                 raw.liquidacion?.recargoShopperTareasCop ??
                 raw.liquidacion?.recargo_shopper_tareas_cop ??
@@ -307,10 +378,6 @@ export function normalizarContratoMacondo(raw = {}, keyFallback = "") {
     };
 }
 
-/**
- * Serializador canónico en camelCase SIN redundancias ni Base64
- * para persistir en /pool_pedidos, /transito_pedidos y /finalizados_pedidos.
- */
 export function serializarContratoLimpioParaFirebase(raw = {}, extras = {}) {
     const c = normalizarContratoMacondo(raw, extras.id);
     const idCanonico = normalizarIdContratoBase(extras.id || c.id);
@@ -323,6 +390,16 @@ export function serializarContratoLimpioParaFirebase(raw = {}, extras = {}) {
         tipoEnvio: c.tipoEnvio || "paquete_pequeno",
         subModalidad: c.subModalidad || "ENVIO_DIRECTO",
         origenTipo: c.origenTipo || "PARTICULAR",
+        tarifaModo: c.tarifaModo || "BASE_RED",
+        esTarifaEspecial: Boolean(c.esTarifaEspecial),
+        tarifaEspecialCop: Number(c.tarifaEspecialCop || 0),
+        baseEfectivo: c.baseEfectivo || { exigida: false, valorCop: 0, puntoPago: "" },
+        ...(c.tokenCierre ? { tokenCierre: c.tokenCierre } : {}),
+        idParadaDestino: c.idParadaDestino || `${idCanonico}-FINAL`,
+        ...(c.tokenCierreDestino ? { tokenCierreDestino: c.tokenCierreDestino } : {}),
+        ...(c.idParadaRetorno ? { idParadaRetorno: c.idParadaRetorno } : {}),
+        paradasAdicionales: c.paradasAdicionales || [],
+        retornoAlInicio: Boolean(c.retornoAlInicio),
         carga: c.carga || "Paquete Estándar",
         masaKg: Number(parseFloat(c.masaKg ?? c.masaTotal) || 1.5),
         paradas: Number(c.paradas || 1),
@@ -360,10 +437,13 @@ export function serializarContratoLimpioParaFirebase(raw = {}, extras = {}) {
         },
         liquidacion: {
             metodoPagoMensajero: c.metodoPago || "EFECTIVO_ORIGEN",
+            tarifaModo: c.tarifaModo || "BASE_RED",
+            esTarifaEspecial: Boolean(c.esTarifaEspecial),
             cobroTotalClienteCop: Number(liq.cobro_total_cliente_cop || 0),
             honorarioMensajeroCop: Number(liq.honorario_mensajero_cop || 0),
             tarifaServicioCop: Number(liq.tarifa_servicio_cop || 0),
             pendienteReportarCop: Number(liq.pendiente_reportar_cop || 0),
+            recargoParadasCop: Number(liq.recargo_paradas_cop || 0),
             recargoShopperTareasCop: Number(liq.recargo_shopper_tareas_cop || 0),
             ahorroEstimadoCop: Number(c.ahorroEstimadoCop || liq.ahorroEstimadoCop || 0),
             desgloseReporte: {
@@ -400,8 +480,11 @@ export function serializarContratoLimpioParaFirebase(raw = {}, extras = {}) {
 }
 
 /**
- * Desdobla un contrato aceptado de la Pool en 2 paradas operativas (Recogida -> Entrega)
- * conservando tipoContrato, coordenadas, tareas Shopper y candado de pago por transferencia.
+ * Desdobla un contrato aceptado en:
+ * 1) RECOGIDA (-INICIO)
+ * 2) Paradas intermedias opcionales (-P02, -P03, ... o p.idParada)
+ * 3) ENTREGA (-FINAL)
+ * 4) RETORNO opcional al inicio (-RETORNO)
  */
 export function convertirContratoAParadasRuta(contratoRaw) {
     const c = normalizarContratoMacondo(contratoRaw);
@@ -418,6 +501,10 @@ export function convertirContratoAParadasRuta(contratoRaw) {
     const metadatosOperativos = {
         tipoContrato: c.tipoContrato || resolverTipoContratoNormalizado(c, c.id),
         subModalidad: c.subModalidad,
+        tarifaModo: c.tarifaModo,
+        esTarifaEspecial: c.esTarifaEspecial,
+        baseEfectivo: c.baseEfectivo,
+        retornoAlInicio: c.retornoAlInicio,
         shopper: c.shopper,
         metodoPago: c.metodoPago,
         finanzasExternas: c.finanzasExternas,
@@ -426,14 +513,14 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         destinatarioCodigoMcn: c.destinatarioCodigoMcn
     };
 
-    const paradaInicio = {
+    const paradas = [];
+
+    paradas.push({
         id: `${c.id}-INICIO`,
         contratoId: c.id,
         tipoParada: "RECOGIDA",
         zona: zonaOperativa,
         zonaKey: zonaOperativa,
-        consecutivoZona: 1,
-        secuenciaZona: 1,
         destinatario: `RECOGIDA: ${c.remitente}`,
         direccion: c.puntoRecogida,
         telefono: c.telefonoRemitente || c.telefono || "N/A",
@@ -444,16 +531,42 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         estado: "ASIGNADO",
         tokenCierre: "",
         ...metadatosOperativos
-    };
+    });
 
-    const paradaFinal = {
-        id: `${c.id}-FINAL`,
+    (c.paradasAdicionales || []).forEach((p, idx) => {
+        const tieneCoords = Math.abs(Number(p.lat || 0)) > 0.1 && Math.abs(Number(p.lng || 0)) > 0.1;
+        const numParada = idx + 2;
+        const idParadaFinal = p.idParada || `${c.id}-P${String(numParada).padStart(2, "0")}`;
+        const nombreContacto = p.nombre || p.nota || c.destinatario;
+        paradas.push({
+            id: idParadaFinal,
+            idParada: idParadaFinal,
+            contratoId: c.id,
+            tipoParada: "ENTREGA_PARADA",
+            zona: zonaOperativa,
+            zonaKey: zonaOperativa,
+            destinatario: `PARADA ${idx + 1}: ${nombreContacto}`,
+            direccion: p.direccion,
+            telefono: p.telefono || c.telefono || "N/A",
+            carga: `[PARADA ${idx + 1}] ${p.nota || c.carga}`,
+            lat: tieneCoords ? Number(p.lat) : 0,
+            lng: tieneCoords ? Number(p.lng) : 0,
+            coordenadasVerificadasCliente: tieneCoords,
+            estado: p.confirmadoPorDestinatario ? "FINALIZADO" : "ASIGNADO",
+            confirmadoPorDestinatario: Boolean(p.confirmadoPorDestinatario),
+            tokenCierre: p.tokenCierre || "",
+            ...metadatosOperativos
+        });
+    });
+
+    const idParadaFinal = c.idParadaDestino || `${c.id}-FINAL`;
+    paradas.push({
+        id: idParadaFinal,
+        idParada: idParadaFinal,
         contratoId: c.id,
         tipoParada: "ENTREGA",
         zona: zonaOperativa,
         zonaKey: zonaOperativa,
-        consecutivoZona: 2,
-        secuenciaZona: 2,
         destinatario: `ENTREGA: ${c.destinatario}`,
         direccion: c.direccion,
         telefono: c.telefonoDestinatario || c.telefono || "N/A",
@@ -462,10 +575,37 @@ export function convertirContratoAParadasRuta(contratoRaw) {
         lng: destVerificado ? lngFinal : 0,
         coordenadasVerificadasCliente: destVerificado,
         estado: "ASIGNADO",
-        tokenCierre: c.tokenCierre,
+        tokenCierre: c.tokenCierreDestino || c.tokenCierre,
+        ...(c.tokenCierreDestino ? { tokenCierreDestino: c.tokenCierreDestino } : {}),
         liquidacion: c.liquidacion,
         ...metadatosOperativos
-    };
+    });
 
-    return [paradaInicio, paradaFinal];
+    if (c.retornoAlInicio) {
+        const idParadaRetorno = c.idParadaRetorno || `${c.id}-RETORNO`;
+        paradas.push({
+            id: idParadaRetorno,
+            idParada: idParadaRetorno,
+            contratoId: c.id,
+            tipoParada: "RETORNO",
+            zona: zonaOperativa,
+            zonaKey: zonaOperativa,
+            destinatario: `RETORNO: ${c.remitente}`,
+            direccion: c.puntoRecogida,
+            telefono: c.telefonoRemitente || c.telefono || "N/A",
+            carga: `[RETORNO AL INICIO] ${c.carga}`,
+            lat: origVerificado ? latInicio : 0,
+            lng: origVerificado ? lngInicio : 0,
+            coordenadasVerificadasCliente: origVerificado,
+            estado: "ASIGNADO",
+            tokenCierre: c.tokenCierre || "",
+            ...metadatosOperativos
+        });
+    }
+
+    return paradas.map((item, idx) => ({
+        ...item,
+        consecutivoZona: idx + 1,
+        secuenciaZona: idx + 1
+    }));
 }

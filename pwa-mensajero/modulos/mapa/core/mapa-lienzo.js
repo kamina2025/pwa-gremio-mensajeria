@@ -49,9 +49,6 @@ function asegurarEstilosAnimacionLienzo() {
     document.head.appendChild(style);
 }
 
-/**
- * Redimensiona el lienzo Leaflet de forma segura tras cambios en el DOM o transiciones de vista.
- */
 export function refrescarLienzoMapa() {
     const mapa = obtenerMapaActivo();
     if (!mapa || typeof mapa.invalidateSize !== "function") return;
@@ -71,10 +68,6 @@ export function refrescarLienzoMapa() {
     }, 80);
 }
 
-/**
- * Enfoca una zona ajustando sus límites geográficos (FitBounds) en Leaflet.
- * @param {Array<Object>} paradasZona - Paradas pertenecientes a la zona
- */
 export function enfocarZonaEnMapa(paradasZona) {
     const mapa = obtenerMapaActivo();
     if (!mapa || typeof L === "undefined" || !Array.isArray(paradasZona) || paradasZona.length === 0) return;
@@ -108,10 +101,6 @@ async function geocodificarParadaEnVivo(direccionTexto) {
     return await geocodificarDireccionGratis(query);
 }
 
-/**
- * Centra y acerca suavemente la cámara a una parada por objeto, ID o clave unívoca de zona.
- * @param {Object|string} paradaOrId - Objeto de la parada, ID o clave compuesta
- */
 export async function enfocarParadaEnMapa(paradaOrId) {
     const mapa = obtenerMapaActivo();
 
@@ -139,6 +128,7 @@ export async function enfocarParadaEnMapa(paradaOrId) {
             const consecTarget = parseInt(paradaOrId.consecutivoZona || paradaOrId.secuenciaZona || 0, 10);
 
             parada = paradas.find((p) => {
+                if (!p) return false;
                 const pId = sanitizarIdLienzo(p.id || p.ssc || p.scc || p.idParada);
                 const pSsc = sanitizarIdLienzo(p.ssc);
                 const pScc = sanitizarIdLienzo(p.scc);
@@ -164,10 +154,11 @@ export async function enfocarParadaEnMapa(paradaOrId) {
     } else if (paradaOrId) {
         const idTarget = sanitizarIdLienzo(paradaOrId);
         parada = paradas.find((p) => {
+            if (!p) return false;
             const pId = sanitizarIdLienzo(p.id || p.ssc || p.scc || p.idParada);
             const pSsc = sanitizarIdLienzo(p.ssc);
             const pScc = sanitizarIdLienzo(p.scc);
-            return pId === idTarget || pSsc === idTarget || pScc === idTarget;
+            return Boolean(idTarget) && (pId === idTarget || pSsc === idTarget || pScc === idTarget);
         });
     }
 
@@ -176,7 +167,7 @@ export async function enfocarParadaEnMapa(paradaOrId) {
         return;
     }
 
-    const idTargetLocal = sanitizarIdLienzo(parada.id || parada.ssc || parada.scc);
+    const idTargetLocal = sanitizarIdLienzo(parada.id || parada.ssc || parada.scc || parada.idParada);
     if (idTargetLocal) {
         try {
             localStorage.setItem(KEY_ULTIMA_PARADA, idTargetLocal);
@@ -215,9 +206,15 @@ export async function enfocarParadaEnMapa(paradaOrId) {
             const coleccionActual =
                 window.paradasRutaActiva || window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
             if (Array.isArray(coleccionActual) && coleccionActual.length > 0) {
-                const idx = coleccionActual.findIndex(
-                    (item) => sanitizarIdLienzo(item.id || item.ssc) === idTargetLocal
-                );
+                const idx = idTargetLocal
+                    ? coleccionActual.findIndex((item) => {
+                          if (!item) return false;
+                          return [item.id, item.ssc, item.scc, item.idParada]
+                              .map(sanitizarIdLienzo)
+                              .includes(idTargetLocal);
+                      })
+                    : -1;
+
                 if (idx !== -1) {
                     coleccionActual[idx] = { ...coleccionActual[idx], ...parada };
                 }
@@ -287,10 +284,6 @@ function animarMarcadorLeaflet(marker, zIndexVal = 1000) {
     }
 }
 
-/**
- * Centra el mapa de forma explícita utilizando una clave unívoca compuesta de parada.
- * @param {Object} payload - Objeto con { idParada, zona, consecutivoZona, claveUnica }
- */
 export function centrarMapaEnParadaPorClave(payload) {
     if (!payload) return;
 
@@ -334,10 +327,6 @@ export function centrarMapaEnParadaPorClave(payload) {
     enfocarParadaEnMapa(payload);
 }
 
-/**
- * Centra la cámara en la parada seleccionada y resalta los marcadores pertenecientes a la misma zona o grupo.
- * @param {Object} parada - Objeto de la parada a resaltar
- */
 export function enfocarYResaltarGrupoSCC(parada) {
     if (!parada) return;
 
@@ -380,10 +369,6 @@ function escaparHtml(str) {
         .replace(/'/g, "&#39;");
 }
 
-/**
- * Renderiza la tarjeta flotante con la información detallada de la parada y sus vecinas en zona.
- * @param {Object} parada - Objeto de la parada a presentar
- */
 export function mostrarDetalleParadaEnLienzo(parada) {
     const contenedorTarjeta =
         document.getElementById("tarjeta-detalle-parada-mapa") || document.getElementById("tarjeta-detalle-parada");
@@ -391,7 +376,7 @@ export function mostrarDetalleParadaEnLienzo(parada) {
 
     const zonaCanonica = estandarizarZonaCanonica(obtenerZonaParadaCanonica(parada));
     const consecutivo = parada.consecutivoZona || parada.secuenciaZona || 1;
-    const idParada = sanitizarIdLienzo(parada.id || parada.ssc || parada.scc);
+    const idParada = sanitizarIdLienzo(parada.id || parada.ssc || parada.scc || parada.idParada);
 
     const todasLasParadas = window.__CACHE_PARADAS_MACONDO__ || window.paradasMemoriaLocal || [];
     const coordsOrigen = obtenerCoordenadasValidasParada(parada);
@@ -401,8 +386,9 @@ export function mostrarDetalleParadaEnLienzo(parada) {
     if (coordsOrigen) {
         const paradasMismaZona = todasLasParadas
             .filter((p) => {
+                if (!p) return false;
                 const mismaZona = estandarizarZonaCanonica(obtenerZonaParadaCanonica(p)) === zonaCanonica;
-                const distintoId = sanitizarIdLienzo(p.id || p.ssc || p.scc) !== idParada;
+                const distintoId = sanitizarIdLienzo(p.id || p.ssc || p.scc || p.idParada) !== idParada;
                 return mismaZona && distintoId && Boolean(obtenerCoordenadasValidasParada(p));
             })
             .map((p) => {
@@ -419,7 +405,7 @@ export function mostrarDetalleParadaEnLienzo(parada) {
             const distMetros = Math.round(distKm * 1000);
             const vecinaStopNum = parseInt(vecina.consecutivoZona || vecina.secuenciaZona || 0, 10);
             const vecinaStopLabel = vecinaStopNum > 0 ? vecinaStopNum : "?";
-            const vecinaId = escaparHtml(sanitizarIdLienzo(vecina.id || vecina.ssc || vecina.scc));
+            const vecinaId = escaparHtml(sanitizarIdLienzo(vecina.id || vecina.ssc || vecina.scc || vecina.idParada));
             const vecinaNombre = escaparHtml(vecina.destinatario || vecina.cliente || "Cliente");
 
             htmlCercanas += `

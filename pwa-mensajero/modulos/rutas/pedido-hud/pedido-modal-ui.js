@@ -7,7 +7,10 @@ import {
     ESTADOS_PEDIDO_FLUJO,
     escaparHTML,
     resolverTelefonoParada,
-    obtenerContextoPedidoActivo
+    obtenerContextoPedidoActivo,
+    esParadaRetorno,
+    esParadaDestinoFinal,
+    esParadaIntermedia
 } from "./pedido-contexto.js";
 import { obtenerEvidenciaContrato } from "./pedido-cierre-crypto.js";
 import {
@@ -18,6 +21,12 @@ import {
 
 function esDataUrlImagenValida(url) {
     return typeof url === "string" && /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url);
+}
+
+function obtenerIdParadaModal(parada) {
+    return String(parada?.idParada || parada?.id || parada?.ssc || parada?.scc || "")
+        .trim()
+        .toUpperCase();
 }
 
 export function contratoRequiereCandadoTransferencia(ctx) {
@@ -241,12 +250,29 @@ export async function refrescarModalModoPedido() {
 
     const ctx = await obtenerContextoPedidoActivo();
     if (!ctx) {
+        body.removeAttribute("data-parada-id");
         body.innerHTML = `<p style="text-align:center; color:#aaa;">No hay un pedido P2P activo en curso.</p>`;
         return;
     }
 
-    const chkPrevioMarcado = Boolean(document.getElementById("chk-antifraude-transferencia-ok")?.checked);
-    const tokenPrevio = document.getElementById("input-token-pgp-cierre")?.value || "";
+    const paradaObjetivo = ctx.paradaActiva || ctx.paradaEntrega || ctx.paradaRecogida;
+    const idParadaActiva = obtenerIdParadaModal(paradaObjetivo);
+    const idParadaPrevia = body.getAttribute("data-parada-id") || "";
+    const mismaParada = Boolean(idParadaActiva && idParadaActiva === idParadaPrevia);
+
+    // Solo conservar inputs en memoria si seguimos refrescando la misma parada
+    const chkPrevioMarcado = mismaParada
+        ? Boolean(document.getElementById("chk-antifraude-transferencia-ok")?.checked)
+        : false;
+    const tokenPrevio = mismaParada
+        ? document.getElementById("input-token-pgp-cierre")?.value || ""
+        : "";
+
+    body.setAttribute("data-parada-id", idParadaActiva);
+
+    const enRetorno = Boolean(ctx.esRetorno ?? esParadaRetorno(paradaObjetivo));
+    const enDestinoFinal = Boolean(ctx.esDestinoFinal ?? esParadaDestinoFinal(paradaObjetivo));
+    const enIntermedia = Boolean(ctx.esIntermedia ?? esParadaIntermedia(paradaObjetivo));
 
     const evidencia = obtenerEvidenciaContrato(ctx.contratoId);
     const idxActual = Math.max(
@@ -256,7 +282,11 @@ export async function refrescarModalModoPedido() {
     const metaActual = ESTADOS_PEDIDO_FLUJO[idxActual];
     const enEtapaFinal = ctx.estadoMacro === "FINALIZAR_PEDIDO";
     const requiereCandadoTransferencia = enEtapaFinal && contratoRequiereCandadoTransferencia(ctx);
-    const honorario = Math.round(ctx.paradaEntrega?.liquidacion?.honorario_mensajero_cop || 0);
+    const honorario = Math.round(
+        ctx.paradaEntrega?.liquidacion?.honorario_mensajero_cop ||
+            ctx.paradaRecogida?.liquidacion?.honorario_mensajero_cop ||
+            0
+    );
 
     const paradaShopper = ctx.paradaRecogida || ctx.paradaEntrega;
     const esShopper = esPedidoConChecklistShopper(paradaShopper);
@@ -270,13 +300,39 @@ export async function refrescarModalModoPedido() {
 
     const telRecogidaHref = resolverTelefonoParada(ctx.paradaRecogida, true);
     const telRecogidaDisplay = escaparHTML(telRecogidaHref || ctx.paradaRecogida?.telefono || "N/A");
-    const telEntregaHref = resolverTelefonoParada(ctx.paradaEntrega, false);
+    const telEntregaHref = resolverTelefonoParada(ctx.paradaEntrega, enRetorno);
     const telEntregaDisplay = escaparHTML(telEntregaHref || ctx.paradaEntrega?.telefono || "N/A");
 
     const tieneFoto = Boolean(esDataUrlImagenValida(evidencia.fotoBase64) && evidencia.hashSha256);
     const hashCorto = tieneFoto
         ? `${evidencia.hashSha256.slice(0, 16)}...${evidencia.hashSha256.slice(-6)}`
         : "";
+
+    const tituloTokenCierre = enRetorno
+        ? "2. TOKEN DE RETORNO DEL REMITENTE (ORIGEN):"
+        : enIntermedia
+          ? `2. TOKEN DE CIERRE PARADA (${escaparHTML(idParadaActiva)}):`
+          : "2. TOKEN DE CIERRE O FIRMA PGP DEL DESTINATARIO:";
+
+    const ayudaTokenCierre = enRetorno
+        ? "Solicita al remitente en el punto de origen el código principal del contrato (MCD-XXXXX-SIG)."
+        : enIntermedia
+          ? "Solicita al receptor de esta parada intermedia su código de entrega (MCD-XXXXX-SIG)."
+          : "Solicita al destinatario el código de entrega visible en su app Macondo.";
+
+    const etiquetaDestinoRuta = enRetorno
+        ? "↩️ <strong style=\"color:#ffb300;\">Retorno (Origen):</strong>"
+        : enIntermedia
+          ? "📍 <strong style=\"color:#00e5ff;\">Parada Actual:</strong>"
+          : "🏁 <strong style=\"color:#39ff14;\">Destino:</strong>";
+
+    const badgeEtapa = enRetorno
+        ? `<span style="background:rgba(255,179,0,0.16); color:#ffb300; border:1px solid #ffb300; padding:2px 7px; border-radius:999px; font-size:0.64rem;">↩️ RETORNO</span>`
+        : enIntermedia
+          ? `<span style="background:rgba(0,229,255,0.14); color:#00e5ff; border:1px solid #00e5ff; padding:2px 7px; border-radius:999px; font-size:0.64rem;">📍 ${escaparHTML(idParadaActiva)}</span>`
+          : enDestinoFinal
+            ? `<span style="background:rgba(57,255,20,0.12); color:#39ff14; border:1px solid #39ff14; padding:2px 7px; border-radius:999px; font-size:0.64rem;">🏁 FINAL</span>`
+            : "";
 
     const candadoTransferenciaHTML = requiereCandadoTransferencia
         ? `
@@ -304,15 +360,15 @@ export async function refrescarModalModoPedido() {
     const panelCierreObligatorioHTML = enEtapaFinal
         ? `
         <div class="cierre-pgp-box">
-            <div style="color:#39ff14; font-weight:bold; font-size:0.82rem; margin-bottom:8px;">
-                🔐 CIERRE CRIPTOGRÁFICO Y TESTIGO ÓPTICO OBLIGATORIO
+            <div style="color:${enRetorno ? "#ffb300" : "#39ff14"}; font-weight:bold; font-size:0.82rem; margin-bottom:8px;">
+                ${enRetorno ? "↩️ CIERRE DE RETORNO Y TESTIGO ÓPTICO" : "🔐 CIERRE CRIPTOGRÁFICO Y TESTIGO ÓPTICO OBLIGATORIO"}
             </div>
 
             ${candadoTransferenciaHTML}
 
             <div style="margin-bottom:10px;">
                 <label style="font-size:0.74rem; color:#ffb300; display:block;">
-                    1. FOTOGRAFÍA DE ENTREGA (OBLIGATORIA):
+                    1. FOTOGRAFÍA DE ${enRetorno ? "RETORNO" : "ENTREGA"} (OBLIGATORIA):
                 </label>
                 <label for="input-foto-entrega-cierre" class="btn-camara-obligatoria ${tieneFoto ? "ok" : ""}">
                     ${tieneFoto ? "✅ FOTO CAPTURADA • REEMPLAZAR" : "📸 TOMAR FOTO DEL PAQUETE ENTREGADO"}
@@ -337,7 +393,7 @@ export async function refrescarModalModoPedido() {
 
             <div>
                 <label for="input-token-pgp-cierre" style="font-size:0.74rem; color:#00e5ff; display:block;">
-                    2. TOKEN DE CIERRE O FIRMA PGP DEL DESTINATARIO:
+                    ${tituloTokenCierre}
                 </label>
                 <input
                     type="text"
@@ -349,7 +405,7 @@ export async function refrescarModalModoPedido() {
                     spellcheck="false"
                 />
                 <small style="display:block; color:#8b9bb4; font-size:0.67rem; margin-top:4px;">
-                    Solicita al cliente el código de entrega visible en su app Macondo.
+                    ${ayudaTokenCierre}
                 </small>
             </div>
 
@@ -383,9 +439,16 @@ export async function refrescarModalModoPedido() {
         : "window.avanzarEstadoPedidoHUD?.()";
 
     const deshabilitarBotonInicial = requiereCandadoTransferencia && !chkPrevioMarcado;
+    const etiquetaBotonCierre = enRetorno
+        ? "VALIDAR TOKEN Y CERRAR RETORNO ↩️"
+        : enIntermedia
+          ? "VALIDAR TOKEN Y COMPLETAR PARADA ✅"
+          : "VALIDAR TOKEN Y CERRAR ENTREGA ✅";
     const etiquetaBotonPrincipal = bloqueoSalidaShopper
         ? `🔒 AUDITA LOS ${resumenShopper.pendientes} ÍTEM(S) PARA SALIR DEL ORIGEN`
-        : metaActual.accionBtn;
+        : enEtapaFinal
+          ? etiquetaBotonCierre
+          : metaActual.accionBtn;
 
     const badgeModalidad = esShopper
         ? `<span style="background:rgba(255,179,0,0.16); color:#ffb300; border:1px solid #ffb300; padding:2px 7px; border-radius:999px; font-size:0.66rem;">🛒 SHOPPER</span>`
@@ -397,6 +460,7 @@ export async function refrescarModalModoPedido() {
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span style="color:var(--neon-green, #39ff14); font-weight:bold; font-size:0.84rem;">${escaparHTML(ctx.contratoId)}</span>
                 ${badgeModalidad}
+                ${badgeEtapa}
             </div>
             <button type="button" onclick="window.cerrarModalModoPedido?.()" aria-label="Cerrar consola" style="background:rgba(255,51,102,0.1); border:1px solid #ff3366; color:#ff3366; border-radius:8px; padding:5px 11px; font-weight:bold; cursor:pointer;">✕</button>
         </div>
@@ -411,7 +475,7 @@ export async function refrescarModalModoPedido() {
                 }
             </div>
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-top:6px;">
-                <div>🏁 <strong style="color:#39ff14;">Destino:</strong> ${escaparHTML(ctx.paradaEntrega?.direccion || "Destino")}</div>
+                <div>${etiquetaDestinoRuta} ${escaparHTML(ctx.paradaEntrega?.direccion || "Destino")}</div>
                 ${
                     telEntregaHref
                         ? `<a href="tel:${telEntregaHref}" style="background:rgba(57,255,20,0.12); border:1px solid #39ff14; color:#39ff14; text-decoration:none; padding:2px 8px; border-radius:6px; font-size:0.7rem; white-space:nowrap;">📞 ${telEntregaDisplay}</a>`
@@ -439,7 +503,9 @@ export async function refrescarModalModoPedido() {
             style="width:100%; min-height:48px; font-weight:bold; border-radius:10px; ${
                 bloqueoSalidaShopper
                     ? "border-color:#ffb300; color:#ffb300; background:rgba(255,179,0,0.12);"
-                    : ""
+                    : enRetorno && enEtapaFinal
+                      ? "border-color:#ffb300; color:#ffb300; background:rgba(255,179,0,0.12);"
+                      : ""
             } opacity:${deshabilitarBotonInicial ? "0.45" : "1"};"
         >
             ${etiquetaBotonPrincipal}

@@ -439,14 +439,25 @@ export function calcularLiquidacionTrayecto(distanciaKm, recargoTipo = 0, opcion
     };
 }
 
+/**
+ * Genera un token determinista único por contrato o parada (FNV-1a 32-bit con avalancha).
+ * Evita colisiones entre paradas consecutivas (-P02, -P03, -P04, -FINAL).
+ */
 export function generarTokenDeterminista(idContrato) {
-    let hash = 0;
     const limpio = String(idContrato || "").toUpperCase().trim();
+    let hash = 0x811c9dc5; // FNV offset basis 32-bit
     for (let i = 0; i < limpio.length; i++) {
-        hash = (hash << 5) - hash + limpio.charCodeAt(i);
-        hash |= 0;
+        hash ^= limpio.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193); // FNV prime 32-bit
     }
-    const codigo = Math.abs(hash).toString(36).toUpperCase().padStart(5, "0").slice(0, 5);
+    // Mezcla final (avalancha) para que cambios mínimos en el sufijo alteren todo el código
+    hash ^= hash >>> 16;
+    hash = Math.imul(hash, 0x85ebca6b);
+    hash ^= hash >>> 13;
+    hash = Math.imul(hash, 0xc2b2ae35);
+    hash ^= hash >>> 16;
+
+    const codigo = (hash >>> 0).toString(36).toUpperCase().padStart(5, "0").slice(-5);
     return `MCD-${codigo}-SIG`;
 }
 

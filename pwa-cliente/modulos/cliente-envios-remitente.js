@@ -1,6 +1,6 @@
 /**
  * PROTOCOLO MACONDO SOLAR - ORQUESTADOR REMITENTE DUAL (EXPRÉS UNIFICADO + SHOPPER),
- * TARIFA BASE / ESPECIAL, BASE EN EFECTIVO Y EMISIÓN DE CONTRATO PGP
+ * TARIFA BASE / ESPECIAL, BASE EN EFECTIVO, TOKENS POR PARADA Y EMISIÓN DE CONTRATO PGP
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-envios-remitente.js
  */
 
@@ -126,7 +126,7 @@ function obtenerParadasAdicionalesValidas() {
                 orden: idx + 1,
                 direccion: String(p.direccion || "").trim(),
                 nombre: String(p.nombre || "").trim(),
-                telefono: String(p.telefono || "").trim(),
+                telefono: limpiarTelefonoColombia(p.telefono),
                 nota: String(p.nota || "").trim(),
                 estructura: p.estructura || null,
                 lat: Number.isFinite(latVal) ? latVal : null,
@@ -136,6 +136,21 @@ function obtenerParadasAdicionalesValidas() {
             };
         })
         .filter((p) => p.direccion.length > 0 || (p.lat !== null && p.lng !== null));
+}
+
+function enriquecerParadasConTokens(idContrato, paradasBase) {
+    return (paradasBase || []).map((parada, idx) => {
+        const numParada = idx + 2; // 01 es recogida, 02+ son paradas adicionales
+        const idParada = `${idContrato}-P${String(numParada).padStart(2, "0")}`;
+        return {
+            ...parada,
+            idParada,
+            orden: numParada,
+            tokenCierre: generarTokenDeterminista(idParada),
+            estado: "PENDIENTE",
+            confirmadoPorDestinatario: false
+        };
+    });
 }
 
 function leerConfigBaseEfectivo() {
@@ -265,6 +280,19 @@ export async function calcularTarifaSoberanaReal({ silencioso = false } = {}) {
         return false;
     }
 
+    const paradasValidas = obtenerParadasAdicionalesValidas();
+    const paradaTelInvalido = paradasValidas.find(
+        (p) => p.telefono && !esCelularColombiaValido(p.telefono)
+    );
+    if (paradaTelInvalido) {
+        if (!silencioso) {
+            alert(
+                `📱 El teléfono de la parada "${paradaTelInvalido.nombre || paradaTelInvalido.direccion}" debe tener exactamente 10 dígitos y empezar en 3.`
+            );
+        }
+        return false;
+    }
+
     const estadoPagoMercancia = document.getElementById("comun-estado-pago-mercancia")?.value || "NO_APLICA";
     const reglas = validarReglasShopperYFinanzas(estadoPagoMercancia);
     if (!reglas.ok) {
@@ -285,7 +313,6 @@ export async function calcularTarifaSoberanaReal({ silencioso = false } = {}) {
     }
 
     const subModalidad = obtenerSubModalidadActiva();
-    const paradasValidas = obtenerParadasAdicionalesValidas();
     const chkRetorno = document.getElementById("comun-retorno-inicio");
     const retornoAlInicio = chkRetorno ? Boolean(chkRetorno.checked) : Boolean(estadoCliente.incluirRetorno);
     estadoCliente.incluirRetorno = retornoAlInicio;
@@ -425,6 +452,17 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
         return;
     }
 
+    const paradasBase = obtenerParadasAdicionalesValidas();
+    const paradaTelInvalido = paradasBase.find(
+        (p) => p.telefono && !esCelularColombiaValido(p.telefono)
+    );
+    if (paradaTelInvalido) {
+        alert(
+            `📱 El teléfono de la parada "${paradaTelInvalido.nombre || paradaTelInvalido.direccion}" debe tener exactamente 10 dígitos y empezar en 3.`
+        );
+        return;
+    }
+
     const estadoPagoMercancia = document.getElementById("comun-estado-pago-mercancia")?.value || "NO_APLICA";
     const reglas = validarReglasShopperYFinanzas(estadoPagoMercancia);
     if (!reglas.ok) {
@@ -433,7 +471,6 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
     }
 
     const subModalidad = obtenerSubModalidadActiva();
-    const paradasAdicionales = obtenerParadasAdicionalesValidas();
     const chkRetorno = document.getElementById("comun-retorno-inicio");
     const retornoAlInicio = chkRetorno ? Boolean(chkRetorno.checked) : Boolean(estadoCliente.incluirRetorno);
     const voucherCargado = obtenerVoucherCargado();
@@ -450,6 +487,10 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
 
     const idContrato = generarIdContratoUnico();
     const tokenCierre = generarTokenDeterminista(idContrato);
+    const idParadaDestino = `${idContrato}-FINAL`;
+    const tokenCierreDestino = generarTokenDeterminista(idParadaDestino);
+    const idParadaRetorno = retornoAlInicio ? `${idContrato}-RETORNO` : null;
+    const paradasAdicionales = enriquecerParadasConTokens(idContrato, paradasBase);
     const cot = estadoCliente.ultimaCotizacion;
 
     const latOrig = estadoCliente.coordsOrigen ? Number(estadoCliente.coordsOrigen.lat) : null;
@@ -460,6 +501,9 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
     let payloadPedido = {
         id: idContrato,
         tokenCierre,
+        idParadaDestino,
+        tokenCierreDestino,
+        ...(idParadaRetorno ? { idParadaRetorno } : {}),
         origenTipo: "CLIENTE_PARTICULAR",
         tipoContrato: cot.tipoContrato || (subModalidad === "SHOPPER_TAREAS" ? "SHOPPER" : "EXPRES"),
         subModalidad,
@@ -543,7 +587,17 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
 
     if (window.MacondoHandshakePedido?.firmarContratoPedidoMacondo) {
         try {
-            payloadPedido = await window.MacondoHandshakePedido.firmarContratoPedidoMacondo(payloadPedido);
+            const firmado = await window.MacondoHandshakePedido.firmarContratoPedidoMacondo(payloadPedido);
+            if (firmado && typeof firmado === "object") {
+                payloadPedido = {
+                    ...firmado,
+                    tokenCierre: firmado.tokenCierre || tokenCierre,
+                    idParadaDestino: firmado.idParadaDestino || idParadaDestino,
+                    tokenCierreDestino: firmado.tokenCierreDestino || tokenCierreDestino,
+                    ...(idParadaRetorno ? { idParadaRetorno: firmado.idParadaRetorno || idParadaRetorno } : {}),
+                    paradasAdicionales
+                };
+            }
         } catch (err) {
             console.warn("⚠️ [HANDSHAKE_FIRMA_PEDIDO]:", err);
         }
@@ -560,7 +614,7 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
         `🔐 [CARNÉ_PGP]: Emisor verificado ${carneRemitente.codigo}`,
         `🌱 [CONTRATO_${payloadPedido.tipoContrato}]: Identificador generado ${idContrato}`,
         `📍 [VECTORES_GPS]: Origen (${payloadPedido.latOrigen ?? "N/A"}, ${payloadPedido.lngOrigen ?? "N/A"}) -> Destino (${payloadPedido.lat ?? "N/A"}, ${payloadPedido.lng ?? "N/A"})`,
-        `🔑 [LLAVE_RECEPTOR]: Token de liberación ${tokenCierre} vinculado`,
+        `🔑 [LLAVE_RECEPTOR]: Principal ${tokenCierre} | ${idParadaDestino}: ${tokenCierreDestino} (${paradasAdicionales.length} parada(s) extra)`,
         `💚 [HONORARIO]: $${cot.honorarioMensajeroCop.toLocaleString("es-CO")} COP ${cot.esTarifaEspecial ? "(TARIFA ESPECIAL)" : "(BASE RED)"}`,
         "☁️ [FIREBASE_POOL]: Publicando contrato firmado en pool abierto..."
     ];
@@ -613,6 +667,13 @@ function mostrarConfirmacionEnvio(pedido) {
     const extraBase = pedido.baseEfectivo?.exigida
         ? ` · Exige base: $${Number(pedido.baseEfectivo.valorCop).toLocaleString("es-CO")} COP.`
         : "";
+    const extraDestino = pedido.tokenCierreDestino
+        ? ` | ${pedido.idParadaDestino || `${pedido.id}-FINAL`}: ${pedido.tokenCierreDestino}`
+        : "";
+    const extraParadas =
+        Array.isArray(pedido.paradasAdicionales) && pedido.paradasAdicionales.length > 0
+            ? ` Tokens por parada: ${pedido.paradasAdicionales.map((p) => `${p.idParada}: ${p.tokenCierre}`).join(" | ")}.`
+            : "";
 
     setTextoSeguro("contrato-id-badge", pedido.id);
     setTextoSeguro(
@@ -620,7 +681,7 @@ function mostrarConfirmacionEnvio(pedido) {
         `${etiquetaModo}${extraEspecial}: ${pedido.puntoRecogida} hacia ${pedido.direccion}. ` +
             `Total servicio al mensajero: $${pedido.liquidacion.cobro_total_cliente_cop.toLocaleString("es-CO")} COP ` +
             `($${pedido.liquidacion.honorario_mensajero_cop.toLocaleString("es-CO")} honorarios + $${tarifaRed.toLocaleString("es-CO")} red).${extraBase} ` +
-            `Llave de entrega del destinatario: ${pedido.tokenCierre}.`
+            `Llave principal: ${pedido.tokenCierre}${extraDestino}.${extraParadas}`
     );
 
     if (btnWaMensajero) btnWaMensajero.href = construirUrlWhatsAppMensajero(pedido);

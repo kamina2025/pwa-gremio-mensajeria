@@ -1,6 +1,7 @@
 /**
  * PROTOCOLO MACONDO SOLAR - ORQUESTADOR REMITENTE DUAL (EXPRÉS UNIFICADO + SHOPPER),
- * TARIFA BASE / ESPECIAL, BASE EN EFECTIVO, TOKENS POR PARADA Y EMISIÓN DE CONTRATO PGP
+ * TARIFA BASE / ESPECIAL, BASE EN EFECTIVO, TOKENS POR PARADA, VISTA DE CIERRE
+ * Y EMISIÓN DE CONTRATO PGP
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-envios-remitente.js
  */
 
@@ -62,6 +63,21 @@ function limpiarTelefonoColombia(telRaw) {
 
 function esCelularColombiaValido(telLimpio) {
     return /^3\d{9}$/.test(telLimpio);
+}
+
+/**
+ * Regla comercial unificada de paradas:
+ * - Origen (1) + Destino (1) = 2 paradas base.
+ * - La 1ra parada adicional es GRATUITA (tenga o no retorno al inicio).
+ * - A partir de la 2da parada adicional aplica +$500 COP por cada parada extra.
+ * - El retorno al inicio ya se cobra por kilometraje en la distancia total.
+ */
+function calcularReglaParadas(cantidadExtras = 0, retornoAlInicio = false) {
+    const extras = Math.max(0, Number(cantidadExtras) || 0);
+    const totalParadas = 2 + extras + (retornoAlInicio ? 1 : 0);
+    const paradasCobrables = Math.max(0, extras - 1);
+    const recargoParadasCop = paradasCobrables * 500;
+    return { totalParadas, paradasCobrables, recargoParadasCop };
 }
 
 function programarRecalculoSuave(delayMs = 180) {
@@ -344,7 +360,7 @@ export async function calcularTarifaSoberanaReal({ silencioso = false } = {}) {
     }
 
     const recargoTipo = tipoEnvio === "encomienda_mediana" ? 1500 : tipoEnvio === "diligencia" ? 2000 : 0;
-    const cot = calcularLiquidacionTrayecto(distanciaKm, recargoTipo, {
+    const cotBase = calcularLiquidacionTrayecto(distanciaKm, recargoTipo, {
         subModalidad,
         tareas: reglas.tareasValidas,
         paradasAdicionales: paradasValidas.length,
@@ -354,6 +370,28 @@ export async function calcularTarifaSoberanaReal({ silencioso = false } = {}) {
         tarifaEspecialCop,
         baseEfectivo
     });
+
+    // Ajuste explícito: 1ra parada adicional gratis (tenga o no retorno al inicio;
+    // cobro de +$500 COP desde la 2da parada adicional).
+    const { totalParadas, recargoParadasCop } = calcularReglaParadas(paradasValidas.length, retornoAlInicio);
+    const deltaRecargo = recargoParadasCop - Number(cotBase.recargoParadasCop || 0);
+    const honorarioBaseRedCop = Math.max(0, Number(cotBase.honorarioBaseRedCop || 0) + deltaRecargo);
+    const honorarioMensajeroCop = cotBase.esTarifaEspecial
+        ? Math.max(honorarioBaseRedCop, Number(cotBase.honorarioMensajeroCop || 0))
+        : Math.max(0, Number(cotBase.honorarioMensajeroCop || 0) + deltaRecargo);
+    const tarifaServicioCop = Number(cotBase.tarifaServicioCop ?? 500);
+    const totalClienteCop = honorarioMensajeroCop + tarifaServicioCop;
+
+    const cot = {
+        ...cotBase,
+        paradas: totalParadas,
+        recargoParadasCop,
+        honorarioBaseRedCop,
+        honorarioMensajeroCop,
+        tarifaServicioCop,
+        totalClienteCop
+    };
+
     estadoCliente.ultimaCotizacion = cot;
 
     const ayudaEspecial = document.getElementById("tarifa-especial-ayuda");
@@ -418,7 +456,8 @@ export async function calcularTarifaSoberanaReal({ silencioso = false } = {}) {
 
 export function recalcularSiActivo() {
     const modulo = document.getElementById("modulo-contra-monopolio");
-    if (modulo && modulo.style.display === "block") {
+    const subTarifaActivo = document.getElementById("sub-3-6")?.classList.contains("activo-horiz");
+    if ((modulo && modulo.style.display === "block") || subTarifaActivo) {
         calcularTarifaSoberanaReal({ silencioso: true });
     } else {
         estadoCliente.ultimaCotizacion = null;
@@ -492,6 +531,7 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
     const idParadaRetorno = retornoAlInicio ? `${idContrato}-RETORNO` : null;
     const paradasAdicionales = enriquecerParadasConTokens(idContrato, paradasBase);
     const cot = estadoCliente.ultimaCotizacion;
+    const { totalParadas, recargoParadasCop } = calcularReglaParadas(paradasAdicionales.length, retornoAlInicio);
 
     const latOrig = estadoCliente.coordsOrigen ? Number(estadoCliente.coordsOrigen.lat) : null;
     const lonOrig = estadoCliente.coordsOrigen ? Number(estadoCliente.coordsOrigen.lon ?? estadoCliente.coordsOrigen.lng) : null;
@@ -507,7 +547,7 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
         origenTipo: "CLIENTE_PARTICULAR",
         tipoContrato: cot.tipoContrato || (subModalidad === "SHOPPER_TAREAS" ? "SHOPPER" : "EXPRES"),
         subModalidad,
-        paradas: cot.paradas || 1 + paradasAdicionales.length + (retornoAlInicio ? 1 : 0),
+        paradas: totalParadas,
         paradasAdicionales,
         retornoAlInicio,
         tarifaModo: cot.tarifaModo || "BASE_RED",
@@ -558,9 +598,9 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
             es_tarifa_especial: Boolean(cot.esTarifaEspecial),
             distancia_km: cot.distanciaKm,
             minutos_estimados: cot.minutosEstimados,
-            paradas: cot.paradas || 1 + paradasAdicionales.length + (retornoAlInicio ? 1 : 0),
+            paradas: totalParadas,
             retorno_al_inicio: retornoAlInicio,
-            recargo_paradas_cop: cot.recargoParadasCop || 0,
+            recargo_paradas_cop: recargoParadasCop,
             recargo_shopper_tareas_cop: cot.recargoShopperCop || 0,
             honorario_mensajero_cop: cot.honorarioMensajeroCop,
             tarifa_servicio_cop: cot.tarifaServicioCop,
@@ -657,39 +697,220 @@ export async function lanzarPedidoComun(onPedidoCreado, navegarFn) {
     animarLogs();
 }
 
+// ============================================================================
+// VISTA DE CIERRE: COMPROBANTE, TIMELINE DE TOKENS Y WHATSAPP POR PARADA
+// ============================================================================
+function construirUrlWhatsAppParada(pedido, parada) {
+    const tel = limpiarTelefonoColombia(parada.telefono);
+    if (!esCelularColombiaValido(tel)) return null;
+    const mensaje =
+        `Hola ${parada.nombre || ""}, te compartimos tu entrega del pedido ${pedido.id} (${parada.idParada}).\n` +
+        `📍 Dirección: ${parada.direccion}\n` +
+        `🔑 Tu llave token para recibir: ${parada.tokenCierre}`;
+    return `https://wa.me/57${tel}?text=${encodeURIComponent(mensaje)}`;
+}
+
+function crearNodoParadaTimeline(etiqueta, badgeClase, nombre, direccion, token, telefono = "") {
+    const row = document.createElement("div");
+    row.className = "cierre-stop";
+
+    const dot = document.createElement("span");
+    dot.className = `cierre-dot ${badgeClase}`;
+    dot.textContent = etiqueta;
+
+    const body = document.createElement("div");
+    body.className = "cierre-stop-body";
+
+    const title = document.createElement("strong");
+    title.textContent = nombre || direccion || "Punto de ruta";
+
+    const dir = document.createElement("span");
+    dir.className = "cierre-stop-dir";
+    dir.textContent = direccion || "";
+
+    body.appendChild(title);
+    if (direccion) body.appendChild(dir);
+
+    if (telefono) {
+        const telEl = document.createElement("span");
+        telEl.className = "cierre-stop-meta";
+        telEl.textContent = `📱 ${telefono}`;
+        body.appendChild(telEl);
+    }
+
+    if (token) {
+        const tokWrap = document.createElement("div");
+        tokWrap.className = "cierre-token-row";
+
+        const tok = document.createElement("code");
+        tok.className = "cierre-token-pill";
+        tok.textContent = token;
+
+        const btnCopy = document.createElement("button");
+        btnCopy.type = "button";
+        btnCopy.className = "cierre-btn-copy";
+        btnCopy.textContent = "Copiar";
+        btnCopy.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(token);
+                btnCopy.textContent = "✓ Copiado";
+                setTimeout(() => { btnCopy.textContent = "Copiar"; }, 1400);
+            } catch {
+                btnCopy.textContent = token;
+            }
+        });
+
+        tokWrap.appendChild(tok);
+        tokWrap.appendChild(btnCopy);
+        body.appendChild(tokWrap);
+    }
+
+    row.appendChild(dot);
+    row.appendChild(body);
+    return row;
+}
+
 function mostrarConfirmacionEnvio(pedido) {
+    const form = document.getElementById("form-solicitar-envio");
+    const stepper = document.querySelector(".stepper-3");
     const panel = document.getElementById("panel-contrato-activo");
     const btnWaMensajero = document.getElementById("btn-whatsapp-directo");
     const btnWaDestinatario = document.getElementById("btn-whatsapp-destinatario");
-    const tarifaRed = pedido.liquidacion?.tarifa_servicio_cop ?? 500;
-    const etiquetaModo = pedido.subModalidad === "SHOPPER_TAREAS" ? "🛒 Encargo Shopper" : "📦 Envío Exprés";
-    const extraEspecial = pedido.esTarifaEspecial ? " (⭐ TARIFA ESPECIAL)" : "";
-    const extraBase = pedido.baseEfectivo?.exigida
-        ? ` · Exige base: $${Number(pedido.baseEfectivo.valorCop).toLocaleString("es-CO")} COP.`
-        : "";
-    const extraDestino = pedido.tokenCierreDestino
-        ? ` | ${pedido.idParadaDestino || `${pedido.id}-FINAL`}: ${pedido.tokenCierreDestino}`
-        : "";
-    const extraParadas =
-        Array.isArray(pedido.paradasAdicionales) && pedido.paradasAdicionales.length > 0
-            ? ` Tokens por parada: ${pedido.paradasAdicionales.map((p) => `${p.idParada}: ${p.tokenCierre}`).join(" | ")}.`
-            : "";
+    const contDest = document.getElementById("cierre-botones-destinatarios");
+    const listaRuta = document.getElementById("cierre-lista-ruta");
+    const badgesMeta = document.getElementById("cierre-badges-meta");
 
-    setTextoSeguro("contrato-id-badge", pedido.id);
+    const totalCop = Number(pedido.liquidacion?.cobro_total_cliente_cop || 0);
+    const honorarioCop = Number(pedido.liquidacion?.honorario_mensajero_cop || 0);
+    const tarifaRed = Number(pedido.liquidacion?.tarifa_servicio_cop ?? 500);
+    const distKm = Number(pedido.liquidacion?.distancia_km || 0);
+    const mins = Number(pedido.liquidacion?.minutos_estimados || 0);
+
+    if (form) form.style.display = "none";
+    if (stepper) stepper.style.display = "none";
+
+    setTextoSeguro("contrato-id-badge", `${pedido.id} ↗`);
+    setTextoSeguro("cierre-total-cop", `$${totalCop.toLocaleString("es-CO")} COP`);
+    setTextoSeguro("cierre-honorario-cop", `$${honorarioCop.toLocaleString("es-CO")} COP`);
+    setTextoSeguro("cierre-red-cop", `$${tarifaRed.toLocaleString("es-CO")} COP`);
+    setTextoSeguro(
+        "cierre-resumen-distancia",
+        `${distKm} km${pedido.retornoAlInicio ? " ida y vuelta" : ""}${mins > 0 ? ` · ~${mins} min` : ""}`
+    );
+
+    if (badgesMeta) {
+        badgesMeta.replaceChildren();
+        const chips = [
+            pedido.subModalidad === "SHOPPER_TAREAS" ? "🛒 Shopper" : "📦 Exprés",
+            pedido.esTarifaEspecial ? "⭐ Tarifa especial" : "⚡ Tarifa base red",
+            pedido.metodoPago ? `💵 ${pedido.metodoPago.replaceAll("_", " ")}` : "",
+            pedido.carga ? `📌 ${pedido.carga}` : ""
+        ].filter(Boolean);
+
+        if (pedido.baseEfectivo?.exigida) {
+            chips.push(`💵 Base: $${Number(pedido.baseEfectivo.valorCop).toLocaleString("es-CO")} COP`);
+        }
+
+        chips.forEach((txt) => {
+            const span = document.createElement("span");
+            span.className = "pill-telemetria";
+            span.textContent = txt;
+            badgesMeta.appendChild(span);
+        });
+    }
+
+    if (listaRuta) {
+        listaRuta.replaceChildren();
+        listaRuta.appendChild(
+            crearNodoParadaTimeline(
+                "A",
+                "dot-origen",
+                `Origen · ${pedido.remitente || "Remitente"}`,
+                pedido.puntoRecogida,
+                pedido.tokenCierre,
+                pedido.telefonoRemitente
+            )
+        );
+
+        const extras = Array.isArray(pedido.paradasAdicionales) ? pedido.paradasAdicionales : [];
+        extras.forEach((p, idx) => {
+            listaRuta.appendChild(
+                crearNodoParadaTimeline(
+                    `P${idx + 1}`,
+                    "dot-parada",
+                    `Parada ${idx + 1} · ${p.nombre || "Destinatario"}`,
+                    p.direccion,
+                    p.tokenCierre,
+                    p.telefono
+                )
+            );
+        });
+
+        listaRuta.appendChild(
+            crearNodoParadaTimeline(
+                "B",
+                "dot-destino",
+                `Entrega final · ${pedido.destinatario || "Destinatario"}`,
+                pedido.direccion,
+                pedido.tokenCierreDestino || pedido.tokenCierre,
+                pedido.telefono
+            )
+        );
+
+        if (pedido.retornoAlInicio) {
+            listaRuta.appendChild(
+                crearNodoParadaTimeline(
+                    "↩",
+                    "dot-retorno",
+                    "Retorno al inicio",
+                    pedido.puntoRecogida,
+                    "",
+                    ""
+                )
+            );
+        }
+    }
+
+    // Texto de compatibilidad con versiones anteriores
     setTextoSeguro(
         "contrato-resumen-texto",
-        `${etiquetaModo}${extraEspecial}: ${pedido.puntoRecogida} hacia ${pedido.direccion}. ` +
-            `Total servicio al mensajero: $${pedido.liquidacion.cobro_total_cliente_cop.toLocaleString("es-CO")} COP ` +
-            `($${pedido.liquidacion.honorario_mensajero_cop.toLocaleString("es-CO")} honorarios + $${tarifaRed.toLocaleString("es-CO")} red).${extraBase} ` +
-            `Llave principal: ${pedido.tokenCierre}${extraDestino}.${extraParadas}`
+        `${pedido.id} · ${pedido.puntoRecogida} → ${pedido.direccion}. Total: $${totalCop.toLocaleString("es-CO")} COP.`
     );
 
     if (btnWaMensajero) btnWaMensajero.href = construirUrlWhatsAppMensajero(pedido);
-    if (btnWaDestinatario) btnWaDestinatario.href = construirUrlWhatsAppDestinatario(pedido);
+
+    if (contDest) {
+        contDest.replaceChildren();
+
+        const btnFinal = document.createElement("a");
+        btnFinal.href = construirUrlWhatsAppDestinatario(pedido);
+        btnFinal.target = "_blank";
+        btnFinal.rel = "noopener noreferrer";
+        btnFinal.className = "btn-solar btn-solar-secundario btn-onb-grande";
+        btnFinal.textContent = `📬 Enviar token a ${pedido.destinatario || "destinatario final"} (B)`;
+        contDest.appendChild(btnFinal);
+
+        const extras = Array.isArray(pedido.paradasAdicionales) ? pedido.paradasAdicionales : [];
+        extras.forEach((p, idx) => {
+            const urlParada = construirUrlWhatsAppParada(pedido, p);
+            if (!urlParada) return;
+            const btnP = document.createElement("a");
+            btnP.href = urlParada;
+            btnP.target = "_blank";
+            btnP.rel = "noopener noreferrer";
+            btnP.className = "btn-solar btn-solar-secundario btn-onb-grande";
+            btnP.textContent = `📬 Enviar token a ${p.nombre || `parada ${idx + 1}`} (P${idx + 1})`;
+            contDest.appendChild(btnP);
+        });
+    }
+
+    if (btnWaDestinatario) {
+        btnWaDestinatario.href = construirUrlWhatsAppDestinatario(pedido);
+    }
 
     if (panel) {
         panel.style.display = "block";
-        panel.scrollIntoView({ behavior: "smooth" });
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 }
 
@@ -754,6 +975,11 @@ export function reiniciarFormularioCliente(onPostReinicio) {
             logEl.style.color = "";
         }
     });
+
+    const form = document.getElementById("form-solicitar-envio");
+    const stepper = document.querySelector(".stepper-3");
+    if (form) form.style.display = "";
+    if (stepper) stepper.style.display = "";
 
     const modContra = document.getElementById("modulo-contra-monopolio");
     const modConf = document.getElementById("panel-contrato-activo");

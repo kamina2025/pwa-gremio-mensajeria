@@ -1,0 +1,1147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PoC Flujo Completo · Macondo Solar</title>
+  <style>
+    :root {
+      --bg: #071915;
+      --surface: #0d2620;
+      --surface-2: #12332b;
+      --border: rgba(46, 229, 157, 0.28);
+      --green: #2ee59d;
+      --green-dark: #072219;
+      --amber: #f6b93b;
+      --cyan: #38bdf8;
+      --danger: #ff6b6b;
+      --text: #f3fbf7;
+      --muted: #a7c9bc;
+      --radius: 18px;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #0f3229 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 12px 12px 48px;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* BARRA DE 3 PASOS + ACCESO EN VIVO */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      background: var(--surface);
+      padding: 8px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+    }
+
+    .step-pill {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 7px 2px;
+      border-radius: 12px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--muted);
+      background: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+
+    .step-pill .num {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      background: rgba(255, 255, 255, 0.08);
+      font-size: 0.85rem;
+    }
+
+    .step-pill.activo {
+      color: var(--text);
+      background: rgba(46, 229, 157, 0.14);
+      border-color: var(--green);
+    }
+
+    .step-pill.activo .num { background: var(--green); color: var(--green-dark); }
+    .step-pill.hecho .num { background: var(--amber); color: #201600; }
+
+    /* PANTALLAS Y TARJETAS */
+    .pantalla { display: none; flex-direction: column; gap: 12px; animation: fadeIn 0.22s ease; }
+    .pantalla.activa { display: flex; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 14px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
+    }
+
+    h1 { font-size: 1.3rem; margin: 0 0 4px; line-height: 1.25; }
+    h2 { font-size: 1.08rem; margin: 0; }
+    p.sub { margin: 0; font-size: 0.9rem; color: var(--muted); line-height: 1.38; }
+
+    /* PASO 1: CONTRATO */
+    .contrato-btn {
+      width: 100%;
+      background: var(--surface-2);
+      border: 2px solid var(--border);
+      border-radius: 18px;
+      padding: 14px;
+      color: var(--text);
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      min-height: 106px;
+      transition: all 0.18s ease;
+    }
+    .contrato-btn:hover, .contrato-btn.seleccionado {
+      border-color: var(--green);
+      background: rgba(46, 229, 157, 0.12);
+    }
+    .contrato-arte {
+      width: 88px;
+      height: 74px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(7, 25, 21, 0.7);
+      border-radius: 14px;
+    }
+    .contrato-texto strong { display: block; font-size: 1.18rem; margin-bottom: 3px; }
+    .contrato-texto span { font-size: 0.88rem; color: var(--muted); line-height: 1.3; display: block; }
+
+    /* ANIMACIONES SVG */
+    .moto-veloz { animation: vibrarMoto 0.35s infinite alternate ease-in-out; }
+    .linea-viento { animation: viento 0.75s infinite linear; }
+    @keyframes vibrarMoto { from { transform: translateY(0); } to { transform: translateY(-2.5px); } }
+    @keyframes viento { from { transform: translateX(12px); opacity: 0.2; } to { transform: translateX(-18px); opacity: 1; } }
+    .canasta-mover { transform-origin: 50% 62%; animation: balanceoCanasta 1.2s infinite ease-in-out; }
+    @keyframes balanceoCanasta { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(5deg); } }
+
+    /* AVATARES */
+    .avatares-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .avatar-card {
+      background: var(--surface-2);
+      border: 2px solid var(--border);
+      border-radius: 16px;
+      padding: 10px 6px;
+      text-align: center;
+      cursor: pointer;
+      color: var(--text);
+      transition: all 0.2s ease;
+    }
+    .avatar-card strong { display: block; margin-top: 4px; font-size: 0.95rem; }
+    .avatar-card small { display: block; color: var(--muted); font-size: 0.76rem; }
+    .avatar-card:hover, .avatar-card.seleccionado {
+      border-color: var(--green);
+      background: rgba(46, 229, 157, 0.14);
+      box-shadow: 0 0 0 3px rgba(46, 229, 157, 0.18);
+    }
+
+    .brazo-saludo { transform-origin: 64px 48px; }
+    .avatar-card:hover .brazo-saludo, .avatar-card.saludando .brazo-saludo {
+      animation: saludar 0.5s ease-in-out infinite alternate;
+    }
+    @keyframes saludar { from { transform: rotate(0deg); } to { transform: rotate(-32deg); } }
+
+    .alternando .avatar-remitente { animation: pulsoA 2s infinite; }
+    .alternando .avatar-destinatario { animation: pulsoB 2s infinite; }
+    @keyframes pulsoA { 0%, 45% { border-color: var(--amber); box-shadow: 0 0 16px rgba(246, 185, 59, 0.35); } 55%, 100% { border-color: var(--border); } }
+    @keyframes pulsoB { 0%, 45% { border-color: var(--border); } 55%, 100% { border-color: var(--amber); box-shadow: 0 0 16px rgba(246, 185, 59, 0.35); } }
+
+    .mano-billetes, .mano-celular { transition: transform 0.25s ease; }
+    .banco-flotante { animation: flotar 1.5s ease-in-out infinite alternate; }
+    @keyframes flotar { from { transform: translateY(0); } to { transform: translateY(-5px); } }
+    .pago-escena:hover .mano-billetes, .pago-escena.elevado .mano-billetes,
+    .pago-escena:hover .mano-celular, .pago-escena.elevado .mano-celular { transform: translateY(-10px); }
+
+    /* FORMULARIOS Y SWITCH */
+    .sim-switch {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: rgba(246, 185, 59, 0.1);
+      border: 1px dashed rgba(246, 185, 59, 0.55);
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 0.84rem;
+      color: var(--amber);
+      margin-top: 10px;
+    }
+    .sim-switch input { width: 20px; height: 20px; accent-color: var(--amber); }
+
+    .campo { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+    .campo label { font-size: 0.88rem; font-weight: 700; color: var(--muted); }
+    .campo input, .campo select {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 12px;
+      font-size: 0.98rem;
+      border-radius: 12px;
+      border: 2px solid rgba(255, 255, 255, 0.16);
+      background: #081c17;
+      color: var(--text);
+      outline: none;
+    }
+    .campo input:focus, .campo select:focus { border-color: var(--green); }
+    .campo input.invalido { border-color: var(--danger); }
+
+    /* SELECTOR RÁPIDO DE DIRECCIONES (FAVORITOS) */
+    .fav-grid { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .fav-card {
+      width: 100%;
+      background: var(--surface-2);
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 12px;
+      color: var(--text);
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .fav-card:hover, .fav-card:active { border-color: var(--green); background: rgba(46, 229, 157, 0.12); }
+    .fav-ico {
+      width: 40px; height: 40px;
+      border-radius: 10px;
+      display: grid; place-items: center;
+      background: rgba(7, 25, 21, 0.7);
+      font-size: 1.25rem;
+      flex-shrink: 0;
+    }
+    .fav-card strong { display: block; font-size: 0.96rem; }
+    .fav-card small { display: block; color: var(--muted); font-size: 0.8rem; }
+
+    .aviso-persistente {
+      background: rgba(46, 229, 157, 0.12);
+      border: 1px solid var(--green);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 0.88rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    /* BOTONES */
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .btn {
+      min-height: 50px;
+      border-radius: 14px;
+      border: 2px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.96rem;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 8px 12px;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primario { width: 100%; background: var(--green); color: var(--green-dark); border-color: var(--green); font-size: 1.02rem; }
+    .btn-secundario { background: transparent; color: var(--muted); }
+    .btn-amber { background: var(--amber); color: #201600; border-color: var(--amber); }
+    .btn.activo { border-color: var(--green); background: rgba(46, 229, 157, 0.2); }
+    .btn-especial.activo { border-color: var(--amber); background: rgba(246, 185, 59, 0.18); color: var(--amber); }
+
+    /* SUBPASOS PASO 3 */
+    .sub-progreso {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; background: var(--surface);
+      border-radius: 12px; border: 1px solid var(--border);
+      font-size: 0.8rem; color: var(--muted);
+    }
+    .sub-puntos { display: flex; gap: 5px; }
+    .sub-dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.16); }
+    .sub-dot.hecho { background: var(--green); }
+    .sub-dot.actual { background: var(--amber); transform: scale(1.25); }
+    .subpaso.completado { border-color: rgba(46, 229, 157, 0.55); background: rgba(13, 38, 32, 0.72); }
+    .sub-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .badge-ok { font-size: 0.76rem; font-weight: 700; color: var(--green); background: rgba(46,229,157,0.14); padding: 2px 8px; border-radius: 999px; }
+
+    /* MAPA INTERACTIVO DE PARADAS */
+    .parada-chip {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: rgba(56, 189, 248, 0.12); border: 1px solid var(--cyan);
+      border-radius: 12px; padding: 8px 12px; font-size: 0.88rem; margin-bottom: 8px;
+    }
+
+    .mapa-wrap {
+      position: relative;
+      width: 100%;
+      height: 220px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid var(--border);
+      background: #09211b;
+      touch-action: none;
+      transition: height 0.25s ease;
+    }
+    .mapa-wrap.grande { height: 290px; }
+
+    .mapa-grid {
+      position: absolute; inset: 0;
+      background-image:
+        linear-gradient(rgba(46, 229, 157, 0.1) 2px, transparent 2px),
+        linear-gradient(90deg, rgba(46, 229, 157, 0.1) 2px, transparent 2px);
+      background-size: 46px 46px;
+    }
+
+    .mapa-aviso {
+      position: absolute; top: 8px; left: 8px; right: 8px;
+      background: rgba(7, 25, 21, 0.88); border: 1px solid var(--amber);
+      color: var(--amber); font-size: 0.76rem; padding: 6px 10px;
+      border-radius: 10px; text-align: center; pointer-events: none; z-index: 4;
+    }
+
+    .mapa-lock {
+      position: absolute; bottom: 8px; right: 8px; z-index: 5;
+      background: rgba(7, 25, 21, 0.9); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 6px 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer;
+    }
+
+    .pin {
+      position: absolute; transform: translate(-50%, -100%);
+      display: flex; flex-direction: column; align-items: center;
+      user-select: none; z-index: 3;
+    }
+    .pin-burbuja {
+      width: 34px; height: 34px; border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      display: grid; place-items: center;
+      font-weight: 800; font-size: 0.82rem; color: #071915;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      border: 2px solid #071915;
+    }
+    .pin-burbuja span { transform: rotate(45deg); }
+    .pin.inicio .pin-burbuja { background: var(--green); }
+    .pin.extra .pin-burbuja { background: var(--cyan); cursor: grab; }
+    .pin.extra.arrastrando .pin-burbuja { cursor: grabbing; transform: rotate(-45deg) scale(1.18); }
+    .pin.final .pin-burbuja { background: var(--amber); }
+
+    /* SEGUIMIENTO EN VIVO DUAL */
+    .rol-toggle { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #081c17; padding: 5px; border-radius: 14px; }
+    .rol-btn {
+      min-height: 44px; border-radius: 10px; border: none;
+      background: transparent; color: var(--muted); font-weight: 700; cursor: pointer;
+    }
+    .rol-btn.activo { background: var(--green); color: var(--green-dark); }
+
+    .etapas-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 10px 0; }
+    .etapa-item {
+      text-align: center; font-size: 0.72rem; color: var(--muted);
+      padding: 6px 2px; border-radius: 8px; background: rgba(255,255,255,0.05);
+    }
+    .etapa-item.activa { background: rgba(46, 229, 157, 0.18); color: var(--green); font-weight: 700; border: 1px solid var(--green); }
+    .etapa-item.hecha { color: var(--amber); }
+
+    .token-box {
+      background: #081c17; border: 2px dashed var(--amber); border-radius: 14px;
+      padding: 12px; text-align: center; margin: 10px 0;
+    }
+    .token-box strong { display: block; font-size: 1.35rem; letter-spacing: 2px; color: var(--amber); margin-top: 4px; font-family: monospace; }
+
+    .resumen-linea { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px dashed rgba(255,255,255,0.12); font-size: 0.92rem; }
+    .resumen-linea:last-child { border-bottom: none; }
+    .precio-total { font-size: 1.5rem; font-weight: 800; color: var(--green); text-align: center; margin: 10px 0 4px; }
+    .nota-incentivo { font-size: 0.84rem; color: var(--amber); background: rgba(246,185,59,0.1); border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+
+    .moto-live {
+      position: absolute; font-size: 1.55rem; transform: translate(-50%, -50%);
+      transition: left 0.6s ease, top 0.6s ease; z-index: 4;
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.6));
+    }
+
+    .toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      background: var(--green); color: var(--green-dark); font-weight: 800;
+      padding: 10px 16px; border-radius: 999px; box-shadow: 0 8px 22px rgba(0,0,0,0.45);
+      display: none; z-index: 99; text-align: center; max-width: 92vw;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <!-- NAVEGACIÓN PRINCIPAL -->
+    <nav class="stepper" aria-label="Flujo principal">
+      <button type="button" class="step-pill activo" id="pill-1" onclick="irPaso(1)">
+        <span class="num">1</span><span>Servicio</span>
+      </button>
+      <button type="button" class="step-pill" id="pill-2" onclick="irPaso(2)">
+        <span class="num">2</span><span>Personas</span>
+      </button>
+      <button type="button" class="step-pill" id="pill-3" onclick="irPaso(3)">
+        <span class="num">3</span><span>Detalles</span>
+      </button>
+      <button type="button" class="step-pill" id="pill-4" onclick="irPaso(4)">
+        <span class="num">📡</span><span>Vivo</span>
+      </button>
+    </nav>
+
+    <!-- ================================================================
+         PASO 1: SELECCIÓN DE CONTRATO
+         ================================================================ -->
+    <section class="pantalla activa" id="paso-1">
+      <div class="card">
+        <h1>¿Qué necesitas hoy?</h1>
+        <p class="sub">Toca una opción grande para empezar.</p>
+      </div>
+
+      <button type="button" class="contrato-btn" id="btn-expres" onclick="elegirContrato('EXPRES')">
+        <div class="contrato-arte" aria-hidden="true">
+          <svg viewBox="0 0 110 80" width="84" height="68">
+            <line class="linea-viento" x1="6" y1="26" x2="26" y2="26" stroke="#2ee59d" stroke-width="3" stroke-linecap="round"/>
+            <line class="linea-viento" x1="2" y1="38" x2="20" y2="38" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" style="animation-delay:.2s"/>
+            <g class="moto-veloz">
+              <circle cx="38" cy="58" r="10" fill="none" stroke="#2ee59d" stroke-width="4"/>
+              <circle cx="84" cy="58" r="10" fill="none" stroke="#2ee59d" stroke-width="4"/>
+              <path d="M38 58 L54 42 L74 42 L84 58" fill="none" stroke="#f3fbf7" stroke-width="4" stroke-linejoin="round"/>
+              <circle cx="58" cy="22" r="9" fill="#f6b93b"/>
+              <rect x="59" y="18" width="9" height="5" rx="2" fill="#071915"/>
+              <rect x="26" y="32" width="18" height="16" rx="3" fill="#f6b93b"/>
+            </g>
+          </svg>
+        </div>
+        <div class="contrato-texto">
+          <strong>Exprés</strong>
+          <span>Recoger y llevar un paquete rápido de un punto a otro.</span>
+        </div>
+      </button>
+
+      <button type="button" class="contrato-btn" id="btn-shopper" onclick="elegirContrato('SHOPPER')">
+        <div class="contrato-arte" aria-hidden="true">
+          <svg viewBox="0 0 110 80" width="84" height="68">
+            <circle cx="48" cy="24" r="12" fill="#38bdf8"/>
+            <path d="M36 22 Q48 8 60 22 Z" fill="#2ee59d"/>
+            <rect x="49" y="20" width="11" height="6" rx="2" fill="#071915"/>
+            <path d="M34 62 Q36 40 48 40 Q60 40 62 62 Z" fill="#2ee59d"/>
+            <g class="canasta-mover">
+              <path d="M64 48 L72 34 L84 34 L92 48" fill="none" stroke="#f6b93b" stroke-width="3"/>
+              <polygon points="60,48 96,48 91,68 65,68" fill="#f6b93b"/>
+              <circle cx="72" cy="45" r="4" fill="#ff6b6b"/>
+            </g>
+          </svg>
+        </div>
+        <div class="contrato-texto">
+          <strong>Shopper</strong>
+          <span>El mensajero va a la tienda, compra y te lleva el encargo.</span>
+        </div>
+      </button>
+    </section>
+
+    <!-- ================================================================
+         PASO 2: PERSONAS + SELECTOR RÁPIDO DE DIRECCIONES
+         ================================================================ -->
+    <section class="pantalla" id="paso-2">
+      <div class="card">
+        <h1>¿Quién envía y quién recibe?</h1>
+        <p class="sub">Toca los avatares para verlos saludar o elige un favorito.</p>
+        <label class="sim-switch">
+          <span>🧪 Simular remitente guardado (Don Cristian)</span>
+          <input type="checkbox" id="chk-remitente-guardado" onchange="toggleRemitenteGuardado()" />
+        </label>
+      </div>
+
+      <div class="avatares-row">
+        <div class="avatar-card seleccionado" id="av-paso2-rem" onclick="saludarAvatar(this, 'remitente')">
+          <svg viewBox="0 0 90 90" width="76" height="76" aria-hidden="true">
+            <circle cx="45" cy="28" r="14" fill="#f6b93b"/>
+            <circle cx="40" cy="26" r="2" fill="#071915"/><circle cx="50" cy="26" r="2" fill="#071915"/>
+            <path d="M39 33 Q45 38 51 33" fill="none" stroke="#071915" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M26 76 Q28 48 45 48 Q62 48 64 76 Z" fill="#2ee59d"/>
+            <g class="brazo-saludo"><path d="M60 52 L74 36" stroke="#f6b93b" stroke-width="7" stroke-linecap="round"/></g>
+          </svg>
+          <strong>Remitente</strong><small>Quien envía</small>
+        </div>
+
+        <div class="avatar-card" id="av-paso2-des" onclick="saludarAvatar(this, 'destinatario')">
+          <svg viewBox="0 0 90 90" width="76" height="76" aria-hidden="true">
+            <circle cx="45" cy="28" r="14" fill="#38bdf8"/>
+            <circle cx="40" cy="26" r="2" fill="#071915"/><circle cx="50" cy="26" r="2" fill="#071915"/>
+            <path d="M39 33 Q45 38 51 33" fill="none" stroke="#071915" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M26 76 Q28 48 45 48 Q62 48 64 76 Z" fill="#f6b93b"/>
+            <g class="brazo-saludo"><path d="M60 52 L74 36" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/></g>
+          </svg>
+          <strong>Destinatario</strong><small>Quien recibe</small>
+        </div>
+      </div>
+
+      <div class="aviso-persistente hidden" id="aviso-remitente-ok">
+        <span>✅ <strong>Remitente:</strong> Don Cristian · Cra 15 #28-40</span>
+        <button type="button" class="btn btn-secundario" style="min-height:34px;font-size:0.78rem;padding:4px 8px;" onclick="mostrarFormRemitente()">Cambiar</button>
+      </div>
+
+      <!-- FORM REMITENTE -->
+      <div class="card" id="form-remitente">
+        <h2 style="margin-bottom:8px;">Datos del Remitente (se guardan)</h2>
+        <div class="campo"><label for="rem-nombre">Nombre</label><input id="rem-nombre" type="text" placeholder="Ej: Don Cristian" /></div>
+        <div class="campo"><label for="rem-tel">Celular (10 dígitos)</label><input id="rem-tel" type="tel" inputmode="numeric" maxlength="10" placeholder="Ej: 3151234567" /></div>
+        <div class="campo"><label for="rem-dir">Dirección de recogida</label><input id="rem-dir" type="text" placeholder="Ej: Cra 15 #28-40, Barrio Obrero" /></div>
+        <button type="button" class="btn btn-primario" onclick="avanzarADestinatario()">Siguiente: Destinatario ➔</button>
+      </div>
+
+      <!-- SELECTOR RÁPIDO + FORM DESTINATARIO -->
+      <div class="card hidden" id="form-destinatario">
+        <div class="sub-header">
+          <h2>Datos del Destinatario</h2>
+          <button type="button" class="btn btn-secundario" style="min-height:34px;font-size:0.78rem;padding:4px 8px;" onclick="abrirSelectorRapido()">⚡ Favoritos</button>
+        </div>
+
+        <div id="panel-selector-rapido" style="margin-bottom:12px;">
+          <input id="buscador-fav" type="text" placeholder="🔍 Buscar nombre, barrio o dirección..."
+                 style="width:100%;min-height:46px;padding:10px 12px;border-radius:12px;border:2px solid var(--border);background:#081c17;color:var(--text);font-size:0.95rem;"
+                 oninput="renderFavoritos(this.value)" />
+          <div class="fav-grid" id="lista-favoritos"></div>
+          <button type="button" class="btn btn-secundario" style="width:100%;margin-top:8px;min-height:44px;font-size:0.88rem;" onclick="cerrarSelectorRapido()">
+            + Escribir dirección nueva
+          </button>
+        </div>
+
+        <div id="campos-destinatario">
+          <div class="campo"><label for="des-nombre">¿Quién recibe?</label><input id="des-nombre" type="text" placeholder="Ej: Doña Marta" /></div>
+          <div class="campo"><label for="des-tel">Celular (10 dígitos)</label><input id="des-tel" type="tel" inputmode="numeric" maxlength="10" placeholder="Ej: 3209876543" /></div>
+          <div class="campo"><label for="des-dir">¿A dónde llevamos?</label><input id="des-dir" type="text" placeholder="Ej: Calle 5 #38-25, San Fernando" /></div>
+          <div class="campo"><label for="des-nota">Referencia rápida (opcional)</label><input id="des-nota" type="text" placeholder="Ej: Portón blanco, timbre 2" /></div>
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="btn btn-secundario" onclick="irPaso(1)">← Volver</button>
+          <button type="button" class="btn btn-primario" onclick="irPaso(3)">Continuar ➔</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         PASO 3: SUBPASOS PROGRESIVOS
+         ================================================================ -->
+    <section class="pantalla" id="paso-3">
+      <div class="sub-progreso">
+        <span id="sub-progreso-texto"><strong>Paso 3.1 de 5:</strong> ¿Quién paga?</span>
+        <div class="sub-puntos">
+          <span class="sub-dot actual" id="dot-1"></span>
+          <span class="sub-dot" id="dot-2"></span>
+          <span class="sub-dot" id="dot-3"></span>
+          <span class="sub-dot" id="dot-4"></span>
+          <span class="sub-dot" id="dot-5"></span>
+        </div>
+      </div>
+
+      <!-- 3.1 -->
+      <div class="card subpaso" id="sub-3-1">
+        <div class="sub-header"><h2>1. ¿Quién paga el envío?</h2><span class="badge-ok hidden" id="badge-sub-1">✓ Listo</span></div>
+        <div class="avatares-row alternando" id="grupo-quien-paga">
+          <button type="button" class="avatar-card avatar-remitente" id="paga-remitente" onclick="elegirQuienPaga('REMITENTE')">
+            <svg viewBox="0 0 80 68" width="60" height="50"><circle cx="40" cy="22" r="12" fill="#f6b93b"/><path d="M22 64 Q24 40 40 40 Q56 40 58 64 Z" fill="#2ee59d"/></svg>
+            <strong>Remitente</strong><small>Paga al recoger</small>
+          </button>
+          <button type="button" class="avatar-card avatar-destinatario" id="paga-destinatario" onclick="elegirQuienPaga('DESTINATARIO')">
+            <svg viewBox="0 0 80 68" width="60" height="50"><circle cx="40" cy="22" r="12" fill="#38bdf8"/><path d="M22 64 Q24 40 40 40 Q56 40 58 64 Z" fill="#f6b93b"/></svg>
+            <strong>Destinatario</strong><small>Paga al recibir</small>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3.2 -->
+      <div class="card subpaso hidden" id="sub-3-2">
+        <div class="sub-header"><h2>2. ¿Efectivo o transferencia?</h2><span class="badge-ok hidden" id="badge-sub-2">✓ Listo</span></div>
+        <div class="pago-escena" id="escena-pago" style="display:flex;justify-content:center;padding:4px 0 8px;">
+          <svg viewBox="0 0 210 106" width="200" height="100">
+            <circle cx="105" cy="36" r="17" fill="#f6b93b"/>
+            <path d="M72 102 Q76 62 105 62 Q134 62 138 102 Z" fill="#2ee59d"/>
+            <g class="mano-billetes">
+              <rect x="20" y="52" width="38" height="20" rx="3" fill="#2ee59d" stroke="#071915" stroke-width="2" transform="rotate(-12 39 62)"/>
+              <text x="40" y="66" text-anchor="middle" fill="#071915" font-size="12" font-weight="800">$</text>
+            </g>
+            <g class="mano-celular">
+              <rect x="150" y="48" width="26" height="40" rx="5" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5"/>
+              <g class="banco-flotante">
+                <polygon points="163,18 148,28 178,28" fill="#f6b93b"/>
+                <rect x="152" y="29" width="22" height="9" rx="1" fill="#f6b93b"/>
+              </g>
+            </g>
+          </svg>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn" id="btn-efectivo" onclick="elegirPago('EFECTIVO')">💵 Efectivo</button>
+          <button type="button" class="btn" id="btn-transferencia" onclick="elegirPago('TRANSFERENCIA')">🏦 Transferencia</button>
+        </div>
+      </div>
+
+      <!-- 3.3 -->
+      <div class="card subpaso hidden" id="sub-3-3">
+        <div class="sub-header"><h2 id="titulo-sub-3">3. ¿Qué vamos a llevar?</h2><span class="badge-ok hidden" id="badge-sub-3">✓ Listo</span></div>
+        <div class="campo">
+          <label for="det-carga" id="lbl-det-carga">Describe el paquete en pocas palabras</label>
+          <input id="det-carga" type="text" placeholder="Ej: 2 almuerzos / sobre / caja pequeña" />
+        </div>
+        <button type="button" class="btn btn-primario" onclick="completarSubpasoCarga()">Listo, seguir ➔</button>
+      </div>
+
+      <!-- 3.4: CONFIRMAR PUNTOS A Y B + OPCIÓN DE PARADA EXTRA -->
+      <div class="card subpaso hidden" id="sub-3-4">
+        <div class="sub-header">
+          <h2>4. Confirma tus puntos A y B</h2>
+          <span class="badge-ok hidden" id="badge-sub-4">✓ Listo</span>
+        </div>
+        <p class="sub" style="margin-bottom:10px;">
+          Revisa que la recogida (<strong>A</strong>) y la entrega (<strong>B</strong>) sean correctas.
+        </p>
+
+        <div class="mapa-wrap" id="mapa-confirmar-ab" style="height:190px;margin-bottom:10px;">
+          <div class="mapa-grid"></div>
+          <svg id="svg-ruta-confirmar" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;"></svg>
+
+          <div class="pin inicio" style="left:16%;top:72%;"><div class="pin-burbuja"><span>A</span></div></div>
+          <div class="pin extra hidden" id="conf-pin-p1" style="left:50%;top:48%;"><div class="pin-burbuja"><span>P1</span></div></div>
+          <div class="pin final" style="left:84%;top:32%;"><div class="pin-burbuja"><span>B</span></div></div>
+        </div>
+
+        <div class="resumen-linea">
+          <span><strong style="color:var(--green);">● A (Recogida):</strong></span>
+          <strong id="conf-dir-a" style="text-align:right;">Cra 15 #28-40, Barrio Obrero</strong>
+        </div>
+        <div class="resumen-linea">
+          <span><strong style="color:var(--amber);">● B (Entrega):</strong></span>
+          <strong id="conf-dir-b" style="text-align:right;">Por confirmar</strong>
+        </div>
+        <div class="resumen-linea hidden" id="conf-row-p1">
+          <span><strong style="color:var(--cyan);">● P1 (Parada extra):</strong></span>
+          <strong id="conf-dir-p1" style="text-align:right;">—</strong>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+          <button type="button" class="btn btn-primario" id="btn-paradas-no" onclick="confirmarPuntosAB()">
+            ✓ Sí, los puntos están bien (Continuar)
+          </button>
+          <button type="button" class="btn btn-secundario" id="btn-paradas-si" style="border-color:var(--cyan);color:var(--cyan);" onclick="abrirPantallaParadas()">
+            ➕ Agregar parada extra (opcional)
+          </button>
+        </div>
+      </div>
+
+      <!-- 3.5 -->
+      <div class="card subpaso hidden" id="sub-3-5">
+        <div class="sub-header"><h2>5. Confirma tu pedido</h2></div>
+        <div class="resumen-linea"><span>Servicio</span><strong id="res-contrato">Exprés</strong></div>
+        <div class="resumen-linea"><span>Qué lleva</span><strong id="res-carga">Paquete</strong></div>
+        <div class="resumen-linea"><span>Recorrido</span><strong id="res-paradas">A → B</strong></div>
+        <div class="resumen-linea"><span>Quién paga</span><strong id="res-quien-paga">Remitente</strong></div>
+        <div class="resumen-linea"><span>Forma de pago</span><strong id="res-pago">Efectivo</strong></div>
+
+        <div class="precio-total" id="res-precio">$8.500 COP</div>
+        <div class="btn-row" style="margin-top:6px;">
+          <button type="button" class="btn activo" id="btn-tarifa-base" onclick="elegirTarifa('BASE')">Tarifa Base</button>
+          <button type="button" class="btn btn-especial" id="btn-tarifa-especial" onclick="elegirTarifa('ESPECIAL')">⭐ Tarifa Especial</button>
+        </div>
+        <div class="nota-incentivo" id="nota-tarifa">
+          💡 Con <strong>Tarifa Especial</strong> motivas a los mensajeros cercanos a tomar tu pedido más rápido.
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
+          <button type="button" class="btn btn-primario" onclick="publicarPedido()">🌱 Publicar y ver en vivo</button>
+          <button type="button" class="btn btn-secundario" onclick="irPaso(2)">← Volver a personas</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         SUBVISTA: AGREGAR PARADAS (FORMULARIO ARRIBA + MAPA ABAJO)
+         ================================================================ -->
+    <section class="pantalla" id="paso-paradas">
+      <div class="card">
+        <div class="sub-header">
+          <h2>Agregar parada extra</h2>
+          <button type="button" class="btn btn-secundario" style="min-height:34px;font-size:0.78rem;padding:4px 8px;" onclick="cerrarPantallaParadas()">Volver</button>
+        </div>
+
+        <div id="lista-paradas-chips"></div>
+
+        <div id="form-parada-box">
+          <div class="campo"><label for="par-dir">Dirección de la parada</label><input id="par-dir" type="text" placeholder="Ej: Cra 10 # 8-40, Centro" /></div>
+          <div class="campo"><label for="par-nombre">¿Quién recibe o entrega allí?</label><input id="par-nombre" type="text" placeholder="Ej: Ana Gómez" /></div>
+          <div class="campo"><label for="par-tel">Celular (10 dígitos)</label><input id="par-tel" type="tel" inputmode="numeric" maxlength="10" placeholder="Ej: 3115556677" /></div>
+          <button type="button" class="btn btn-primario" onclick="agregarParadaAlMapa()">➕ Agregar parada al mapa</button>
+        </div>
+      </div>
+
+      <div class="card" style="padding:10px;">
+        <div class="mapa-wrap" id="mapa-paradas">
+          <div class="mapa-grid"></div>
+          <div class="mapa-aviso" id="mapa-aviso">Toca "Agregar parada" para ubicar el punto azul en el mapa</div>
+
+          <svg id="svg-ruta-paradas" viewBox="0 0 100 100" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;"></svg>
+
+          <div class="pin inicio" style="left:16%;top:72%;"><div class="pin-burbuja"><span>A</span></div></div>
+          <div class="pin extra hidden" id="pin-p1" style="left:50%;top:48%;"><div class="pin-burbuja"><span>P1</span></div></div>
+          <div class="pin final" style="left:84%;top:32%;"><div class="pin-burbuja"><span>B</span></div></div>
+
+          <button type="button" class="mapa-lock" id="btn-lock-mapa" onclick="toggleLockMapa()">🔓 Mover pin</button>
+        </div>
+
+        <div class="btn-row" style="margin-top:10px;">
+          <button type="button" class="btn btn-secundario" onclick="reabrirFormParada()">✏️ Ajustar datos</button>
+          <button type="button" class="btn btn-primario" onclick="confirmarParadasYVolver()">✓ Confirmar parada</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         PASO 4: SEGUIMIENTO EN VIVO DUAL (REMITENTE / DESTINATARIO)
+         ================================================================ -->
+    <section class="pantalla" id="paso-4">
+      <div class="card">
+        <div class="rol-toggle" role="tablist">
+          <button type="button" class="rol-btn activo" id="rol-rem" onclick="cambiarRolVivo('REMITENTE')">👁️ Remitente</button>
+          <button type="button" class="rol-btn" id="rol-des" onclick="cambiarRolVivo('DESTINATARIO')">📦 Destinatario</button>
+        </div>
+
+        <p class="sub" id="sub-rol-vivo" style="margin-top:8px;">
+          Solo monitoreo. Comparte el enlace al destinatario para que reciba.
+        </p>
+
+        <div class="etapas-bar">
+          <div class="etapa-item" id="et-0">En ruta</div>
+          <div class="etapa-item" id="et-1">Recogiendo</div>
+          <div class="etapa-item" id="et-2">En camino</div>
+          <div class="etapa-item" id="et-3">Llegando</div>
+        </div>
+
+        <div class="mapa-wrap" style="height:185px;">
+          <div class="mapa-grid"></div>
+          <div class="pin inicio" style="left:16%;top:72%;"><div class="pin-burbuja"><span>A</span></div></div>
+          <div class="pin extra hidden" id="vivo-pin-p1" style="left:50%;top:48%;"><div class="pin-burbuja"><span>P1</span></div></div>
+          <div class="pin final" style="left:84%;top:32%;"><div class="pin-burbuja"><span>B</span></div></div>
+          <div class="moto-live" id="moto-live" style="left:16%;top:64%;">🛵</div>
+        </div>
+
+        <button type="button" class="btn btn-secundario" style="width:100%;margin-top:8px;min-height:42px;font-size:0.86rem;" onclick="avanzarEtapaDemo()">
+          🧪 Simular avance del mensajero
+        </button>
+
+        <div class="token-box">
+          <small style="color:var(--muted);">Llave Token de Entrega</small>
+          <strong id="vivo-token">MCD-4821-OK</strong>
+        </div>
+
+        <div id="acciones-remitente" style="display:flex;flex-direction:column;gap:8px;">
+          <button type="button" class="btn btn-primario" onclick="mostrarToast('📲 Enlace de seguimiento copiado para WhatsApp')">📲 Enviar link al destinatario</button>
+          <button type="button" class="btn btn-secundario" onclick="mostrarToast('💬 Abriendo chat con el mensajero')">💬 Chat / Llamar al mensajero</button>
+        </div>
+
+        <div id="acciones-destinatario" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+          <button type="button" class="btn btn-primario" id="btn-confirmar-recibido" disabled onclick="mostrarToast('✅ Entrega confirmada en mano. ¡Gracias!')">
+            ✓ Confirmar recibido en mano
+          </button>
+          <small id="aviso-btn-recibir" style="text-align:center;color:var(--muted);">
+            Se habilita cuando el mensajero marque <strong>Llegando</strong>.
+          </small>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const FAVORITOS = [
+      { icono: "🏪", alias: "Local Don Cristian", nombre: "Don Cristian", tel: "3151234567", dir: "Cra 15 #28-40, Barrio Obrero" },
+      { icono: "👤", alias: "Doña Marta (Casa)", nombre: "Doña Marta", tel: "3209876543", dir: "Calle 5 #38-25, San Fernando" },
+      { icono: "🏢", alias: "Bodega Centro", nombre: "Carlos Ruiz", tel: "3104445566", dir: "Cra 10 #12-18, Centro" },
+      { icono: "🏥", alias: "Droguería El Sol", nombre: "Farmacia Sol", tel: "3182223344", dir: "Av 6N #23-10, Granada" }
+    ];
+
+    const estado = {
+      contrato: "EXPRES",
+      quienPaga: null,
+      pago: null,
+      carga: "",
+      conParadas: false,
+      paradas: [],
+      tarifa: "BASE",
+      subPasoActual: 1,
+      mapaBloqueado: false,
+      etapaVivo: 0,
+      rolVivo: "REMITENTE"
+    };
+
+    const NOMBRES_SUB = { 1: "¿Quién paga?", 2: "Forma de pago", 3: "Qué llevamos", 4: "Puntos A y B", 5: "Confirmar" };
+
+    function irPaso(num) {
+      document.querySelectorAll(".pantalla").forEach(p => p.classList.remove("activa"));
+      document.getElementById(`paso-${num}`).classList.add("activa");
+      for (let i = 1; i <= 4; i++) {
+        const pill = document.getElementById(`pill-${i}`);
+        pill.classList.toggle("activo", i === num);
+        pill.classList.toggle("hecho", i < num && num <= 3);
+      }
+      if (num === 2) { toggleRemitenteGuardado(); renderFavoritos(""); }
+      if (num === 3) {
+        adaptarTextosPorContrato();
+        actualizarProgresoSub(estado.subPasoActual);
+        actualizarMapaConfirmacionAB();
+        actualizarResumen();
+      }
+      if (num === 4) { actualizarVistaVivo(); }
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function elegirContrato(tipo) {
+      estado.contrato = tipo;
+      document.getElementById("btn-expres").classList.toggle("seleccionado", tipo === "EXPRES");
+      document.getElementById("btn-shopper").classList.toggle("seleccionado", tipo === "SHOPPER");
+      setTimeout(() => irPaso(2), 200);
+    }
+
+    function saludarAvatar(el, rol) {
+      el.classList.add("saludando");
+      document.getElementById("av-paso2-rem").classList.toggle("seleccionado", rol === "remitente");
+      document.getElementById("av-paso2-des").classList.toggle("seleccionado", rol === "destinatario");
+      setTimeout(() => el.classList.remove("saludando"), 1000);
+    }
+
+    function toggleRemitenteGuardado() {
+      const ok = document.getElementById("chk-remitente-guardado").checked;
+      document.getElementById("aviso-remitente-ok").classList.toggle("hidden", !ok);
+      document.getElementById("form-remitente").classList.toggle("hidden", ok);
+      document.getElementById("form-destinatario").classList.toggle("hidden", !ok);
+    }
+
+    function mostrarFormRemitente() {
+      document.getElementById("chk-remitente-guardado").checked = false;
+      toggleRemitenteGuardado();
+    }
+
+    function avanzarADestinatario() {
+      document.getElementById("form-remitente").classList.add("hidden");
+      document.getElementById("form-destinatario").classList.remove("hidden");
+      saludarAvatar(document.getElementById("av-paso2-des"), "destinatario");
+    }
+
+    /* SELECTOR RÁPIDO DE DIRECCIONES */
+    function renderFavoritos(filtro) {
+      const q = (filtro || "").toLowerCase();
+      const cont = document.getElementById("lista-favoritos");
+      const items = FAVORITOS.filter(f =>
+        f.alias.toLowerCase().includes(q) || f.dir.toLowerCase().includes(q) || f.nombre.toLowerCase().includes(q)
+      );
+      cont.innerHTML = items.map((f) => `
+        <button type="button" class="fav-card" onclick="aplicarFavorito(${FAVORITOS.indexOf(f)})">
+          <div class="fav-ico">${f.icono}</div>
+          <div><strong>${f.alias}</strong><small>${f.dir} · ${f.tel}</small></div>
+        </button>
+      `).join("") || `<p class="sub" style="text-align:center;padding:6px;">Sin coincidencias. Usa dirección nueva.</p>`;
+    }
+
+    function aplicarFavorito(idx) {
+      const f = FAVORITOS[idx];
+      document.getElementById("des-nombre").value = f.nombre;
+      document.getElementById("des-tel").value = f.tel;
+      document.getElementById("des-dir").value = f.dir;
+      cerrarSelectorRapido();
+      mostrarToast(`✅ ${f.alias} cargado`);
+    }
+
+    function abrirSelectorRapido() { document.getElementById("panel-selector-rapido").classList.remove("hidden"); }
+    function cerrarSelectorRapido() { document.getElementById("panel-selector-rapido").classList.add("hidden"); }
+
+    /* SUBPASOS PASO 3 */
+    function adaptarTextosPorContrato() {
+      const esShopper = estado.contrato === "SHOPPER";
+      document.getElementById("titulo-sub-3").textContent = esShopper ? "3. ¿Qué debemos comprar?" : "3. ¿Qué vamos a llevar?";
+      document.getElementById("lbl-det-carga").textContent = esShopper ? "Escribe los productos" : "Describe el paquete";
+    }
+
+    function revelarSub(next, done) {
+      if (done) {
+        document.getElementById(`sub-3-${done}`).classList.add("completado");
+        document.getElementById(`badge-sub-${done}`).classList.remove("hidden");
+      }
+      const el = document.getElementById(`sub-3-${next}`);
+      el.classList.remove("hidden");
+      if (next > estado.subPasoActual) estado.subPasoActual = next;
+      actualizarProgresoSub(next);
+      actualizarMapaConfirmacionAB();
+      actualizarResumen();
+      setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "nearest" }), 70);
+    }
+
+    function actualizarProgresoSub(actual) {
+      document.getElementById("sub-progreso-texto").innerHTML = `<strong>Paso 3.${actual} de 5:</strong> ${NOMBRES_SUB[actual]}`;
+      for (let i = 1; i <= 5; i++) {
+        document.getElementById(`dot-${i}`).classList.toggle("hecho", i < actual);
+        document.getElementById(`dot-${i}`).classList.toggle("actual", i === actual);
+      }
+    }
+
+    function elegirQuienPaga(q) {
+      estado.quienPaga = q;
+      document.getElementById("grupo-quien-paga").classList.remove("alternando");
+      document.getElementById("paga-remitente").classList.toggle("seleccionado", q === "REMITENTE");
+      document.getElementById("paga-destinatario").classList.toggle("seleccionado", q === "DESTINATARIO");
+      revelarSub(2, 1);
+    }
+
+    function elegirPago(m) {
+      estado.pago = m;
+      document.getElementById("btn-efectivo").classList.toggle("activo", m === "EFECTIVO");
+      document.getElementById("btn-transferencia").classList.toggle("activo", m === "TRANSFERENCIA");
+      const esc = document.getElementById("escena-pago");
+      esc.classList.add("elevado"); setTimeout(() => esc.classList.remove("elevado"), 700);
+      revelarSub(3, 2);
+    }
+
+    function completarSubpasoCarga() {
+      estado.carga = document.getElementById("det-carga").value.trim() || (estado.contrato === "SHOPPER" ? "Encargo de tienda" : "Paquete estándar");
+      revelarSub(4, 3);
+    }
+
+    /* MAPA DE CONFIRMACIÓN A Y B (SUBPASO 3.4) */
+    function actualizarMapaConfirmacionAB() {
+      const dirA = document.getElementById("rem-dir")?.value.trim() || "Cra 15 #28-40, Barrio Obrero";
+      const dirB = document.getElementById("des-dir")?.value.trim() || "Calle 5 #38-25, San Fernando";
+
+      document.getElementById("conf-dir-a").textContent = dirA;
+      document.getElementById("conf-dir-b").textContent = dirB;
+
+      const tieneP1 = estado.paradas.length > 0;
+      const confPinP1 = document.getElementById("conf-pin-p1");
+      confPinP1.classList.toggle("hidden", !tieneP1);
+      document.getElementById("conf-row-p1").classList.toggle("hidden", !tieneP1);
+      if (tieneP1) {
+        document.getElementById("conf-dir-p1").textContent = estado.paradas[0].dir;
+      }
+
+      const pinP1 = document.getElementById("pin-p1");
+      const x1 = parseFloat(pinP1?.style.left) || 50;
+      const y1 = parseFloat(pinP1?.style.top) || 48;
+      confPinP1.style.left = x1 + "%";
+      confPinP1.style.top = y1 + "%";
+
+      const svg = document.getElementById("svg-ruta-confirmar");
+      svg.innerHTML = tieneP1
+        ? `<polyline points="16,72 ${x1},${y1} 84,32" fill="none" stroke="#2ee59d" stroke-width="2" stroke-dasharray="3 2.5" vector-effect="non-scaling-stroke"/>`
+        : `<line x1="16" y1="72" x2="84" y2="32" stroke="#2ee59d" stroke-width="2" stroke-dasharray="3 2.5" vector-effect="non-scaling-stroke"/>`;
+    }
+
+    function confirmarPuntosAB() {
+      estado.conParadas = estado.paradas.length > 0;
+      revelarSub(5, 4);
+      mostrarToast(estado.conParadas ? "✓ Puntos A, P1 y B confirmados" : "✓ Puntos A y B confirmados");
+    }
+
+    /* VISTA AGREGAR PARADAS (FORM ARRIBA + MAPA ABAJO) */
+    function abrirPantallaParadas() {
+      document.querySelectorAll(".pantalla").forEach(p => p.classList.remove("activa"));
+      document.getElementById("paso-paradas").classList.add("activa");
+      dibujarRutaParadas();
+    }
+
+    function cerrarPantallaParadas() { irPaso(3); }
+
+    function agregarParadaAlMapa() {
+      const dir = document.getElementById("par-dir").value.trim() || "Cra 10 # 8-40, Centro";
+      const nom = document.getElementById("par-nombre").value.trim() || "Ana Gómez";
+      const telEl = document.getElementById("par-tel");
+      const tel = telEl.value.trim();
+
+      if (tel && !/^3\d{9}$/.test(tel)) {
+        telEl.classList.add("invalido");
+        mostrarToast("⚠️ El celular debe tener 10 dígitos empezando por 3");
+        return;
+      }
+      telEl.classList.remove("invalido");
+
+      estado.paradas = [{ dir, nom, tel: tel || "3115556677" }];
+      document.getElementById("lista-paradas-chips").innerHTML =
+        `<div class="parada-chip"><span><strong>P1 ·</strong> ${dir} · ${nom}</span><strong style="color:var(--green);">✓</strong></div>`;
+      document.getElementById("form-parada-box").classList.add("hidden");
+      document.getElementById("mapa-paradas").classList.add("grande");
+      document.getElementById("pin-p1").classList.remove("hidden");
+      document.getElementById("mapa-aviso").textContent = "Si no coincide, arrastra el pin azul P1 a la esquina exacta";
+      dibujarRutaParadas();
+    }
+
+    function reabrirFormParada() {
+      document.getElementById("form-parada-box").classList.remove("hidden");
+      document.getElementById("mapa-paradas").classList.remove("grande");
+    }
+
+    function confirmarParadasYVolver() {
+      estado.conParadas = estado.paradas.length > 0;
+      irPaso(3);
+      actualizarMapaConfirmacionAB();
+      revelarSub(5, 4);
+      mostrarToast(estado.conParadas ? "✓ Parada P1 confirmada" : "Sin paradas extra");
+    }
+
+    function toggleLockMapa() {
+      estado.mapaBloqueado = !estado.mapaBloqueado;
+      document.getElementById("btn-lock-mapa").textContent = estado.mapaBloqueado ? "🔒 Bloqueado" : "🔓 Mover pin";
+    }
+
+    /* ARRASTRE TÁCTIL / MOUSE DEL PIN P1 */
+    (function initDragPin() {
+      const pin = document.getElementById("pin-p1");
+      const map = document.getElementById("mapa-paradas");
+      let dragging = false;
+
+      const start = (e) => {
+        if (estado.mapaBloqueado) return;
+        dragging = true;
+        pin.classList.add("arrastrando");
+        e.preventDefault();
+      };
+      const move = (e) => {
+        if (!dragging) return;
+        const rect = map.getBoundingClientRect();
+        const pt = e.touches ? e.touches[0] : e;
+        const x = Math.max(8, Math.min(92, ((pt.clientX - rect.left) / rect.width) * 100));
+        const y = Math.max(18, Math.min(92, ((pt.clientY - rect.top) / rect.height) * 100));
+        pin.style.left = x + "%";
+        pin.style.top = y + "%";
+        dibujarRutaParadas();
+      };
+      const end = () => {
+        if (!dragging) return;
+        dragging = false;
+        pin.classList.remove("arrastrando");
+      };
+
+      pin.addEventListener("mousedown", start);
+      pin.addEventListener("touchstart", start, { passive: false });
+      window.addEventListener("mousemove", move);
+      window.addEventListener("touchmove", move, { passive: false });
+      window.addEventListener("mouseup", end);
+      window.addEventListener("touchend", end);
+    })();
+
+    function dibujarRutaParadas() {
+      const svg = document.getElementById("svg-ruta-paradas");
+      const p1 = document.getElementById("pin-p1");
+      const conP1 = !p1.classList.contains("hidden");
+      const x1 = parseFloat(p1.style.left) || 50;
+      const y1 = parseFloat(p1.style.top) || 48;
+      svg.innerHTML = conP1
+        ? `<polyline points="16,72 ${x1},${y1} 84,32" fill="none" stroke="#2ee59d" stroke-width="2" stroke-dasharray="3 2.5" vector-effect="non-scaling-stroke"/>`
+        : `<line x1="16" y1="72" x2="84" y2="32" stroke="#2ee59d" stroke-width="2" stroke-dasharray="3 2.5" vector-effect="non-scaling-stroke"/>`;
+    }
+
+    /* RESUMEN Y TARIFA */
+    function elegirTarifa(modo) {
+      estado.tarifa = modo;
+      document.getElementById("btn-tarifa-base").classList.toggle("activo", modo === "BASE");
+      document.getElementById("btn-tarifa-especial").classList.toggle("activo", modo === "ESPECIAL");
+      actualizarResumen();
+    }
+
+    function actualizarResumen() {
+      let total = estado.contrato === "SHOPPER" ? 10500 : 8500;
+      if (estado.conParadas) total += 500;
+      if (estado.tarifa === "ESPECIAL") total += 2500;
+
+      document.getElementById("res-contrato").textContent = estado.contrato === "SHOPPER" ? "🛒 Shopper" : "⚡ Exprés";
+      document.getElementById("res-carga").textContent = estado.carga || "Por definir";
+      document.getElementById("res-paradas").textContent = estado.conParadas ? "A → P1 → B" : "A → B";
+      document.getElementById("res-quien-paga").textContent = estado.quienPaga === "DESTINATARIO" ? "Destinatario" : "Remitente";
+      document.getElementById("res-pago").textContent = estado.pago === "TRANSFERENCIA" ? "Transferencia" : "Efectivo";
+      document.getElementById("res-precio").textContent = `$${total.toLocaleString("es-CO")} COP`;
+      document.getElementById("nota-tarifa").innerHTML = estado.tarifa === "ESPECIAL"
+        ? "⭐ <strong>Tarifa Especial activa:</strong> tu pedido se verá destacado para que un mensajero lo tome más rápido."
+        : "💡 Con <strong>Tarifa Especial</strong> motivas a los mensajeros cercanos a tomar tu pedido más rápido.";
+    }
+
+    /* SEGUIMIENTO EN VIVO DUAL */
+    function publicarPedido() {
+      estado.etapaVivo = 0;
+      irPaso(4);
+      mostrarToast("✅ Pedido publicado. Simulando seguimiento en vivo.");
+    }
+
+    function cambiarRolVivo(rol) {
+      estado.rolVivo = rol;
+      document.getElementById("rol-rem").classList.toggle("activo", rol === "REMITENTE");
+      document.getElementById("rol-des").classList.toggle("activo", rol === "DESTINATARIO");
+      document.getElementById("acciones-remitente").classList.toggle("hidden", rol !== "REMITENTE");
+      document.getElementById("acciones-destinatario").classList.toggle("hidden", rol !== "DESTINATARIO");
+      document.getElementById("sub-rol-vivo").textContent = rol === "REMITENTE"
+        ? "Solo monitoreo. Comparte el enlace al destinatario para que reciba."
+        : "Acceso rápido sin registro. Dicta el token al mensajero al llegar.";
+    }
+
+    function avanzarEtapaDemo() {
+      estado.etapaVivo = (estado.etapaVivo + 1) % 4;
+      actualizarVistaVivo();
+    }
+
+    function actualizarVistaVivo() {
+      const vivoPinP1 = document.getElementById("vivo-pin-p1");
+      vivoPinP1.classList.toggle("hidden", !estado.conParadas);
+      const pinP1 = document.getElementById("pin-p1");
+      if (pinP1) {
+        vivoPinP1.style.left = pinP1.style.left || "50%";
+        vivoPinP1.style.top = pinP1.style.top || "48%";
+      }
+
+      for (let i = 0; i < 4; i++) {
+        const el = document.getElementById(`et-${i}`);
+        el.classList.toggle("hecha", i < estado.etapaVivo);
+        el.classList.toggle("activa", i === estado.etapaVivo);
+      }
+      const coords = estado.conParadas
+        ? [[16,64],[32,54],[60,40],[82,26]]
+        : [[16,64],[38,52],[62,40],[82,26]];
+      const [x, y] = coords[estado.etapaVivo];
+      const moto = document.getElementById("moto-live");
+      moto.style.left = x + "%";
+      moto.style.top = y + "%";
+
+      const llegando = estado.etapaVivo === 3;
+      document.getElementById("btn-confirmar-recibido").disabled = !llegando;
+      document.getElementById("aviso-btn-recibir").innerHTML = llegando
+        ? "🟢 ¡El mensajero ya llegó! Ya puedes confirmar recibido."
+        : "Se habilita cuando el mensajero marque <strong>Llegando</strong>.";
+    }
+
+    let timerToast;
+    function mostrarToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      clearTimeout(timerToast);
+      timerToast = setTimeout(() => { t.style.display = "none"; }, 2300);
+    }
+  </script>
+</body>
+</html>

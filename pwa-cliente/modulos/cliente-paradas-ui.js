@@ -87,7 +87,7 @@ export function agregarParadaAdicionalUI({
         </div>
         <div>
           <label for="tel-${uid}" style="display:block; font-size:0.75rem; color:#cbd5e1; margin-bottom:3px;">Teléfono (10 dígitos)</label>
-          <input type="tel" id="tel-${uid}" inputmode="numeric" maxlength="10" placeholder="Ej: 3001234567"
+          <input type="tel" id="tel-${uid}" inputmode="numeric" maxlength="14" placeholder="Ej: 3001234567"
             style="width:100%; padding:9px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(15,23,42,0.85); color:#f8fafc; font-size:0.86rem;" />
           <div id="tel-err-${uid}" style="font-size:0.7rem; color:#fca5a5; margin-top:2px; display:none;">
             Debe tener 10 dígitos y empezar en 3.
@@ -110,6 +110,9 @@ export function agregarParadaAdicionalUI({
     const telErr = document.getElementById(`tel-err-${uid}`);
     const inpNota = document.getElementById(`nota-${uid}`);
     const logEl = document.getElementById(`geo-log-${uid}`);
+    let geoSeq = 0;
+
+    const sigueActiva = () => estadoCliente.paradasAdicionales.some((p) => p.id === uid);
 
     const notificar = () => {
         if (typeof onParadasActualizadas === "function") {
@@ -118,14 +121,18 @@ export function agregarParadaAdicionalUI({
     };
 
     const resolverYNotificar = async (estructura, textoFormateado) => {
+        const seqActual = ++geoSeq;
+        if (!sigueActiva()) return;
+
         paradaObj.direccion = textoFormateado;
         paradaObj.estructura = estructura;
+        paradaObj.lat = null;
+        paradaObj.lon = null;
+        paradaObj.lng = null;
+        paradaObj.verificado = false;
+        estadoCliente.distanciaOsrmKm = null;
 
         if (!textoFormateado) {
-            paradaObj.lat = null;
-            paradaObj.lon = null;
-            paradaObj.lng = null;
-            paradaObj.verificado = false;
             notificar();
             return;
         }
@@ -136,6 +143,10 @@ export function agregarParadaAdicionalUI({
         }
 
         const res = await geocodificarDireccionEstructuradaCali(estructura, textoFormateado);
+
+        // Descarta si el usuario siguió editando o eliminó la parada
+        if (seqActual !== geoSeq || !sigueActiva()) return;
+
         if (res) {
             paradaObj.lat = Number(res.lat);
             paradaObj.lon = Number(res.lon);
@@ -196,7 +207,9 @@ export function agregarParadaAdicionalUI({
     });
 
     card.querySelector(".btn-eliminar-parada")?.addEventListener("click", () => {
+        geoSeq += 1; // Invalida cualquier geocodificación en vuelo
         estadoCliente.paradasAdicionales = estadoCliente.paradasAdicionales.filter((p) => p.id !== uid);
+        estadoCliente.distanciaOsrmKm = null;
         card.remove();
         renumerarParadasUI(contenedorListaId);
         notificar();

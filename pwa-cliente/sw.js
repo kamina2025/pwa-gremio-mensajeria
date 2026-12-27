@@ -4,7 +4,7 @@
  * Estrategia: App Shell Precache + WoT Keyserver + P2P Modular + Bypass Firebase RTDB
  */
 const CACHE_PREFIX = "macondo-cliente-solar-";
-const CACHE_NAME = `${CACHE_PREFIX}v3.3.12`;
+const CACHE_NAME = `${CACHE_PREFIX}v3.3.37`;
 const PRECACHE_TIMEOUT_MS = 18000;
 const ALLOWED_CDN_HOSTS = new Set(["unpkg.com", "cdnjs.cloudflare.com", "cdn.jsdelivr.net"]);
 
@@ -27,6 +27,11 @@ const CORE_ASSETS = [
   "./style/app-shell.css",
   "./style/componentes-solar.css",
   "./style/vistas-dominio.css",
+  "./style/solicitar-onboarding.css",
+  "./style/mapa-solarpunk.css",
+  "./modulos/mapa-verificacion/mapa-verif-estado.js",
+  "./modulos/mapa-verificacion/mapa-verif-osrm.js",
+  "./modulos/mapa-verificacion/mapa-verif-panel.js",
   "./script.js",
   "./manifest.json",
   "../libs/webtorrent.min.js",
@@ -39,6 +44,7 @@ const CORE_ASSETS = [
   "./modulos/cliente-tarifas-gps.js",
   "./modulos/cliente-negocios.js",
   "./modulos/cliente-mapa-verificacion.js",
+  "./modulos/solarpunk-map-icons.js",
   "./modulos/cliente-envios-remitente.js",
   "./modulos/remitente/remitente-shopper-finanzas.js",
   "./modulos/remitente/remitente-geo-acordeones.js",
@@ -50,6 +56,10 @@ const CORE_ASSETS = [
   "./modulos/cliente-receptor-bitacora.js",
   "./modulos/cliente-paradas-ui.js",
   "./modulos/cliente-perfil-ui.js",
+  "./modulos/cliente-onboarding-3pasos.js",
+  "./modulos/cliente-notificaciones-vivo.js",
+  "./modulos/cliente-libreta-contactos.js",
+  "./modulos/cliente-solicitar-ux.js",
 
   // Vistas Parciales Modulares
   "./vistas/solicitar.html",

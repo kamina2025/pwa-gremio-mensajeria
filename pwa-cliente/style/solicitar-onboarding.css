@@ -1,0 +1,684 @@
+/* ============================================================================
+   ONBOARDING 3 PASOS + 6 SUBPASOS HORIZONTALES (ANDROID / PERSONAS MAYORES)
+   ============================================================================ */
+
+.stepper-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  background: #0d2620;
+  padding: 10px;
+  border-radius: 18px;
+  border: 1px solid rgba(46, 229, 157, 0.28);
+  margin-bottom: 14px;
+}
+
+.step-pill-3 {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #a7c9bc;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.step-pill-3 .num {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.95rem;
+}
+
+.step-pill-3.activo {
+  color: #f3fbf7;
+  background: rgba(46, 229, 157, 0.15);
+  border-color: #2ee59d;
+}
+
+.step-pill-3.activo .num {
+  background: #2ee59d;
+  color: #072219;
+}
+
+.step-pill-3.hecho .num {
+  background: #f6b93b;
+  color: #201600;
+}
+
+/* Pantallas principales (solo 1 visible a la vez) */
+.onb-pantalla {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+  animation: onbFadeIn 0.25s ease;
+}
+
+.onb-pantalla.activa {
+  display: flex;
+}
+
+@keyframes onbFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Botones grandes de contrato (Pre-paso / Paso 1) */
+.contrato-btn-grande {
+  width: 100%;
+  min-height: 112px;
+  background: #12332b;
+  border: 2px solid rgba(46, 229, 157, 0.28);
+  border-radius: 18px;
+  padding: 16px;
+  color: #f3fbf7;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.contrato-btn-grande:hover,
+.contrato-btn-grande.seleccionado {
+  border-color: #2ee59d;
+  background: rgba(46, 229, 157, 0.14);
+  transform: translateY(-2px);
+}
+
+.contrato-btn-grande:active {
+  transform: scale(0.98);
+}
+
+.contrato-arte-svg {
+  width: 92px;
+  height: 76px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(7, 25, 21, 0.75);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* Animaciones SVG */
+.moto-veloz {
+  animation: vibrarMoto 0.35s infinite alternate ease-in-out;
+}
+.linea-viento {
+  animation: vientoRuta 0.75s infinite linear;
+}
+@keyframes vibrarMoto {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-2.5px);
+  }
+}
+@keyframes vientoRuta {
+  from {
+    transform: translateX(12px);
+    opacity: 0.2;
+  }
+  to {
+    transform: translateX(-18px);
+    opacity: 1;
+  }
+}
+
+.canasta-mover {
+  transform-origin: 50% 62%;
+  animation: balanceoCanasta 1.2s infinite ease-in-out;
+}
+@keyframes balanceoCanasta {
+  0%, 100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+
+/* Avatares y saludo táctil/hover */
+.avatares-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.avatar-card-onb {
+  background: #12332b;
+  border: 2px solid rgba(46, 229, 157, 0.28);
+  border-radius: 16px;
+  padding: 12px 8px;
+  text-align: center;
+  cursor: pointer;
+  color: #f3fbf7;
+  transition: all 0.2s ease;
+}
+
+.avatar-card-onb:hover,
+.avatar-card-onb.seleccionado {
+  border-color: #2ee59d;
+  background: rgba(46, 229, 157, 0.14);
+  box-shadow: 0 0 0 3px rgba(46, 229, 157, 0.2);
+}
+
+.brazo-saludo {
+  transform-origin: 64px 48px;
+  transition: transform 0.2s ease;
+}
+.avatar-card-onb:hover .brazo-saludo,
+.avatar-card-onb.saludando .brazo-saludo {
+  animation: saludarMano 0.5s ease-in-out infinite alternate;
+}
+@keyframes saludarMano {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-32deg);
+  }
+}
+
+/* Brillo alternado en "¿Quién paga?" */
+.alternando .avatar-remitente {
+  animation: pulsoAlternoA 2s infinite;
+}
+.alternando .avatar-destinatario {
+  animation: pulsoAlternoB 2s infinite;
+}
+@keyframes pulsoAlternoA {
+  0%, 45% {
+    border-color: #f6b93b;
+    box-shadow: 0 0 18px rgba(246, 185, 59, 0.35);
+  }
+  55%, 100% {
+    border-color: rgba(46, 229, 157, 0.28);
+    box-shadow: none;
+  }
+}
+@keyframes pulsoAlternoB {
+  0%, 45% {
+    border-color: rgba(46, 229, 157, 0.28);
+    box-shadow: none;
+  }
+  55%, 100% {
+    border-color: #f6b93b;
+    box-shadow: 0 0 18px rgba(246, 185, 59, 0.35);
+  }
+}
+
+/* Escena de pago (billetes + celular con banco flotante) */
+.mano-billetes,
+.mano-celular {
+  transition: transform 0.25s ease;
+  transform-origin: center bottom;
+}
+.banco-flotante {
+  animation: flotarBanco 1.5s ease-in-out infinite alternate;
+}
+@keyframes flotarBanco {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-5px);
+  }
+}
+.pago-escena:hover .mano-billetes,
+.pago-escena.elevado .mano-billetes,
+.pago-escena:hover .mano-celular,
+.pago-escena.elevado .mano-celular {
+  transform: translateY(-10px);
+}
+
+/* Botones táctiles grandes Android / Adultos mayores */
+.btn-onb-grande {
+  min-height: 54px;
+  font-size: 1rem;
+  font-weight: 700;
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.subpaso-card.completado {
+  border-color: rgba(46, 229, 157, 0.55);
+  background: rgba(13, 38, 32, 0.78);
+}
+
+.onb-hidden {
+  display: none !important;
+}
+
+/* ============================================================================
+   SUBPASOS HORIZONTALES DE DETALLES (6 TABS COMPACTOS · ANDROID / MAYORES)
+   ============================================================================ */
+
+.sub-tabs-horiz {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  background: #0d2620;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid rgba(46, 229, 157, 0.28);
+}
+
+.sub-tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 5px 1px;
+  border-radius: 11px;
+  border: 1.5px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: #a7c9bc;
+  font-size: 0.66rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sub-tab-btn .sub-ico {
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.sub-tab-btn.actual {
+  background: rgba(46, 229, 157, 0.18);
+  border-color: #2ee59d;
+  color: #f3fbf7;
+  transform: translateY(-1px);
+}
+
+.sub-tab-btn.hecho {
+  border-color: rgba(246, 185, 59, 0.55);
+  color: #f6b93b;
+}
+
+/* Solo 1 subpaso visible a la vez con transición horizontal */
+.subpaso-card {
+  display: none;
+}
+
+.subpaso-card.activo-horiz {
+  display: block;
+  animation: subSlideIn 0.24s ease-out;
+}
+
+@keyframes subSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Botones gráficos grandes para 3.3 (Tipo de carga) */
+.grid-carga-visual {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.btn-carga-card {
+  min-height: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  border: 2px solid rgba(46, 229, 157, 0.28);
+  background: #12332b;
+  color: #f3fbf7;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.btn-carga-card .ico-carga {
+  font-size: 1.55rem;
+  line-height: 1;
+}
+
+.btn-carga-card.seleccionado {
+  border-color: #2ee59d;
+  background: rgba(46, 229, 157, 0.18);
+  box-shadow: 0 0 0 2px rgba(46, 229, 157, 0.2);
+}
+
+/* Fila inferior de navegación horizontal en cada subpaso */
+.sub-nav-row {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.sub-nav-row.solo-atras {
+  grid-template-columns: 1fr;
+}
+
+/* Ocultar visualmente selects sincronizados sin romper el JS existente */
+.sync-only-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  border: 0 !important;
+}
+
+/* Garantiza alto real de Leaflet en el subpaso 5 */
+#sub-3-5 #mapa-verificacion-cliente {
+  width: 100%;
+  min-height: 260px;
+  display: block;
+}
+/* Botón único de publicación a ancho completo en subpaso 3.6 */
+.acciones-solo-publicar {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+/* Panel interactivo de datos faltantes en subpaso 3.6 */
+.alerta-faltantes-box {
+  background: rgba(246, 185, 59, 0.12);
+  border: 1.5px solid rgba(246, 185, 59, 0.65);
+  border-radius: 14px;
+  padding: 12px;
+  color: #f3fbf7;
+}
+
+.faltantes-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-faltante {
+  background: #1a2c26;
+  border: 1px solid #f6b93b;
+  color: #ffe399;
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.chip-faltante:hover,
+.chip-faltante:active {
+  background: rgba(246, 185, 59, 0.22);
+  transform: translateY(-1px);
+}
+
+/* Resaltado temporal al saltar al campo faltante */
+.campo-faltante-foco {
+  border-color: #f6b93b !important;
+  box-shadow: 0 0 0 4px rgba(246, 185, 59, 0.35) !important;
+  animation: pulsoCampoFaltante 0.65s ease-in-out 3;
+}
+
+@keyframes pulsoCampoFaltante {
+  0%, 100% {
+    box-shadow: 0 0 0 3px rgba(246, 185, 59, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(246, 185, 59, 0.5);
+  }
+}
+/* Acordeón opcional de pago previo / voucher dentro del subpaso 3.3 */
+#panel-pago-mercancia-opcional:not([open]) > .opcional-pago-body {
+  display: none;
+}
+
+#panel-pago-mercancia-opcional .acordeon-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#panel-pago-mercancia-opcional[open] .acordeon-meta {
+  display: none;
+}
+/* ============================================================================
+   VISTA DE CIERRE / COMPROBANTE DEL PEDIDO SEMBRADO
+   ============================================================================ */
+
+.cierre-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cierre-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cierre-pill-estado {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #2ee59d;
+  margin-bottom: 4px;
+}
+
+.cierre-titulo {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.cierre-tip {
+  margin: 0;
+}
+
+.cierre-seccion {
+  background: rgba(7, 25, 21, 0.55);
+  border: 1px solid rgba(46, 229, 157, 0.22);
+  border-radius: 14px;
+  padding: 12px;
+}
+
+.cierre-seccion-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cierre-subtitulo {
+  display: block;
+  font-size: 0.95rem;
+}
+
+.cierre-total-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.cierre-kpi {
+  background: #102d26;
+  border: 1px solid rgba(46, 229, 157, 0.22);
+  border-radius: 12px;
+  padding: 10px 8px;
+  text-align: center;
+}
+
+.cierre-kpi span {
+  display: block;
+  font-size: 0.7rem;
+  color: #a7c9bc;
+  margin-bottom: 4px;
+}
+
+.cierre-kpi strong {
+  font-size: 0.92rem;
+  color: #f3fbf7;
+}
+
+.cierre-kpi-principal {
+  border-color: #2ee59d;
+  background: rgba(46, 229, 157, 0.14);
+}
+
+.cierre-kpi-principal strong {
+  color: #2ee59d;
+}
+
+.cierre-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cierre-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cierre-stop {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #0d2620;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.cierre-dot {
+  min-width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.dot-origen {
+  background: #2ee59d;
+  color: #072219;
+}
+
+.dot-parada {
+  background: #f6b93b;
+  color: #201600;
+}
+
+.dot-destino {
+  background: #48dbfb;
+  color: #062129;
+}
+
+.dot-retorno {
+  background: rgba(255, 255, 255, 0.16);
+  color: #f3fbf7;
+}
+
+.cierre-stop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cierre-stop-dir,
+.cierre-stop-meta {
+  font-size: 0.78rem;
+  color: #a7c9bc;
+}
+
+.cierre-token-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.cierre-token-pill {
+  background: rgba(246, 185, 59, 0.16);
+  border: 1px solid rgba(246, 185, 59, 0.55);
+  color: #ffe399;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.cierre-btn-copy {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f3fbf7;
+  border-radius: 8px;
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cierre-dest-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cierre-footer-unico {
+  margin-top: 6px;
+}
+
+.cierre-footer-unico .btn-solar {
+  width: 100%;
+}
+
+@media (max-width: 480px) {
+  .cierre-total-grid {
+    grid-template-columns: 1fr;
+  }
+}

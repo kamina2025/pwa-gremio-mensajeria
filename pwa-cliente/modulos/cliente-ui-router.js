@@ -117,6 +117,7 @@ export function inicializarDelegacionEventosUI(handlers = {}) {
             "agregar-parada-extra": () => ejecutarHandler("anadirParadaAdicional"),
             "anadir-parada-adicional": () => ejecutarHandler("anadirParadaAdicional"),
             "autocompletar-perfil": () => ejecutarHandler("autocompletarDesdePerfil"),
+            "intercambiar-puntos": () => ejecutarHandler("intercambiarOrigenDestino"),
             "repetir-ultimo-pedido": () => ejecutarHandler("repetirUltimoPedido"),
             "completar-paso-solicitar": () => ejecutarHandler("completarPasoSolicitar", btnAccion),
             "gps-campo": () => ejecutarHandler("capturarGeolocalizacion", btnAccion.getAttribute("data-campo")),

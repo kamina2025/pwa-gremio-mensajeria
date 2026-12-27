@@ -12,6 +12,7 @@ const BASE_RTDB_URL = String(
     .replace(/\/+$/, "");
 
 const REQUEST_TIMEOUT_MS = 10000;
+const KEY_LIBRETA_CONTACTOS = STORAGE_KEYS.LIBRETA_CONTACTOS || "MACONDO_LIBRETA_CONTACTOS";
 
 export function sanitizarClaveFirebase(idContrato) {
     return encodeURIComponent(
@@ -24,6 +25,22 @@ function normalizarIdComparable(idContrato) {
         .trim()
         .replace(/^#+/, "")
         .toUpperCase();
+}
+
+export function normalizarTelefonoComparable(telRaw) {
+    let digitos = String(telRaw ?? "").replace(/\D/g, "");
+    if (digitos.length === 12 && digitos.startsWith("573")) {
+        digitos = digitos.slice(2);
+    }
+    return digitos;
+}
+
+function extraerEtiquetaCortaDireccion(dirRaw) {
+    const dir = String(dirRaw || "").trim();
+    if (!dir) return "";
+    const matchBarrio = dir.match(/\(([^)]+)\)/);
+    if (matchBarrio && matchBarrio[1]) return matchBarrio[1].trim().slice(0, 22);
+    return dir.split(",")[0].slice(0, 22);
 }
 
 async function fetchConTimeout(url, init = {}, timeoutMs = REQUEST_TIMEOUT_MS) {
@@ -60,7 +77,6 @@ function normalizarParadasAdicionales(paradas) {
 function sanitizarPayloadPoolParaNube(pedido) {
     const copia = { ...pedido };
 
-    // Preservar íntegramente metadatos y tokens de cierre en rutas multiparada
     if (Array.isArray(copia.paradasAdicionales)) {
         copia.paradasAdicionales = normalizarParadasAdicionales(copia.paradasAdicionales);
     }
@@ -131,12 +147,6 @@ export async function consultarContratoEnFirebase(idContrato) {
     return null;
 }
 
-/**
- * Registra la confirmación del destinatario en Firebase.
- * - Si se especifica `idParada` intermedia (ej. `#SOL-HDP164-P02`), confirma ÚNICAMENTE
- *   esa parada dentro de `paradasAdicionales`, sin alterar la raíz (`estado`, `confirmadoPorDestinatario`,
- *   ni `actaRecepcionDestinatario`), dejando el contrato vivo hasta `-FINAL` / `-RETORNO`.
- */
 export async function notificarRecepcionEnFirebase(
     idContrato,
     fechaEntregaIso,
@@ -313,7 +323,86 @@ export function limpiarEnviosLocales() {
 }
 
 // ============================================================================
-// ATAJOS UX: ÚLTIMO ENVÍO, LUGARES FRECUENTES Y DESTINATARIOS RECIENTES
+// LIBRETA DE CONTACTOS LOCAL (PC + ANDROID + iOS)
+// ============================================================================
+export function obtenerLibretaContactos() {
+    try {
+        const lista = JSON.parse(localStorage.getItem(KEY_LIBRETA_CONTACTOS) || "[]");
+        return Array.isArray(lista) ? lista : [];
+    } catch {
+        return [];
+    }
+}
+
+export function guardarContactoEnLibreta(contacto = {}) {
+    const nombre = String(contacto.nombre || "").trim();
+    const direccion = String(contacto.direccion || "").trim();
+    const tel = normalizarTelefonoComparable(contacto.telefono);
+
+    if (!nombre || !direccion) {
+        return { ok: false, error: "Nombre y dirección son obligatorios." };
+    }
+
+    const actuales = obtenerLibretaContactos();
+    const idExistente = contacto.id && !String(contacto.id).startsWith("rec_")
+        ? String(contacto.id)
+        : null;
+
+    const matchDuplicado = !idExistente
+        ? actuales.find(
+              (c) =>
+                  (tel && normalizarTelefonoComparable(c.telefono) === tel &&
+                      String(c.direccion || "").trim().toLowerCase() === direccion.toLowerCase()) ||
+                  (String(c.nombre || "").trim().toLowerCase() === nombre.toLowerCase() &&
+                      String(c.direccion || "").trim().toLowerCase() === direccion.toLowerCase())
+          )
+        : null;
+
+    const idFinal = idExistente || matchDuplicado?.id || `cnt_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const latNum = Number(contacto.lat);
+    const lngNum = Number(contacto.lng);
+
+    const nuevo = {
+        id: idFinal,
+        alias: String(contacto.alias || "").trim(),
+        nombre,
+        telefono: tel,
+        direccion,
+        nota: String(contacto.nota || "").trim(),
+        lat: Number.isFinite(latNum) ? latNum : null,
+        lng: Number.isFinite(lngNum) ? lngNum : null,
+        actualizadoAt: new Date().toISOString()
+    };
+
+    const idx = actuales.findIndex((c) => c.id === idFinal);
+    if (idx !== -1) {
+        actuales[idx] = { ...actuales[idx], ...nuevo };
+    } else {
+        actuales.unshift(nuevo);
+    }
+
+    try {
+        localStorage.setItem(KEY_LIBRETA_CONTACTOS, JSON.stringify(actuales));
+        return { ok: true, contacto: nuevo };
+    } catch (err) {
+        console.error(`❌ [LIBRETA_CONTACTOS]: Error guardando en [${KEY_LIBRETA_CONTACTOS}]:`, err);
+        return { ok: false, error: "No se pudo guardar en el almacenamiento local." };
+    }
+}
+
+export function eliminarContactoDeLibreta(id) {
+    if (!id) return false;
+    try {
+        const filtrados = obtenerLibretaContactos().filter((c) => c.id !== id);
+        localStorage.setItem(KEY_LIBRETA_CONTACTOS, JSON.stringify(filtrados));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+// ============================================================================
+// ATAJOS UX: ÚLTIMO ENVÍO, LUGARES Y CONTACTOS FRECUENTES (CON FRECUENCIA + GPS)
 // ============================================================================
 export function obtenerUltimoEnvioRemitente() {
     const envios = obtenerEnviosLocales();
@@ -321,21 +410,25 @@ export function obtenerUltimoEnvioRemitente() {
 }
 
 export function obtenerLugaresFrecuentes(maxItems = 4) {
-    const vistos = new Set();
+    const mapa = new Map();
     const resultado = [];
 
     const perfil = obtenerPerfilCiudadano();
+    let clavePerfil = "";
     if (perfil.direccion) {
-        const clavePerfil = perfil.direccion.trim().toLowerCase();
-        vistos.add(clavePerfil);
+        const dirPerfil =
+            perfil.barrio && !perfil.direccion.includes("(")
+                ? `${perfil.direccion} (${perfil.barrio})`
+                : perfil.direccion;
+        clavePerfil = dirPerfil.trim().toLowerCase();
         resultado.push({
             etiqueta: "Mi dirección",
-            direccion:
-                perfil.barrio && !perfil.direccion.includes("(")
-                    ? `${perfil.direccion} (${perfil.barrio})`
-                    : perfil.direccion,
+            direccion: dirPerfil,
             nombre: perfil.nombre || "",
-            telefono: perfil.telefono || ""
+            telefono: normalizarTelefonoComparable(perfil.telefono),
+            lat: Number.isFinite(Number(perfil.lat)) ? Number(perfil.lat) : null,
+            lng: Number.isFinite(Number(perfil.lng)) ? Number(perfil.lng) : null,
+            usos: 999
         });
     }
 
@@ -343,44 +436,100 @@ export function obtenerLugaresFrecuentes(maxItems = 4) {
         const dir = String(e?.puntoRecogida || "").trim();
         if (!dir) continue;
         const clave = dir.toLowerCase();
-        if (vistos.has(clave)) continue;
-        vistos.add(clave);
-        resultado.push({
-            etiqueta: dir.split(",")[0].slice(0, 22),
-            direccion: dir,
-            nombre: e.remitente || "",
-            telefono: e.telefonoRemitente || ""
-        });
+        if (clave === clavePerfil) continue;
+
+        const latVal = Number(e?.latOrigen ?? e?.coordsOrigen?.lat);
+        const lngVal = Number(e?.lngOrigen ?? e?.coordsOrigen?.lng);
+
+        if (mapa.has(clave)) {
+            const actual = mapa.get(clave);
+            actual.usos += 1;
+            if (actual.lat === null && Number.isFinite(latVal)) actual.lat = latVal;
+            if (actual.lng === null && Number.isFinite(lngVal)) actual.lng = lngVal;
+        } else {
+            mapa.set(clave, {
+                etiqueta: extraerEtiquetaCortaDireccion(dir),
+                direccion: dir,
+                nombre: e.remitente || "",
+                telefono: normalizarTelefonoComparable(e.telefonoRemitente),
+                lat: Number.isFinite(latVal) ? latVal : null,
+                lng: Number.isFinite(lngVal) ? lngVal : null,
+                usos: 1,
+                ultimoUsoMs: Date.parse(e?.fechaCreacion || "") || 0
+            });
+        }
+    }
+
+    const ordenados = Array.from(mapa.values()).sort(
+        (a, b) => b.usos - a.usos || b.ultimoUsoMs - a.ultimoUsoMs
+    );
+
+    for (const item of ordenados) {
         if (resultado.length >= maxItems) break;
+        resultado.push(item);
     }
 
     return resultado;
 }
 
 export function obtenerDestinatariosRecientes(maxItems = 4) {
-    const vistos = new Set();
-    const resultado = [];
+    const mapa = new Map();
 
     for (const e of obtenerEnviosLocales()) {
         const nombre = String(e?.destinatario || "").trim();
         const dir = String(e?.direccion || e?.destino || "").trim();
-        const tel = String(e?.telefono || e?.telefonoDestinatario || "").replace(/\D/g, "");
+        const tel = normalizarTelefonoComparable(e?.telefono || e?.telefonoDestinatario);
         if (!nombre || !dir) continue;
 
-        const clave = `${nombre.toLowerCase()}|${tel}|${dir.toLowerCase()}`;
-        if (vistos.has(clave)) continue;
-        vistos.add(clave);
+        const clave = tel ? `${tel}|${dir.toLowerCase()}` : `${nombre.toLowerCase()}|${dir.toLowerCase()}`;
+        const latVal = Number(e?.lat ?? e?.coordsDestino?.lat);
+        const lngVal = Number(e?.lng ?? e?.coordsDestino?.lng);
+        const fechaMs = Date.parse(e?.fechaCreacion || "") || 0;
 
-        resultado.push({
-            etiqueta: nombre.split(" ")[0].slice(0, 18),
-            nombre,
-            telefono: tel,
-            direccion: dir
-        });
-        if (resultado.length >= maxItems) break;
+        if (mapa.has(clave)) {
+            const actual = mapa.get(clave);
+            actual.usos += 1;
+            if (fechaMs > actual.ultimoUsoMs) {
+                actual.ultimoUsoMs = fechaMs;
+                actual.nombre = nombre;
+            }
+            if (actual.lat === null && Number.isFinite(latVal)) actual.lat = latVal;
+            if (actual.lng === null && Number.isFinite(lngVal)) actual.lng = lngVal;
+        } else {
+            const corto = nombre.split(" ")[0].slice(0, 14);
+            const zona = extraerEtiquetaCortaDireccion(dir);
+            mapa.set(clave, {
+                etiqueta: zona ? `${corto} · ${zona}` : corto,
+                nombre,
+                telefono: tel,
+                direccion: dir,
+                lat: Number.isFinite(latVal) ? latVal : null,
+                lng: Number.isFinite(lngVal) ? lngVal : null,
+                usos: 1,
+                ultimoUsoMs: fechaMs
+            });
+        }
     }
 
-    return resultado;
+    return Array.from(mapa.values())
+        .sort((a, b) => b.usos - a.usos || b.ultimoUsoMs - a.ultimoUsoMs)
+        .slice(0, maxItems);
+}
+
+/**
+ * Busca dirección y coordenadas previas (prioriza Libreta Local sobre el historial).
+ */
+export function buscarContactoFrecuentePorTelefono(telefonoRaw) {
+    const tel = normalizarTelefonoComparable(telefonoRaw);
+    if (!tel) return null;
+
+    const guardado = obtenerLibretaContactos().find(
+        (c) => normalizarTelefonoComparable(c.telefono) === tel
+    );
+    if (guardado) return guardado;
+
+    const candidatos = obtenerDestinatariosRecientes(30);
+    return candidatos.find((c) => c.telefono === tel) || null;
 }
 
 // ============================================================================

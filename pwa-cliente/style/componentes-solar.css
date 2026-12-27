@@ -652,3 +652,236 @@ body.sin-carne-pgp .app-bottombar [data-vista="vista-negocios"] {
 body.con-carne-pgp .app-bottombar .bottom-tab {
   display: flex !important;
 }
+/* ============================================================================
+   MEJORA VISUAL GUIADA (STEPPER, TARJETAS MODALIDAD, FAVORITOS Y RASTREO VIVO)
+   ============================================================================ */
+.stepper-solicitar {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  background: var(--bg-leaf);
+  border: 1px solid var(--border-organic);
+  border-radius: var(--radius-lg);
+  padding: 8px;
+  margin-bottom: 12px;
+}
+
+.stepper-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--sage-muted);
+  border: 1px solid transparent;
+  transition: all 0.2s ease;
+}
+
+.stepper-pill span {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 0.78rem;
+  font-family: var(--font-mono);
+}
+
+.stepper-pill.activo {
+  color: var(--cream-text);
+  background: rgba(46, 229, 157, 0.14);
+  border-color: var(--chlorophyll);
+}
+
+.stepper-pill.activo span {
+  background: var(--chlorophyll);
+  color: #04150f;
+}
+
+.stepper-pill.completado span {
+  background: var(--solar-gold);
+  color: #061511;
+}
+
+.modalidad-grid-visual {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.btn-modalidad-card {
+  min-height: 76px;
+  padding: 12px 10px;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 10px;
+}
+
+.modalidad-card-ico {
+  font-size: 1.55rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.modalidad-card-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.2;
+}
+
+.modalidad-card-txt strong {
+  font-size: 0.96rem;
+}
+
+.modalidad-card-txt small {
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.favoritos-label-mini {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--solar-amber);
+  letter-spacing: 0.3px;
+}
+
+.favoritos-label-mini:has(+ .filtros-categorias-row:empty) {
+  display: none;
+}
+
+/* TARJETA DE RASTREO EN VIVO (EN CONSTRUCCIÓN) */
+.rastreo-vivo-card {
+  background: rgba(6, 21, 17, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  margin-top: 12px;
+}
+
+.rastreo-vivo-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 0.86rem;
+  color: var(--cream-text);
+}
+
+.badge-en-construccion {
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #201600;
+  background: var(--solar-amber);
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.rastreo-mapa-placeholder {
+  position: relative;
+  height: 76px;
+  border-radius: 12px;
+  border: 1px dashed rgba(46, 229, 157, 0.4);
+  background:
+    linear-gradient(rgba(46, 229, 157, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(46, 229, 157, 0.08) 1px, transparent 1px),
+    #071b16;
+  background-size: 26px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 22px;
+  overflow: hidden;
+}
+
+.rastreo-linea-ruta {
+  position: absolute;
+  left: 34px;
+  right: 34px;
+  top: 50%;
+  border-top: 2px dashed rgba(46, 229, 157, 0.65);
+}
+
+.rastreo-pin {
+  position: relative;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.8rem;
+  color: #061511;
+}
+
+.rastreo-pin.pin-a { background: var(--chlorophyll); }
+.rastreo-pin.pin-b { background: var(--solar-amber); }
+
+.rastreo-moto-pulso {
+  position: relative;
+  z-index: 3;
+  font-size: 1.45rem;
+  animation: motoDeslizarDemo 2.8s ease-in-out infinite alternate;
+}
+
+@keyframes motoDeslizarDemo {
+  from { transform: translateX(-28px); }
+  to { transform: translateX(28px); }
+}
+/* ============================================================================
+   MODO HORIZONTAL LIMPIO (ELIMINA ACORDEONES DUPLICADOS DEBAJO DEL STEPPER)
+   ============================================================================ */
+.stepper-solicitar .stepper-pill {
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+  width: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.stepper-solicitar .stepper-pill:active {
+  transform: scale(0.96);
+}
+
+/* Oculta por completo los pasos inactivos (sin scroll vertical acumulado) */
+#form-solicitar-envio .acordeon-paso:not([open]) {
+  display: none !important;
+}
+
+/* Oculta la barra cabecera duplicada ("01 Punto de Recogida / En curso") */
+#form-solicitar-envio .acordeon-paso-summary {
+  display: none !important;
+}
+
+/* Animación suave de entrada horizontal al cambiar de paso */
+#form-solicitar-envio .acordeon-paso[open] {
+  display: block;
+  margin-bottom: 12px;
+  animation: pasoSlideHorizontal 0.22s ease;
+}
+
+#form-solicitar-envio .acordeon-paso[open] .acordeon-paso-body {
+  padding-top: 4px;
+  border-top: none;
+}
+
+@keyframes pasoSlideHorizontal {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}

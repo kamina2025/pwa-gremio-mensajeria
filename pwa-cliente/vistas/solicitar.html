@@ -7,7 +7,6 @@
     </span>
   </div>
 
-  <!-- ESTADO DEL CARNÉ PGP DEL REMITENTE (se mantiene el mismo ID para el JS) -->
   <div id="banner-estado-pgp-remitente" class="banner-solarpunk banner-compacto" aria-live="polite">
     <div class="banner-icono" aria-hidden="true">🔐</div>
     <div class="banner-contenido">
@@ -17,99 +16,193 @@
   </div>
 </div>
 
-<!-- SELECTOR DE MODALIDAD DE ENVÍO (MODO 1 EXPRÉS UNIFICADO vs MODO 2 SHOPPER) -->
-<div class="card-solar mb-3" role="group" aria-label="Modalidad del servicio de mensajería">
-  <div class="acordeon-toolbar-superior">
-    <strong>1. Elige cómo trabajará el mensajero:</strong>
-    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-      <button
-        type="button"
-        id="btn-repetir-ultimo-pedido"
-        class="btn-pill-accion"
-        data-action="repetir-ultimo-pedido"
-        style="display: none;">
-        ↻ Repetir último
-      </button>
-      <span class="pill-telemetria" id="badge-submodalidad-activa">Modo 1 · Exprés</span>
-    </div>
-  </div>
-  <div class="form-grid-2 mt-2">
-    <button
-      type="button"
-      id="btn-modo-envio-directo"
-      class="btn-solar btn-solar-primario"
-      data-action="seleccionar-submodalidad"
-      data-submodalidad="ENVIO_DIRECTO">
-      📦 Exprés (Recoge / Entrega)
-    </button>
-    <button
-      type="button"
-      id="btn-modo-shopper-tareas"
-      class="btn-solar btn-solar-secundario"
-      data-action="seleccionar-submodalidad"
-      data-submodalidad="SHOPPER_TAREAS">
-      🛒 Shopper (Tareas)
-    </button>
-  </div>
-  <p class="telemetria-texto mt-2" id="descripcion-submodalidad">
-    <strong>Modo 1 (Exprés):</strong> Recogida y entrega directa (Punto A → Punto B).
-  </p>
-</div>
+<!-- STEPPER VISUAL DE 3 PASOS (1 SERVICIO · 2 PERSONAS · 3 DETALLES) -->
+<nav class="stepper-3" aria-label="Progreso de solicitud">
+  <button type="button" class="step-pill-3 activo" data-onb-step="1">
+    <span class="num">1</span>
+    <span>Servicio</span>
+  </button>
+  <button type="button" class="step-pill-3" data-onb-step="2">
+    <span class="num">2</span>
+    <span>Personas</span>
+  </button>
+  <button type="button" class="step-pill-3" data-onb-step="3">
+    <span class="num">3</span>
+    <span>Detalles</span>
+  </button>
+</nav>
 
-<form id="form-solicitar-envio" novalidate style="padding-bottom: 84px;">
-  <!-- PASO 01: PUNTO DE RECOGIDA / COMPRA (ORIGEN) -->
-  <details class="card-solar acordeon-paso" id="paso-solicitar-1" data-paso="1" open>
-    <summary class="acordeon-paso-summary">
-      <div class="acordeon-paso-titulo">
-        <span class="paso-num">01</span>
-        <div>
-          <h2 id="titulo-paso-1">Punto de Recogida (Remitente)</h2>
-          <span class="acordeon-resumen-dato" id="resumen-paso-1">Completa los datos de origen</span>
-        </div>
-      </div>
-      <span class="acordeon-estado-badge pendiente" id="badge-paso-1">En curso</span>
-    </summary>
-
-    <div class="acordeon-paso-body">
+<form id="form-solicitar-envio" novalidate style="padding-bottom: 88px">
+  <!-- ====================================================================== -->
+  <!-- PASO 1 (PRE-PASO): SELECTOR EXCLUSIVO EXPRÉS vs SHOPPER                -->
+  <!-- ====================================================================== -->
+  <section id="onb-paso-1" class="onb-pantalla activa" aria-label="Selección de servicio">
+    <div class="card-solar">
       <div class="acordeon-toolbar-superior">
-        <span class="telemetria-texto" id="subtitulo-paso-1">Quien entrega el paquete o local de gestión</span>
-        <button type="button" class="btn-pill-accion" data-action="autocompletar-perfil">🌻 Usar mi perfil</button>
-      </div>
-
-      <div id="chips-lugares-frecuentes" class="filtros-categorias-row mt-2" aria-label="Lugares frecuentes"></div>
-
-      <div class="form-grid-2 mt-2">
-        <div class="campo-grupo">
-          <label for="remitente-nombre">Nombre de contacto en origen / tuyo</label>
-          <input
-            type="text"
-            class="input-solar"
-            id="remitente-nombre"
-            placeholder="Ej: Camila Restrepo"
-            autocomplete="name"
-            enterkeyhint="next"
-            required />
-        </div>
-        <div class="campo-grupo">
-          <label for="remitente-tel">Celular de contacto</label>
-          <input
-            type="tel"
-            class="input-solar"
-            id="remitente-tel"
-            inputmode="numeric"
-            pattern="[0-9]{10}"
-            maxlength="10"
-            placeholder="Ej: 3151234567"
-            autocomplete="tel"
-            enterkeyhint="next"
-            required />
+        <strong>1. ¿Qué necesitas hoy?</strong>
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
+          <button
+            type="button"
+            id="btn-repetir-ultimo-pedido"
+            class="btn-pill-accion"
+            data-action="repetir-ultimo-pedido"
+            style="display: none">
+            ↻ Repetir último
+          </button>
+          <span class="pill-telemetria" id="badge-submodalidad-activa">Modo 1 · Exprés</span>
         </div>
       </div>
 
-      <div class="campo-grupo mt-3">
-        <label for="comun-origen">Dirección o coordenadas de recogida / tienda</label>
-        <div id="builder-comun-origen" class="mb-2"></div>
-        <div class="input-con-geo">
+      <div style="display: flex; flex-direction: column; gap: 12px; margin-top: 12px">
+        <button
+          type="button"
+          id="btn-onb-expres"
+          class="contrato-btn-grande seleccionado"
+          data-submodalidad="ENVIO_DIRECTO">
+          <div class="contrato-arte-svg" aria-hidden="true">
+            <svg viewBox="0 0 110 80" width="84" height="68">
+              <line
+                class="linea-viento"
+                x1="8"
+                y1="22"
+                x2="34"
+                y2="22"
+                stroke="#2ee59d"
+                stroke-width="3"
+                stroke-linecap="round" />
+              <line
+                class="linea-viento"
+                x1="4"
+                y1="36"
+                x2="26"
+                y2="36"
+                stroke="#f6b93b"
+                stroke-width="2.5"
+                stroke-linecap="round" />
+              <g class="moto-veloz">
+                <rect x="44" y="20" width="22" height="18" rx="4" fill="#f6b93b" stroke="#201600" stroke-width="2" />
+                <path
+                  d="M36 52 L54 52 L66 36 L78 36 L86 52"
+                  fill="none"
+                  stroke="#2ee59d"
+                  stroke-width="5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round" />
+                <circle cx="34" cy="56" r="11" fill="#0d2620" stroke="#2ee59d" stroke-width="4" />
+                <circle cx="84" cy="56" r="11" fill="#0d2620" stroke="#2ee59d" stroke-width="4" />
+              </g>
+            </svg>
+          </div>
+          <div>
+            <strong style="font-size: 1.15rem; display: block">📦 Exprés</strong>
+            <span class="telemetria-texto">Recoger y entregar un paquete rápido (Punto A → B).</span>
+          </div>
+        </button>
+
+        <button type="button" id="btn-onb-shopper" class="contrato-btn-grande" data-submodalidad="SHOPPER_TAREAS">
+          <div class="contrato-arte-svg" aria-hidden="true">
+            <svg viewBox="0 0 110 80" width="84" height="68">
+              <g class="canasta-mover">
+                <path
+                  d="M24 22 H34 L42 52 H80 L88 28 H38"
+                  fill="none"
+                  stroke="#2ee59d"
+                  stroke-width="4.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round" />
+                <rect x="46" y="31" width="14" height="14" rx="3" fill="#f6b93b" />
+                <rect x="64" y="35" width="12" height="10" rx="2" fill="#e9fff6" />
+                <circle cx="48" cy="62" r="5.5" fill="#f6b93b" />
+                <circle cx="76" cy="62" r="5.5" fill="#f6b93b" />
+              </g>
+            </svg>
+          </div>
+          <div>
+            <strong style="font-size: 1.15rem; display: block">🛒 Shopper</strong>
+            <span class="telemetria-texto">Compras en tienda, mercado, farmacia o diligencias.</span>
+          </div>
+        </button>
+      </div>
+
+      <p class="telemetria-texto mt-3" id="descripcion-submodalidad">
+        <strong>Modo 1 (Exprés):</strong> Recogida y entrega directa (Punto A → Punto B).
+      </p>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- PASO 2: PERSONAS (ORIGEN Y ENTREGA COLAPSABLES + LIBRETA LOCAL)        -->
+  <!-- ====================================================================== -->
+  <section id="onb-paso-2" class="onb-pantalla" aria-label="Datos de origen y entrega">
+    <!-- ORIGEN (COLAPSABLE CUANDO YA TIENE PERFIL) -->
+    <div class="card-solar" id="card-paso-origen">
+      <div class="acordeon-toolbar-superior">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <svg viewBox="0 0 64 64" width="40" height="40" aria-hidden="true">
+            <circle cx="32" cy="22" r="12" fill="#2ee59d" />
+            <path d="M12 56 C12 40 52 40 52 56" fill="#186049" />
+          </svg>
+          <div>
+            <h2 id="titulo-paso-1" style="margin: 0; font-size: 1.02rem">Origen (¿Quién entrega?)</h2>
+            <span class="telemetria-texto" id="resumen-paso-1">Quien entrega en el Punto A</span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
+          <button type="button" class="btn-pill-accion" data-action="autocompletar-perfil">🌻 Mi perfil</button>
+          <button
+            type="button"
+            class="btn-pill-accion"
+            id="btn-toggle-origen"
+            aria-expanded="true"
+            aria-controls="cuerpo-paso-origen">
+            Cambiar
+          </button>
+        </div>
+      </div>
+
+      <div id="cuerpo-paso-origen">
+        <div class="acordeon-toolbar-superior mt-2">
+          <span class="favoritos-label-mini">⚡ Lugares frecuentes de origen</span>
+          <button type="button" class="btn-pill-accion" data-libreta-target="origen">📒 Contactos</button>
+        </div>
+        <div id="chips-lugares-frecuentes" class="filtros-categorias-row mt-1" aria-label="Lugares frecuentes"></div>
+
+        <div class="form-grid-2 mt-3">
+          <div class="campo-grupo">
+            <label for="remitente-nombre">Nombre de contacto en origen / tuyo</label>
+            <input
+              type="text"
+              class="input-solar"
+              id="remitente-nombre"
+              placeholder="Ej: Camila Restrepo"
+              autocomplete="name"
+              enterkeyhint="next"
+              required />
+          </div>
+          <div class="campo-grupo">
+            <label for="remitente-tel">Celular de contacto</label>
+            <input
+              type="tel"
+              class="input-solar"
+              id="remitente-tel"
+              inputmode="tel"
+              pattern="[0-9]{10}"
+              maxlength="10"
+              placeholder="Ej: 3151234567"
+              autocomplete="tel"
+              enterkeyhint="next"
+              required />
+          </div>
+        </div>
+
+        <div class="campo-grupo mt-3">
+          <div class="acordeon-toolbar-superior">
+            <label for="comun-origen" style="margin: 0">Dirección de recogida / tienda</label>
+            <button type="button" class="btn-pill-accion" data-action="gps-campo" data-campo="origen">
+              📍 Usar GPS
+            </button>
+          </div>
+          <div id="builder-comun-origen" class="mb-2 mt-1"></div>
           <input
             type="text"
             class="input-solar"
@@ -119,72 +212,122 @@
             autocomplete="off"
             enterkeyhint="done"
             required />
-          <button type="button" class="btn-geo-solar" data-action="gps-campo" data-campo="origen">📍 GPS</button>
+          <span class="telemetria-texto" id="geo-log-origen" aria-live="polite">Toca GPS si estás en el lugar</span>
         </div>
-        <span class="telemetria-texto" id="geo-log-origen" aria-live="polite">Sensor GPS en espera</span>
-      </div>
-
-      <div class="acciones-paso-acordeon">
-        <button
-          type="button"
-          class="btn-solar btn-solar-primario"
-          data-action="completar-paso-solicitar"
-          data-paso-actual="1"
-          data-paso-siguiente="2">
-          ✓ Guardar Origen y Continuar ➔
-        </button>
       </div>
     </div>
-  </details>
 
-  <!-- PASO 02: PUNTO DE ENTREGA -->
-  <details class="card-solar acordeon-paso" id="paso-solicitar-2" data-paso="2">
-    <summary class="acordeon-paso-summary">
-      <div class="acordeon-paso-titulo">
-        <span class="paso-num">02</span>
-        <div>
-          <h2>Punto de Entrega (Destinatario)</h2>
-          <span class="acordeon-resumen-dato" id="resumen-paso-2">Pendiente de registro</span>
+    <!-- BOTÓN RÁPIDO PARA INTERCAMBIAR ORIGEN ⇄ ENTREGA -->
+    <div style="display: flex; justify-content: center; margin: -6px 0">
+      <button
+        type="button"
+        class="btn-pill-accion"
+        id="btn-intercambiar-origen-destino"
+        data-action="intercambiar-puntos"
+        title="Invertir origen y entrega">
+        ⇅ Invertir origen y entrega
+      </button>
+    </div>
+
+    <!-- DESTINO (COLAPSADO POR DEFECTO + AVISO + FICHA GRANDE DE SELECCIÓN) -->
+    <div class="card-solar" id="card-paso-destino">
+      <div class="acordeon-toolbar-superior" style="margin-bottom: 8px">
+        <div style="display: flex; align-items: center; gap: 10px">
+          <svg viewBox="0 0 64 64" width="40" height="40" aria-hidden="true">
+            <circle cx="32" cy="22" r="12" fill="#f6b93b" />
+            <path d="M12 56 C12 40 52 40 52 56" fill="#6b5012" />
+          </svg>
+          <div>
+            <h2 style="margin: 0; font-size: 1.05rem">Entrega (¿Quién recibe?)</h2>
+            <span class="telemetria-texto" id="resumen-paso-2" style="display: none">Quien recibe en el Punto B</span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
+          <button
+            type="button"
+            class="btn-pill-accion"
+            id="btn-libreta-destino"
+            data-libreta-target="destino">
+            📒 Contactos
+          </button>
+          <button
+            type="button"
+            class="btn-pill-accion"
+            id="btn-toggle-destino"
+            aria-expanded="false"
+            aria-controls="cuerpo-editable-destino">
+            + Nuevo
+          </button>
         </div>
       </div>
-      <span class="acordeon-estado-badge" id="badge-paso-2">Paso 2</span>
-    </summary>
 
-    <div class="acordeon-paso-body">
-      <div id="chips-destinatarios-recientes" class="filtros-categorias-row mb-2" aria-label="Destinatarios recientes"></div>
-
-      <div class="form-grid-2">
-        <div class="campo-grupo">
-          <label for="destinatario-nombre">Nombre de quien recibe</label>
-          <input
-            type="text"
-            class="input-solar"
-            id="destinatario-nombre"
-            placeholder="Ej: Mateo Valencia"
-            autocomplete="off"
-            enterkeyhint="next"
-            required />
-        </div>
-        <div class="campo-grupo">
-          <label for="destinatario-tel">Celular destinatario</label>
-          <input
-            type="tel"
-            class="input-solar"
-            id="destinatario-tel"
-            inputmode="numeric"
-            pattern="[0-9]{10}"
-            maxlength="10"
-            placeholder="Ej: 3209876543"
-            autocomplete="off"
-            enterkeyhint="next"
-            required />
-        </div>
+      <!-- AVISO / FICHA DESTACADA DEL CONTACTO SELECCIONADO -->
+      <div
+        id="estado-destino-card"
+        class="desglose-caja"
+        style="
+          margin-bottom: 10px;
+          padding: 12px 14px;
+          border: 1.5px dashed rgba(246, 185, 59, 0.55);
+          background: rgba(246, 185, 59, 0.08);
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+        "
+        aria-live="polite">
+        <strong id="estado-destino-titulo" style="font-size: 1rem; color: #f6b93b">
+          👆 Selecciona un contacto o crea uno nuevo
+        </strong>
+        <span id="estado-destino-detalle" class="telemetria-texto" style="font-size: 0.9rem">
+          Elige un frecuente abajo, toca 📒 Contactos o pulsa <strong>+ Nuevo</strong>.
+        </span>
       </div>
 
-      <div class="campo-grupo mt-3">
-        <label for="comun-destino">Dirección o coordenadas de entrega final</label>
-        <div id="builder-comun-destino" class="mb-2"></div>
-        <div class="input-con-geo">
+      <!-- SIEMPRE VISIBLE: CONTACTOS FRECUENTES -->
+      <span class="favoritos-label-mini">⭐ Contactos más frecuentes</span>
+      <div
+        id="chips-destinatarios-recientes"
+        class="filtros-categorias-row mt-1 mb-2"
+        aria-label="Contactos más frecuentes"></div>
+
+      <!-- COLAPSABLE POR DEFECTO: CAMPOS EDITABLES -->
+      <div id="cuerpo-editable-destino" style="display: none; margin-top: 10px">
+        <div class="form-grid-2">
+          <div class="campo-grupo">
+            <label for="destinatario-nombre">Nombre de quien recibe</label>
+            <input
+              type="text"
+              class="input-solar"
+              id="destinatario-nombre"
+              placeholder="Ej: Mateo Valencia"
+              autocomplete="off"
+              enterkeyhint="next"
+              required />
+          </div>
+          <div class="campo-grupo">
+            <label for="destinatario-tel">Celular destinatario</label>
+            <input
+              type="tel"
+              class="input-solar"
+              id="destinatario-tel"
+              inputmode="tel"
+              pattern="[0-9]{10}"
+              maxlength="10"
+              placeholder="Ej: 3209876543"
+              autocomplete="off"
+              enterkeyhint="next"
+              required />
+          </div>
+        </div>
+
+        <div class="campo-grupo mt-3">
+          <div class="acordeon-toolbar-superior">
+            <label for="comun-destino" style="margin: 0">Dirección de entrega final</label>
+            <button type="button" class="btn-pill-accion" data-action="gps-campo" data-campo="destino">
+              📍 Usar GPS
+            </button>
+          </div>
+          <div id="builder-comun-destino" class="mb-2 mt-1"></div>
           <input
             type="text"
             class="input-solar"
@@ -194,13 +337,331 @@
             autocomplete="off"
             enterkeyhint="done"
             required />
-          <button type="button" class="btn-geo-solar" data-action="gps-campo" data-campo="destino">📍 GPS</button>
+          <div class="acordeon-toolbar-superior mt-1">
+            <span class="telemetria-texto" id="geo-log-destino" aria-live="polite">Toca GPS si estás en el lugar</span>
+            <button
+              type="button"
+              class="btn-pill-accion"
+              id="btn-guardar-cnt-destino"
+              data-guardar-contacto="destino">
+              💾 Guardar contacto
+            </button>
+          </div>
         </div>
-        <span class="telemetria-texto" id="geo-log-destino" aria-live="polite">Sensor GPS en espera</span>
+      </div>
+    </div>
+    <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px">
+      <button type="button" class="btn-solar btn-solar-ghost btn-onb-grande" data-onb-nav="1">⬅ Atrás</button>
+      <button type="button" class="btn-solar btn-solar-primario btn-onb-grande" data-onb-nav="3">
+        Continuar a Detalles ➔
+      </button>
+    </div>
+  </section>
+
+  <!-- ====================================================================== -->
+  <!-- PASO 3: DETALLES CON 6 SUBPASOS HORIZONTALES (1 TARJETA A LA VEZ)      -->
+  <!-- ====================================================================== -->
+  <section id="onb-paso-3" class="onb-pantalla" aria-label="Detalles del pedido">
+    <div class="sub-tabs-horiz" role="tablist" aria-label="Subpasos de detalles">
+      <button type="button" class="sub-tab-btn actual" data-sub-tab="1" role="tab" aria-selected="true">
+        <span class="sub-ico" aria-hidden="true">👤</span><span>Paga</span>
+      </button>
+      <button type="button" class="sub-tab-btn" data-sub-tab="2" role="tab" aria-selected="false">
+        <span class="sub-ico" aria-hidden="true">💵</span><span>Medio</span>
+      </button>
+      <button type="button" class="sub-tab-btn" data-sub-tab="3" role="tab" aria-selected="false">
+        <span class="sub-ico" aria-hidden="true">📦</span><span>Carga</span>
+      </button>
+      <button type="button" class="sub-tab-btn" data-sub-tab="4" role="tab" aria-selected="false">
+        <span class="sub-ico" aria-hidden="true">📍</span><span>Paradas</span>
+      </button>
+      <button type="button" class="sub-tab-btn" data-sub-tab="5" role="tab" aria-selected="false">
+        <span class="sub-ico" aria-hidden="true">🗺️</span><span>Mapa</span>
+      </button>
+      <button type="button" class="sub-tab-btn" data-sub-tab="6" role="tab" aria-selected="false">
+        <span class="sub-ico" aria-hidden="true">⚡</span><span>Tarifa</span>
+      </button>
+    </div>
+    <p id="sub-progreso-texto" class="telemetria-texto" style="margin: 0 4px">
+      <strong>Paso 3.1 de 6:</strong> ¿Quién paga?
+    </p>
+
+    <!-- SUBPASO 3.1: ¿QUIÉN PAGA? -->
+    <div id="sub-3-1" class="card-solar subpaso-card activo-horiz" role="tabpanel">
+      <div class="acordeon-toolbar-superior">
+        <strong>1. ¿Quién paga el servicio?</strong>
+        <span id="badge-sub-1" class="acordeon-estado-badge completado onb-hidden">✓ Listo</span>
+      </div>
+      <div id="grupo-quien-paga" class="avatares-row alternando mt-3">
+        <button type="button" id="btn-onb-paga-rem" class="avatar-card-onb avatar-remitente">
+          <svg viewBox="0 0 90 76" width="76" height="64" aria-hidden="true">
+            <circle cx="45" cy="24" r="14" fill="#2ee59d" />
+            <path d="M22 68 C22 46 68 46 68 68" fill="#186049" />
+            <path class="brazo-saludo" d="M62 48 L78 30" stroke="#2ee59d" stroke-width="6" stroke-linecap="round" />
+          </svg>
+          <strong style="display: block; font-size: 1rem">Pago yo (Origen)</strong>
+        </button>
+
+        <button type="button" id="btn-onb-paga-des" class="avatar-card-onb avatar-destinatario">
+          <svg viewBox="0 0 90 76" width="76" height="64" aria-hidden="true">
+            <circle cx="45" cy="24" r="14" fill="#f6b93b" />
+            <path d="M22 68 C22 46 68 46 68 68" fill="#6b5012" />
+            <path class="brazo-saludo" d="M62 48 L78 30" stroke="#f6b93b" stroke-width="6" stroke-linecap="round" />
+          </svg>
+          <strong style="display: block; font-size: 1rem">Quien recibe</strong>
+        </button>
+      </div>
+    </div>
+
+    <!-- SUBPASO 3.2: ¿EFECTIVO O TRANSFERENCIA? -->
+    <div id="sub-3-2" class="card-solar subpaso-card" role="tabpanel">
+      <div class="acordeon-toolbar-superior">
+        <strong>2. ¿Efectivo o transferencia?</strong>
+        <span id="badge-sub-2" class="acordeon-estado-badge completado onb-hidden">✓ Listo</span>
       </div>
 
-      <!-- PARADAS ADICIONALES + RETORNO AL INICIO (HABILITADO) -->
-      <div class="desglose-caja mt-3" id="panel-paradas-adicionales">
+      <div id="escena-pago" class="pago-escena avatares-row mt-3">
+        <button type="button" id="btn-onb-efectivo" class="avatar-card-onb btn-onb-grande">
+          <svg class="mano-billetes" viewBox="0 0 90 66" width="78" height="56" aria-hidden="true">
+            <rect x="14" y="18" width="62" height="30" rx="5" fill="#2ee59d" stroke="#0b281e" stroke-width="2.5" />
+            <circle cx="45" cy="33" r="8" fill="#0d2620" />
+          </svg>
+          <strong style="display: block">💵 Efectivo</strong>
+        </button>
+
+        <button type="button" id="btn-onb-transferencia" class="avatar-card-onb btn-onb-grande">
+          <svg class="mano-celular" viewBox="0 0 90 66" width="78" height="56" aria-hidden="true">
+            <g class="banco-flotante">
+              <path d="M24 22 L45 10 L66 22 Z" fill="#f6b93b" />
+            </g>
+            <rect x="30" y="24" width="30" height="36" rx="5" fill="#0d2620" stroke="#2ee59d" stroke-width="3" />
+            <line x1="38" y1="52" x2="52" y2="52" stroke="#2ee59d" stroke-width="2.5" stroke-linecap="round" />
+          </svg>
+          <strong style="display: block">📲 Transferencia</strong>
+        </button>
+      </div>
+
+      <!-- Select real sincronizado para compatibilidad con cliente-envios-remitente.js -->
+      <div class="campo-grupo sync-only-hidden" aria-hidden="true">
+        <label for="comun-pago">Detalle de pago al mensajero</label>
+        <select class="input-solar" id="comun-pago" data-change="cambiar-metodo-pago-mensajero" tabindex="-1">
+          <option value="EFECTIVO_ORIGEN">💵 Efectivo en Origen (Punto A)</option>
+          <option value="EFECTIVO_DESTINO">💵 Efectivo contra entrega (Punto B)</option>
+          <option value="TRANSFERENCIA_AL_ENTREGAR">📲 Transferencia al entregar (Nequi / Daviplata / Banco)</option>
+        </select>
+      </div>
+
+      <div
+        id="alerta-transferencia-mensajero"
+        class="banner-solarpunk mt-2"
+        style="display: none; border-color: var(--solar-amber)">
+        <div class="banner-icono" aria-hidden="true">🛡️</div>
+        <div class="banner-contenido">
+          <strong>Transferencia directa al mensajero:</strong>
+          <p>Se realiza al momento de la entrega directo a la cuenta del mensajero.</p>
+        </div>
+      </div>
+
+      <div class="sub-nav-row solo-atras">
+        <button type="button" class="btn-solar btn-solar-ghost btn-onb-grande" data-sub-nav="1">← Atrás</button>
+      </div>
+    </div>
+
+    <!-- SUBPASO 3.3: ¿QUÉ VAMOS A LLEVAR? / ¿QUÉ DEBEMOS COMPRAR? -->
+    <div id="sub-3-3" class="card-solar subpaso-card" role="tabpanel">
+      <div class="acordeon-toolbar-superior">
+        <strong id="titulo-sub-3">3. ¿Qué vamos a llevar?</strong>
+        <span id="badge-sub-3" class="acordeon-estado-badge completado onb-hidden">✓ Listo</span>
+      </div>
+
+      <!-- BLOQUE EXCLUSIVO SHOPPER -->
+      <div id="bloque-shopper-subpaso" class="onb-hidden mt-2">
+        <div id="panel-shopper-tareas" class="desglose-caja mb-3" style="display: none">
+          <div class="acordeon-toolbar-superior">
+            <h3>🛒 Lista de Tareas Shopper</h3>
+            <button type="button" class="btn-pill-accion" data-action="agregar-tarea-shopper">+ Añadir tarea</button>
+          </div>
+          <p class="telemetria-texto mb-2">Incluye $2.000 base + bono según artículos (100% para el mensajero).</p>
+          <div id="lista-tareas-shopper-inputs"></div>
+
+          <div class="mt-2">
+            <label class="telemetria-texto" style="display: flex; align-items: center; gap: 8px; cursor: pointer">
+              <input type="checkbox" id="shopper-requiere-adelanto" data-change="toggle-adelanto-shopper" />
+              <span>El mensajero adelanta dinero en caja (Tope $30.000 COP)</span>
+            </label>
+            <div id="grupo-adelanto-shopper" class="campo-grupo mt-2" style="display: none">
+              <label for="shopper-monto-adelanto">Monto estimado a adelantar (COP)</label>
+              <input
+                type="number"
+                class="input-solar"
+                id="shopper-monto-adelanto"
+                min="1000"
+                max="30000"
+                step="500"
+                placeholder="Ej: 20000"
+                data-change="recalcular-tarifa" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Botones gráficos grandes para Android / Adultos mayores -->
+      <div class="grid-carga-visual mt-2 mb-2" role="group" aria-label="Tipo de carga">
+        <button type="button" class="btn-carga-card" data-carga-tipo="documentos">
+          <span class="ico-carga" aria-hidden="true">📄</span>
+          <span>Sobre / Llaves</span>
+        </button>
+        <button type="button" class="btn-carga-card seleccionado" data-carga-tipo="paquete_pequeno">
+          <span class="ico-carga" aria-hidden="true">📦</span>
+          <span>Paquete</span>
+        </button>
+        <button type="button" class="btn-carga-card" data-carga-tipo="encomienda_mediana">
+          <span class="ico-carga" aria-hidden="true">🎒</span>
+          <span>Grande</span>
+        </button>
+      </div>
+
+      <!-- Select real sincronizado para compatibilidad -->
+      <div class="campo-grupo sync-only-hidden" aria-hidden="true">
+        <label for="comun-tipo-envio">Categoría de envío</label>
+        <select class="input-solar" id="comun-tipo-envio" data-change="recalcular-tarifa" tabindex="-1">
+          <option value="documentos">📄 Documentos / Llaves</option>
+          <option value="paquete_pequeno" selected>📦 Paquete Pequeño (Hasta 3 kg)</option>
+          <option value="encomienda_mediana">🎒 Encomienda Mediana (3 - 10 kg)</option>
+          <option value="diligencia">🤝 Diligencia / Compra Shopper</option>
+        </select>
+      </div>
+
+      <div class="campo-grupo mt-2">
+        <label for="comun-distancia-est">Distancia estimada</label>
+        <select class="input-solar" id="comun-distancia-est" data-change="recalcular-tarifa">
+          <option value="2.5">Trayecto Cercano (~2.5 km)</option>
+          <option value="5.0" selected>Trayecto Urbano (~5.0 km)</option>
+          <option value="8.5">Trayecto Largo (~8.5 km)</option>
+          <option value="12.0">Trayecto Extendido (~12.0 km)</option>
+        </select>
+      </div>
+
+      <div class="campo-grupo mt-2">
+        <label for="comun-carga">Resumen de lo que se recoge o compra</label>
+        <input
+          type="text"
+          class="input-solar"
+          id="comun-carga"
+          placeholder="Ej: Sobre sellado / 2 almuerzos para llevar"
+          enterkeyhint="done"
+          required />
+      </div>
+
+      <!-- BASE EN EFECTIVO (OPCIONAL) -->
+      <div class="desglose-caja mt-3" id="panel-exige-base">
+        <label class="telemetria-texto" style="display: flex; align-items: center; gap: 10px; cursor: pointer">
+          <input type="checkbox" id="exige-base-check" style="width: 20px; height: 20px; accent-color: #2ee59d" />
+          <span><strong>💵 ¿Requiere base en efectivo? (Opcional)</strong></span>
+        </label>
+        <div id="grupo-exige-base" class="form-grid-2 mt-2" style="display: none">
+          <div class="campo-grupo">
+            <label for="exige-base-valor">Valor a pagar con base (COP)</label>
+            <input
+              type="number"
+              class="input-solar"
+              id="exige-base-valor"
+              min="1000"
+              step="500"
+              placeholder="Ej: 50000" />
+          </div>
+          <div class="campo-grupo">
+            <label for="exige-base-punto">¿Dónde paga el mensajero?</label>
+            <select class="input-solar" id="exige-base-punto">
+              <option value="TIENDA_ORIGEN" selected>🏪 En origen (Punto A)</option>
+              <option value="CLIENTE_DESTINO">🙋 En destino (Punto B)</option>
+              <option value="PUNTO_INTERMEDIO">📍 En parada intermedia</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- PAGO PREVIO DE MERCANCÍA (OPCIONAL / VOUCHER) -->
+      <details class="desglose-caja mt-3" id="panel-pago-mercancia-opcional">
+        <summary class="acordeon-summary" style="cursor: pointer">
+          <span class="acordeon-titulo">💳 ¿Ya pagaste el producto por fuera? (Opcional / Voucher)</span>
+          <span class="acordeon-meta">Desplegar</span>
+        </summary>
+        <div class="opcional-pago-body mt-2">
+          <div class="form-grid-2">
+            <div class="campo-grupo">
+              <label for="comun-estado-pago-mercancia">Estado del pago</label>
+              <select class="input-solar" id="comun-estado-pago-mercancia" data-change="cambiar-estado-pago-mercancia">
+                <option value="NO_APLICA">📦 No aplica</option>
+                <option value="YA_PAGADO_POR_REMITENTE">✅ Sí, ya transferí (Adjuntar Voucher)</option>
+                <option value="PAGO_EN_SITIO">💵 Se paga en efectivo en el sitio</option>
+              </select>
+            </div>
+            <div class="campo-grupo" id="grupo-canal-pago-mercancia" style="display: none">
+              <label for="comun-canal-mercancia">Canal externo</label>
+              <select class="input-solar" id="comun-canal-mercancia">
+                <option value="NEQUI">Nequi</option>
+                <option value="DAVIPLATA">Daviplata</option>
+                <option value="BANCOLOMBIA">Bancolombia / A la Mano</option>
+                <option value="BRE_B">Bre-B / Interbancaria</option>
+                <option value="OTRO">Otro</option>
+              </select>
+            </div>
+          </div>
+          <div id="grupo-voucher-mercancia" class="mt-2" style="display: none">
+            <div class="form-grid-2">
+              <div class="campo-grupo">
+                <label for="comun-voucher-file">Comprobante (imagen)</label>
+                <input
+                  type="file"
+                  class="input-solar"
+                  id="comun-voucher-file"
+                  accept="image/*"
+                  data-change="cargar-voucher-mercancia" />
+              </div>
+              <div class="campo-grupo">
+                <label for="comun-voucher-ref">Referencia (Opcional)</label>
+                <input
+                  type="text"
+                  class="input-solar"
+                  id="comun-voucher-ref"
+                  placeholder="Ej: M123456"
+                  autocomplete="off" />
+              </div>
+            </div>
+            <span class="telemetria-texto mt-1" id="voucher-hash-status" aria-live="polite">
+              ⚠️ Adjunta la captura del comprobante para respaldar al mensajero.
+            </span>
+          </div>
+        </div>
+      </details>
+
+      <div class="sub-nav-row">
+        <button type="button" class="btn-solar btn-solar-ghost btn-onb-grande" data-sub-nav="2">← Atrás</button>
+        <button type="button" id="btn-onb-carga-ok" class="btn-solar btn-solar-primario btn-onb-grande">
+          Continuar ➔
+        </button>
+      </div>
+    </div>
+
+    <!-- SUBPASO 3.4: ¿AGREGAS NUEVAS PARADAS? -->
+    <div id="sub-3-4" class="card-solar subpaso-card" role="tabpanel">
+      <div class="acordeon-toolbar-superior">
+        <strong>4. ¿Agregas nuevas paradas?</strong>
+        <span id="badge-sub-4" class="acordeon-estado-badge completado onb-hidden">✓ Listo</span>
+      </div>
+      <p class="telemetria-texto mt-1">La 1ra parada adicional es gratis; desde la 2da parada adicional aplica +$500 COP por parada extra.</p>
+      <div class="avatares-row mt-2">
+        <button type="button" id="btn-onb-paradas-no" class="btn-solar btn-solar-secundario btn-onb-grande">
+          No, directo
+        </button>
+        <button type="button" id="btn-onb-paradas-si" class="btn-solar btn-solar-primario btn-onb-grande">
+          Sí, agregar
+        </button>
+      </div>
+
+      <!-- Oculto hasta que el usuario toque "Sí, agregar" -->
+      <div id="panel-paradas-adicionales" class="desglose-caja mt-3 onb-hidden">
         <div class="acordeon-toolbar-superior">
           <strong>🗺️ Paradas adicionales (Opcional)</strong>
           <button
@@ -211,47 +672,28 @@
             + Añadir parada
           </button>
         </div>
-        <p class="telemetria-texto mt-1">
-          Agrega puntos intermedios si el envío pasa por más de una dirección. Desde la 3ra parada total aplica +$500 COP por parada extra.
-        </p>
         <div id="lista-paradas-adicionales" class="mt-2"></div>
-
-        <label class="telemetria-texto mt-2" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+        <label class="telemetria-texto mt-2" style="display: flex; align-items: center; gap: 8px; cursor: pointer">
           <input type="checkbox" id="comun-retorno-inicio" />
-          <span>↩️ <strong>Agregar parada de retorno al inicio</strong> (Ida y vuelta al Punto A)</span>
+          <span>↩️ <strong>Agregar retorno al inicio</strong> (Ida y vuelta al Punto A)</span>
         </label>
       </div>
 
-      <div class="acciones-paso-acordeon">
-        <button
-          type="button"
-          class="btn-solar btn-solar-primario"
-          data-action="completar-paso-solicitar"
-          data-paso-actual="2"
-          data-paso-siguiente="3">
-          ✓ Guardar Entrega y Verificar Mapa ➔
-        </button>
+      <div class="sub-nav-row">
+        <button type="button" class="btn-solar btn-solar-ghost btn-onb-grande" data-sub-nav="3">← Atrás</button>
+        <button type="button" class="btn-solar btn-solar-primario btn-onb-grande" data-sub-nav="5">Ver Mapa ➔</button>
       </div>
     </div>
-  </details>
 
-  <!-- PASO 03: MAPA INTERACTIVO DE VERIFICACIÓN DE PINES A / B -->
-  <details class="card-solar acordeon-paso" id="paso-solicitar-3" data-paso="3">
-    <summary class="acordeon-paso-summary">
-      <div class="acordeon-paso-titulo">
-        <span class="paso-num">03</span>
-        <div>
-          <h2>Verificación Territorial de Ruta (A → B)</h2>
-          <span class="acordeon-resumen-dato" id="resumen-paso-3">OpenStreetMap · Cali (opcional ajustar pines)</span>
-        </div>
+    <!-- SUBPASO 3.5: MAPA DE VERIFICACIÓN -->
+    <div id="sub-3-5" class="card-solar subpaso-card" role="tabpanel">
+      <div class="acordeon-toolbar-superior">
+        <strong>5. Verifica tu ruta en el mapa</strong>
+        <span id="badge-sub-5" class="acordeon-estado-badge completado onb-hidden">✓ Listo</span>
       </div>
-      <span class="acordeon-estado-badge" id="badge-paso-3">Mapa</span>
-    </summary>
 
-    <div class="acordeon-paso-body">
-      <p class="texto-suave mb-2">
-        Verifica los puntos en el mapa. Si necesitas mayor precisión, arrastra el pin <strong>A</strong> (origen) o
-        <strong>B</strong> (entrega) directamente sobre la esquina exacta.
+      <p class="texto-suave mt-2 mb-2">
+        Arrastra cualquier pin (<strong>A</strong>, paradas o <strong>B</strong>) para ajustar la esquina exacta.
       </p>
       <div
         id="mapa-verificacion-cliente"
@@ -259,147 +701,35 @@
         role="region"
         aria-label="Mapa de verificación de origen y destino"></div>
 
-      <div class="acciones-paso-acordeon">
-        <button
-          type="button"
-          class="btn-solar btn-solar-primario"
-          data-action="completar-paso-solicitar"
-          data-paso-actual="3"
-          data-paso-siguiente="4">
-          ✓ Confirmar Pines y Cotizar Aporte ➔
+      <div class="sub-nav-row">
+        <button type="button" class="btn-solar btn-solar-ghost btn-onb-grande" data-sub-nav="4">
+          ← Atrás a Paradas
+        </button>
+        <button type="button" class="btn-solar btn-solar-primario btn-onb-grande" data-sub-nav="6">
+          Continuar a Tarifa ➔
         </button>
       </div>
     </div>
-  </details>
 
-  <!-- PASO 04: DETALLES, BASE EN EFECTIVO, TARIFA PROPIA Y COTIZACIÓN -->
-  <details class="card-solar acordeon-paso" id="paso-solicitar-4" data-paso="4">
-    <summary class="acordeon-paso-summary">
-      <div class="acordeon-paso-titulo">
-        <span class="paso-num">04</span>
-        <div>
-          <h2>Carga, Base, Tarifa y Publicación</h2>
-          <span class="acordeon-resumen-dato" id="resumen-paso-4">Detalles finales y publicación</span>
-        </div>
-      </div>
-      <span class="acordeon-estado-badge" id="badge-paso-4">Final</span>
-    </summary>
-
-    <div class="acordeon-paso-body">
-      <!-- BLOQUE EXCLUSIVO MODO 2: LISTA DE TAREAS SHOPPER -->
-      <div id="panel-shopper-tareas" class="desglose-caja mb-3" style="display: none;">
-        <div class="acordeon-toolbar-superior">
-          <h3>🛒 Lista de Tareas para el Mensajero (Shopper)</h3>
-          <button type="button" class="btn-pill-accion" data-action="agregar-tarea-shopper">+ Añadir tarea</button>
-        </div>
-        <p class="telemetria-texto mb-2">
-          Ideal para comercios no aliados, compras en barra o diligencias. Incluye $2.000 base + bono según artículos (100% para el mensajero).
-        </p>
-        <div id="lista-tareas-shopper-inputs"></div>
-
-        <div class="mt-2">
-          <label class="telemetria-texto" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-            <input type="checkbox" id="shopper-requiere-adelanto" data-change="toggle-adelanto-shopper" />
-            <span>El mensajero debe adelantar dinero en barra/caja (Tope máximo $30.000 COP)</span>
-          </label>
-          <div id="grupo-adelanto-shopper" class="campo-grupo mt-2" style="display: none;">
-            <label for="shopper-monto-adelanto">Monto estimado a adelantar en origen (COP)</label>
-            <input
-              type="number"
-              class="input-solar"
-              id="shopper-monto-adelanto"
-              min="1000"
-              max="30000"
-              step="500"
-              placeholder="Ej: 20000"
-              data-change="recalcular-tarifa" />
-          </div>
-        </div>
+    <!-- SUBPASO 3.6: TARIFA, COTIZACIÓN Y PUBLICACIÓN -->
+    <div id="sub-3-6" class="card-solar subpaso-card" role="tabpanel">
+      <div class="acordeon-toolbar-superior">
+        <strong>6. Elige tu tarifa y publica</strong>
+        <span id="badge-sub-6" class="acordeon-estado-badge completado">Final</span>
       </div>
 
-      <div class="form-grid-2">
-        <div class="campo-grupo">
-          <label for="comun-tipo-envio">Categoría de envío</label>
-          <select class="input-solar" id="comun-tipo-envio" data-change="recalcular-tarifa">
-            <option value="documentos">📄 Documentos / Llaves</option>
-            <option value="paquete_pequeno" selected>📦 Paquete Pequeño (Hasta 3 kg)</option>
-            <option value="encomienda_mediana">🎒 Encomienda Mediana (3 - 10 kg)</option>
-            <option value="diligencia">🤝 Diligencia / Compra Shopper</option>
-          </select>
-        </div>
-
-        <div class="campo-grupo">
-          <label for="comun-distancia-est">Distancia estimada (se ajusta con el mapa)</label>
-          <select class="input-solar" id="comun-distancia-est" data-change="recalcular-tarifa">
-            <option value="2.5">Trayecto Cercano (~2.5 km · Mismo sector)</option>
-            <option value="5.0" selected>Trayecto Urbano (~5.0 km · Interbarrios)</option>
-            <option value="8.5">Trayecto Largo (~8.5 km · Cruce de ciudad)</option>
-            <option value="12.0">Trayecto Extendido (~12.0 km · Extremo a extremo)</option>
-          </select>
-        </div>
-
-        <div class="campo-grupo">
-          <label for="comun-carga">Resumen de lo que se recoge o compra</label>
-          <input
-            type="text"
-            class="input-solar"
-            id="comun-carga"
-            placeholder="Ej: Sobre sellado / 2 almuerzos para llevar"
-            enterkeyhint="done"
-            required />
-        </div>
-
-        <!-- REGLA FINANCIERA 1 Y 3: PAGO AL MENSAJERO -->
-        <div class="campo-grupo">
-          <label for="comun-pago">Pago del servicio al mensajero</label>
-          <select class="input-solar" id="comun-pago" data-change="cambiar-metodo-pago-mensajero">
-            <option value="EFECTIVO_ORIGEN">💵 Efectivo en Origen (Punto A)</option>
-            <option value="EFECTIVO_DESTINO">💵 Efectivo contra entrega (Punto B)</option>
-            <option value="TRANSFERENCIA_AL_ENTREGAR">📲 Transferencia al entregar (Nequi / Daviplata / Banco)</option>
-          </select>
-        </div>
-      </div>
-
-      <!-- PEDIDO EXIGE BASE EN EFECTIVO (TRANSVERSAL EXPRÉS / NEGOCIOS / SHOPPER) -->
-      <div class="desglose-caja mt-3" id="panel-exige-base">
-        <label class="telemetria-texto" style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
-          <input type="checkbox" id="exige-base-check" />
-          <span><strong>💵 Este pedido exige base en efectivo</strong> (El mensajero paga en tienda/punto y recupera al entregar)</span>
-        </label>
-        <div id="grupo-exige-base" class="form-grid-2 mt-2" style="display: none;">
-          <div class="campo-grupo">
-            <label for="exige-base-valor">Valor a pagar con base (COP)</label>
-            <input
-              type="number"
-              class="input-solar"
-              id="exige-base-valor"
-              min="1000"
-              step="500"
-              placeholder="Ej: 25000" />
-          </div>
-          <div class="campo-grupo">
-            <label for="exige-base-punto">¿Dónde debe pagar el mensajero?</label>
-            <select class="input-solar" id="exige-base-punto">
-              <option value="TIENDA_ORIGEN" selected>🏪 En tienda / origen (Punto A)</option>
-              <option value="CLIENTE_DESTINO">🙋 Al cliente / destino (Punto B)</option>
-              <option value="PUNTO_INTERMEDIO">📍 En parada intermedia</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <!-- SELECTOR DE TARIFA: POR DEFECTO (RED) vs TARIFA ESPECIAL (OFERTA CLIENTE/NEGOCIO) -->
+      <!-- MODO TARIFA -->
       <div class="desglose-caja mt-3" id="panel-tarifa-modo">
         <div class="form-grid-2">
           <div class="campo-grupo">
-            <label for="comun-tarifa-modo">Tarifa del servicio (Honorario mensajero)</label>
+            <label for="comun-tarifa-modo">Tarifa del servicio</label>
             <select class="input-solar" id="comun-tarifa-modo">
               <option value="BASE_RED" selected>⚡ Tarifa base de la red ($3.000 piso + $1.000/km)</option>
               <option value="TARIFA_ESPECIAL">⭐ Tarifa especial (Yo ofrezco el valor)</option>
             </select>
           </div>
-          <div class="campo-grupo" id="grupo-tarifa-especial" style="display: none;">
-            <label for="comun-tarifa-especial-valor">Tu tarifa especial ofertada (COP)</label>
+          <div class="campo-grupo" id="grupo-tarifa-especial" style="display: none">
+            <label for="comun-tarifa-especial-valor">Tu oferta (COP)</label>
             <input
               type="number"
               class="input-solar"
@@ -407,97 +737,21 @@
               min="3000"
               step="500"
               placeholder="Ej: 7000" />
-            <span class="telemetria-texto" id="tarifa-especial-ayuda">
-              Debe ser igual o mayor a la tarifa base de la red para mostrarse como ⭐ TARIFA ESPECIAL.
-            </span>
+            <span class="telemetria-texto" id="tarifa-especial-ayuda">Igual o mayor a la tarifa base.</span>
           </div>
         </div>
       </div>
 
-      <!-- ALERTA ANTIFRAUDE SI PAGA POR TRANSFERENCIA AL MENSAJERO -->
-      <div
-        id="alerta-transferencia-mensajero"
-        class="banner-solarpunk mt-2"
-        style="display: none; border-color: var(--solar-amber);">
-        <div class="banner-icono" aria-hidden="true">🛡️</div>
-        <div class="banner-contenido">
-          <strong>Regla de Transferencia Directa al Mensajero:</strong>
-          <p>
-            La PWA no procesa dinero. La transferencia debes hacerla <strong>al momento de la entrega</strong> directo a
-            la cuenta del mensajero. El mensajero verificará el saldo en su app bancaria antes de cerrar el servicio.
-          </p>
-        </div>
-      </div>
-
-      <!-- REGLA FINANCIERA 2 COLAPSABLE: PAGO PREVIO DE MERCANCÍA + VOUCHER -->
-      <details class="desglose-caja mt-3" id="panel-pago-mercancia-opcional">
-        <summary class="acordeon-summary" style="cursor: pointer;">
-          <span class="acordeon-titulo">💳 ¿Ya pagaste el producto por fuera? (Opcional / Voucher)</span>
-          <span class="acordeon-meta">Desplegar</span>
-        </summary>
-        <div class="mt-2">
-          <div class="form-grid-2">
-            <div class="campo-grupo">
-              <label for="comun-estado-pago-mercancia">Estado del pago del producto</label>
-              <select class="input-solar" id="comun-estado-pago-mercancia" data-change="cambiar-estado-pago-mercancia">
-                <option value="NO_APLICA">📦 No aplica (Solo traslado de paquete propio)</option>
-                <option value="YA_PAGADO_POR_REMITENTE">✅ Sí, ya transferí / pagué por fuera (Adjuntar Voucher)</option>
-                <option value="PAGO_EN_SITIO">💵 Se paga en efectivo en el sitio</option>
-              </select>
-            </div>
-
-            <div class="campo-grupo" id="grupo-canal-pago-mercancia" style="display: none;">
-              <label for="comun-canal-mercancia">Canal externo utilizado</label>
-              <select class="input-solar" id="comun-canal-mercancia">
-                <option value="NEQUI">Nequi</option>
-                <option value="DAVIPLATA">Daviplata</option>
-                <option value="BANCOLOMBIA">Bancolombia / A la Mano</option>
-                <option value="BRE_B">Llave Bre-B / Transferencia Interbancaria</option>
-                <option value="OTRO">Otro canal bancario</option>
-              </select>
-            </div>
-          </div>
-
-          <div id="grupo-voucher-mercancia" class="mt-2" style="display: none;">
-            <div class="form-grid-2">
-              <div class="campo-grupo">
-                <label for="comun-voucher-file">Subir Voucher / Comprobante de pago (Obligatorio)</label>
-                <input
-                  type="file"
-                  class="input-solar"
-                  id="comun-voucher-file"
-                  accept="image/*"
-                  data-change="cargar-voucher-mercancia" />
-              </div>
-              <div class="campo-grupo">
-                <label for="comun-voucher-ref">Número de aprobación o referencia (Opcional)</label>
-                <input
-                  type="text"
-                  class="input-solar"
-                  id="comun-voucher-ref"
-                  placeholder="Ej: M123456"
-                  autocomplete="off" />
-              </div>
-            </div>
-            <span class="telemetria-texto mt-1" id="voucher-hash-status" aria-live="polite">
-              ⚠️ Adjunta la captura del comprobante para respaldar al mensajero en origen/destino.
-            </span>
-          </div>
-        </div>
-      </details>
-
-      <!-- DESGLOSE DE COTIZACIÓN SOLARPUNK -->
-      <div class="panel-cotizacion-solar mt-3" id="modulo-contra-monopolio" style="display: none;" aria-live="polite">
+      <!-- COTIZACIÓN TRANSPARENTE EN VIVO -->
+      <div class="panel-cotizacion-solar mt-3" id="modulo-contra-monopolio" style="display: none" aria-live="polite">
         <div class="cotizacion-top">
           <span class="cotizacion-titulo">☀️ Semilla de Cotización Transparente</span>
           <span class="pill-telemetria" id="badge-telemetria-ruta">Estimación urbana</span>
         </div>
-
-        <div class="mt-1 mb-2" style="display: flex; gap: 6px; flex-wrap: wrap;">
+        <div class="mt-1 mb-2" style="display: flex; gap: 6px; flex-wrap: wrap">
           <span class="pill-telemetria" id="badge-tarifa-modo-cot">⚡ Tarifa base red</span>
-          <span class="pill-telemetria" id="badge-base-efectivo-cot" style="display: none;">💵 Exige base</span>
+          <span class="pill-telemetria" id="badge-base-efectivo-cot" style="display: none">💵 Exige base</span>
         </div>
-
         <div class="comparativa-grid">
           <div class="comp-box comp-mercado">
             <span class="comp-lbl">Apps Tradicionales (~42% extra)</span>
@@ -512,104 +766,245 @@
             <strong class="comp-val" id="precio-ahorro">$0 COP (0%)</strong>
           </div>
         </div>
-
         <div class="desglose-caja desglose-simple">
-          <div class="desglose-simple-header">
-            <h3>¿A dónde va tu dinero?</h3>
-            <span class="badge-etica-mini">Sin comisiones</span>
-          </div>
-
-          <div class="barra-reparto" aria-hidden="true">
-            <div class="barra-reparto-mensajero" style="width: 91%;"></div>
-            <div class="barra-reparto-red" style="width: 9%;"></div>
-          </div>
-
           <div class="reparto-item reparto-verde">
             <div class="reparto-info">
               <strong>🛵 Directo al mensajero (100%)</strong>
               <span>
                 Recorrido y labor
-                <span id="fila-calc-paradas" style="display: none;">
-                  · Paradas: <b id="calc-paradas">$0 COP</b>
-                </span>
-                <span id="fila-calc-retorno" style="display: none;">
-                  · Retorno inicio incluido
-                </span>
-                <span id="fila-calc-shopper" style="display: none;">
-                  · Shopper: <b id="calc-shopper">$0 COP</b>
-                </span>
+                <span id="fila-calc-paradas" style="display: none">· Paradas: <b id="calc-paradas">$0 COP</b></span>
+                <span id="fila-calc-retorno" style="display: none">· Retorno inicio incluido</span>
+                <span id="fila-calc-shopper" style="display: none">· Shopper: <b id="calc-shopper">$0 COP</b></span>
               </span>
             </div>
             <span class="reparto-valor verde" id="calc-honorario">$0 COP</span>
           </div>
-
           <div class="reparto-item reparto-dorado">
             <div class="reparto-info">
               <strong>🌱 Sostenibilidad de red</strong>
-              <span>
-                <b id="calc-dev">$250 COP</b> app · <b id="calc-arca">$250 COP</b> fondo común
-              </span>
+              <span><b id="calc-dev">$250 COP</b> app · <b id="calc-arca">$250 COP</b> fondo común</span>
             </div>
             <span class="reparto-valor dorado" id="calc-servicio">$500 COP</span>
           </div>
-
           <span id="calc-rodamiento" hidden>$0 COP</span>
           <span id="calc-tiempo" hidden>$0 COP</span>
         </div>
+      </div>
 
-        <p class="nota-etica">
-          🌿 El mensajero recibe el 100% de sus honorarios sin comisiones abusivas. La PWA no recauda transferencias;
-          todo pago se liquida directo entre las partes.
-        </p>
+      <!-- PANEL DINÁMICO DE PASOS/DATOS FALTANTES (OCULTO SI TODO ESTÁ COMPLETO) -->
+      <div id="alerta-pasos-faltantes" class="alerta-faltantes-box mt-3 onb-hidden" role="alert" aria-live="polite">
+        <strong>⚠️ Faltan datos para calcular y publicar tu pedido:</strong>
+        <div id="lista-chips-faltantes" class="faltantes-chips mt-2"></div>
+        <button type="button" id="btn-ir-primer-faltante" class="btn-solar btn-solar-secundario btn-onb-grande mt-2">
+          👉 Ir al primer paso faltante
+        </button>
       </div>
 
       <p id="solicitar-feedback-validacion" class="telemetria-texto mt-3" role="status" aria-live="polite">
-        Calcula el aporte justo para habilitar la publicación en la red.
+        Revisa el desglose de tu tarifa para publicar el pedido en la red.
       </p>
 
-      <div class="acciones-formulario acciones-sticky-solicitar">
-        <button type="button" class="btn-solar btn-solar-secundario" data-action="calcular-tarifa">
-          🧮 Cotizar
+      <div class="acciones-formulario acciones-sticky-solicitar acciones-solo-publicar">
+        <button type="submit" class="btn-solar btn-solar-primario btn-onb-grande" id="btn-comun-lanzar" disabled>
+          🌱 Publicar pedido
         </button>
-        <button type="submit" class="btn-solar btn-solar-primario" id="btn-comun-lanzar" disabled>
-          🌱 Publicar y Llamar Mensajero
+      </div>
+
+      <div class="sub-nav-row solo-atras">
+        <button type="button" class="btn-solar btn-solar-ghost btn-onb-grande" data-sub-nav="5">
+          ← Atrás al Mapa
         </button>
       </div>
     </div>
-  </details>
+
+    <button type="button" class="btn-solar btn-solar-ghost btn-onb-grande" data-onb-nav="2">
+      ⬅ Volver a Personas
+    </button>
+  </section>
 </form>
 
-<!-- TARJETA DE CONFIRMACIÓN POST-ENVÍO -->
-<article class="card-solar card-exito" id="panel-contrato-activo" style="display: none;" aria-live="polite">
-  <div class="card-header-solar">
-    <h2><span>✅</span> Envío Sembrado en la Red</h2>
+<!-- VISTA DE CIERRE: COMPROBANTE DEL PEDIDO SEMBRADO -->
+<article class="card-solar card-exito cierre-card" id="panel-contrato-activo" style="display: none" aria-live="polite">
+  <div class="card-header-solar cierre-header">
+    <div>
+      <span class="cierre-pill-estado">✅ Pedido publicado en la red</span>
+      <h2 class="cierre-titulo">Resumen y cierre de envío</h2>
+    </div>
     <button
       type="button"
       class="badge-contrato badge-contrato-btn"
       id="contrato-id-badge"
-      title="Abrir y monitorear este pedido en Recibir"
-      aria-label="Monitorear pedido en la vista Recibir">
-      #SOL-0000
+      title="Abrir y monitorear en Recibir">
+      #SOL-0000 ↗
     </button>
   </div>
-  <p class="texto-exito" id="contrato-resumen-texto"></p>
-  <p class="telemetria-texto mt-2">
-    💡 Toca el botón amarillo <strong>#SOL-...</strong> arriba para ir directo a <strong>Recibir</strong> y monitorear el pedido en vivo.
+
+  <p class="telemetria-texto cierre-tip">
+    💡 Toca el botón amarillo <strong>#SOL-...</strong> arriba para ir directo a <strong>Recibir</strong> y monitorear
+    el pedido en vivo.
   </p>
-  <div class="acciones-formulario">
-    <a id="btn-whatsapp-directo" href="#" target="_blank" rel="noopener noreferrer" class="btn-solar btn-solar-primario">
-      📲 1. Enviar Orden por WhatsApp al Mensajero
+
+  <!-- Resumen oculto compatible con scripts previos -->
+  <p class="texto-exito sync-only-hidden" id="contrato-resumen-texto"></p>
+
+  <!-- RESUMEN FINANCIERO -->
+  <section class="cierre-seccion" aria-label="Resumen económico">
+    <div class="cierre-total-grid">
+      <div class="cierre-kpi cierre-kpi-principal">
+        <span>Total servicio</span>
+        <strong id="cierre-total-cop">$0 COP</strong>
+      </div>
+      <div class="cierre-kpi">
+        <span>Al mensajero (100%)</span>
+        <strong id="cierre-honorario-cop">$0 COP</strong>
+      </div>
+      <div class="cierre-kpi">
+        <span>Sostenibilidad red</span>
+        <strong id="cierre-red-cop">$500 COP</strong>
+      </div>
+    </div>
+    <div class="cierre-badges-row mt-2" id="cierre-badges-meta"></div>
+  </section>
+
+  <!-- LÍNEA DE TIEMPO DE RUTA Y TOKENS -->
+  <section class="cierre-seccion" aria-label="Ruta, paradas y tokens">
+    <div class="cierre-seccion-titulo">
+      <strong>🗺️ Ruta, paradas y llaves token</strong>
+      <span class="pill-telemetria" id="cierre-resumen-distancia">0 km</span>
+    </div>
+    <div id="cierre-lista-ruta" class="cierre-timeline mt-2"></div>
+  </section>
+
+  <!-- COMPARTIR POR WHATSAPP -->
+  <section class="cierre-seccion" aria-label="Enviar datos por WhatsApp">
+    <strong class="cierre-subtitulo">📲 Compartir orden</strong>
+
+    <a
+      id="btn-whatsapp-directo"
+      href="#"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="btn-solar btn-solar-primario btn-onb-grande mt-2">
+      🛵 Enviar a mensajero de confianza
     </a>
+
+    <div id="cierre-botones-destinatarios" class="cierre-dest-grid mt-2"></div>
+
+    <!-- Enlace base compatible con referencias previas -->
     <a
       id="btn-whatsapp-destinatario"
       href="#"
       target="_blank"
       rel="noopener noreferrer"
-      class="btn-solar btn-solar-secundario">
-      📬 2. Enviar Rastreo y Llave Token al Destinatario
+      class="btn-solar btn-solar-secundario btn-onb-grande mt-2"
+      style="display: none">
+      📬 Enviar rastreo al destinatario
     </a>
-    <button type="button" class="btn-solar btn-solar-ghost" data-action="reiniciar-formulario">
-      + Preparar otro envío
+  </section>
+
+  <!-- BOTÓN ÚNICO DE CIERRE -->
+  <div class="cierre-footer-unico">
+    <button
+      type="button"
+      class="btn-solar btn-solar-ghost btn-onb-grande"
+      data-action="reiniciar-formulario">
+      + Crear otro pedido
     </button>
   </div>
 </article>
+
+<!-- MODAL: LIBRETA DE CONTACTOS LOCAL (PC, iOS Y ANDROID) -->
+<div
+  id="modal-libreta-contactos"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="titulo-modal-contactos"
+  style="
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: rgba(5, 18, 14, 0.82);
+    backdrop-filter: blur(4px);
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+  ">
+  <div class="card-solar" style="width: 100%; max-width: 460px; max-height: 90vh; display: flex; flex-direction: column; gap: 10px; overflow: hidden">
+    <div class="acordeon-toolbar-superior">
+      <h3 id="titulo-modal-contactos" style="margin: 0; font-size: 1.05rem">📒 Mis contactos</h3>
+      <button type="button" class="btn-pill-accion" id="btn-cerrar-modal-contactos">✕ Cerrar</button>
+    </div>
+
+    <p id="libreta-feedback" class="telemetria-texto" style="display: none; margin: 0" aria-live="polite"></p>
+
+    <!-- LISTA + BUSCADOR -->
+    <div id="bloque-lista-contactos" style="display: flex; flex-direction: column; gap: 10px; min-height: 0">
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <input
+          type="search"
+          id="input-buscar-contacto"
+          class="input-solar"
+          style="flex: 1; min-width: 180px"
+          placeholder="Buscar nombre, alias o barrio..." />
+        <button type="button" class="btn-solar btn-solar-primario" id="btn-nuevo-contacto" style="white-space: nowrap">
+          + Nuevo
+        </button>
+      </div>
+
+      <button
+        type="button"
+        id="btn-importar-agenda-android"
+        class="btn-pill-accion"
+        style="display: none; align-self: flex-start">
+        📲 Importar desde agenda del celular
+      </button>
+
+      <div
+        id="lista-libreta-contactos"
+        style="display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 55vh; padding-right: 2px"></div>
+    </div>
+
+    <!-- EDITOR CREAR / EDITAR CONTACTO -->
+    <div id="form-editar-contacto" class="desglose-caja" style="display: none; overflow-y: auto; max-height: 68vh">
+      <input type="hidden" id="cnt-edit-id" />
+      <div class="campo-grupo">
+        <label for="cnt-edit-alias">Alias o etiqueta (Opcional)</label>
+        <input type="text" id="cnt-edit-alias" class="input-solar" placeholder="Ej: Mamá, Farmacia, Oficina" />
+      </div>
+      <div class="form-grid-2 mt-2">
+        <div class="campo-grupo">
+          <label for="cnt-edit-nombre">Nombre completo</label>
+          <input type="text" id="cnt-edit-nombre" class="input-solar" placeholder="Ej: Carmen Pérez" />
+        </div>
+        <div class="campo-grupo">
+          <label for="cnt-edit-tel">Celular (10 dígitos)</label>
+          <input type="tel" id="cnt-edit-tel" class="input-solar" inputmode="tel" maxlength="10" placeholder="Ej: 3001234567" />
+        </div>
+      </div>
+      <div class="campo-grupo mt-2">
+        <label for="cnt-edit-dir">Dirección</label>
+        <input type="text" id="cnt-edit-dir" class="input-solar" placeholder="Ej: Carrera 8 # 44 - 10 (Troncal)" />
+      </div>
+      <div class="campo-grupo mt-2">
+        <label for="cnt-edit-nota">Nota o referencia (Opcional)</label>
+        <input type="text" id="cnt-edit-nota" class="input-solar" placeholder="Ej: Portón negro, preguntar en portería" />
+      </div>
+      <div style="display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap">
+        <button type="button" class="btn-solar btn-solar-ghost" id="btn-cancelar-edit-contacto" style="flex: 1">
+          Cancelar
+        </button>
+        <button
+          type="button"
+          class="btn-solar btn-solar-ghost"
+          id="btn-eliminar-edit-contacto"
+          style="display: none; border-color: #ff7675; color: #ff7675">
+          🗑️ Eliminar
+        </button>
+        <button type="button" class="btn-solar btn-solar-primario" id="btn-guardar-edit-contacto" style="flex: 2">
+          💾 Guardar contacto
+        </button>
+      </div>
+    </div>
+  </div>
+</div>

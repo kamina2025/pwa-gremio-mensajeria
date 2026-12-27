@@ -1,7 +1,8 @@
 /**
- * PROTOCOLO MACONDO SOLAR - MAPA DE VERIFICACIÓN CIUDADANA Y AJUSTE TERRITORIAL
+ * PROTOCOLO MACONDO SOLAR - ORQUESTADOR DEL MAPA DE VERIFICACIÓN CIUDADANA
  * Ruta: pwa-gremio-mensajeria/pwa-cliente/modulos/cliente-mapa-verificacion.js
  * Soporta: Origen (A) -> Paradas intermedias (P1..Pn) -> Destino (B) -> Retorno opcional (A)
+ * Incluye HUD flotante en el lienzo para confirmar y revisar pines con menos clics.
  */
 
 import { estadoCliente } from "./cliente-config.js";
@@ -10,300 +11,254 @@ import {
     geocodificarDireccionEstructuradaCali
 } from "./cliente-constructor-direccion.js";
 import { registrarCoordenadaVerificada } from "./cliente-geocode-db.js";
-import { calcularDistanciaHaversineKm } from "./cliente-tarifas-gps.js";
 import { escaparHTML } from "./cliente-dom-utils.js";
+import { SolarpunkMap } from "./solarpunk-map-icons.js";
+import {
+    CALI_CENTRO,
+    ZOOM_CRUCE_EXACTO,
+    estadoMapaVerif,
+    obtenerLon,
+    esCoordValida,
+    calcularDistanciaMetros,
+    obtenerParadasLista,
+    obtenerCheckboxRetornoDOM,
+    obtenerEstadoRetornoActivo,
+    validarRutaCompletaMapa,
+    limpiarRegistrosEstadoMapa
+} from "./mapa-verificacion/mapa-verif-estado.js";
+import {
+    asegurarLeafletCargado,
+    abortarConsultaOsrmActiva,
+    trazarRutaOsrmEnMapa
+} from "./mapa-verificacion/mapa-verif-osrm.js";
+import { renderizarPanelConfirmacion } from "./mapa-verificacion/mapa-verif-panel.js";
 
-const CALI_CENTRO = [3.4372, -76.5225];
-const ZOOM_CRUCE_EXACTO = 18;
-
-const SELECTORES_CHECK_RETORNO = [
-    "#comun-retorno-inicio",
-    "#chk-retorno-inicio",
-    "#parada-retorno-inicio",
-    "[data-retorno-inicio]",
-    "input[name='retorno_inicio']"
-];
+export { validarRutaCompletaMapa };
 
 let mapaVerificacion = null;
 let marcadorOrigen = null;
 let marcadorDestino = null;
-let marcadoresParadas = new Map(); // idParada -> L.Marker
-let polilineaTrayecto = null;
-let polilineaRetorno = null;
+const marcadoresParadas = new Map();
+let capasRuta = { trayecto: null, retorno: null };
 let callbackTarifa = null;
-let controladorOsrmActivo = null;
 let ticketRenderMapa = 0;
-let promesaCargaLeaflet = null;
 
-const coordsInicialesGeo = { ORIGEN: null, DESTINO: null };
-const confirmacionPuntos = { ORIGEN: false, DESTINO: false };
-const estadoGuardadoPin = { ORIGEN: "", DESTINO: "" };
-const estadoGuardadoParada = new Map(); // idParada -> texto estado
+function removerCapaSegura(capa) {
+    if (!mapaVerificacion || !capa) return;
+    if (Array.isArray(capa)) {
+        capa.forEach(removerCapaSegura);
+        return;
+    }
+    try {
+        if (typeof mapaVerificacion.removeLayer === "function") {
+            mapaVerificacion.removeLayer(capa);
+        } else if (typeof capa.remove === "function") {
+            capa.remove();
+        }
+    } catch {
+        // Capa ya removida
+    }
+}
 
-// Garantizar estructura en estado global
-estadoCliente.paradasAdicionales = Array.isArray(estadoCliente.paradasAdicionales)
-    ? estadoCliente.paradasAdicionales
-    : [];
+function limpiarObjetoCapas(capas) {
+    if (!mapaVerificacion || !capas) return;
+    Object.values(capas).forEach(removerCapaSegura);
+}
 
-if (typeof estadoCliente.incluirRetorno !== "boolean") {
-    estadoCliente.incluirRetorno = false;
+function limpiarCapasRuta(capas = capasRuta) {
+    if (!mapaVerificacion) return;
+    limpiarObjetoCapas(capas);
+
+    // Barrido defensivo: elimina cualquier L.Polyline huérfana (ej. capas dobles de ruta animada)
+    if (window.L && typeof mapaVerificacion.eachLayer === "function") {
+        const aEliminar = [];
+        mapaVerificacion.eachLayer((layer) => {
+            const esPolilinea =
+                layer instanceof window.L.Polyline && !(layer instanceof window.L.Polygon);
+            if (esPolilinea) {
+                aEliminar.push(layer);
+            }
+        });
+        aEliminar.forEach(removerCapaSegura);
+    }
+
+    if (capas === capasRuta) {
+        capasRuta = { trayecto: null, retorno: null };
+    }
+}
+
+function obtenerIconoParada(num, verificado) {
+    if (SolarpunkMap && typeof SolarpunkMap.iconoParada === "function") {
+        return SolarpunkMap.iconoParada(num);
+    }
+    return window.L.divIcon({
+        className: "pin-macondo-cliente",
+        html: `<div style="background:${verificado ? "#00ff88" : "#38bdf8"}; color:#0b0f0e; font-weight:800; width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:2px solid #ffffff; box-shadow:0 2px 10px rgba(0,0,0,0.7); font-size:12px; cursor:grab;">${escaparHTML(String(num))}</div>`,
+        iconSize: [30, 30],
+        iconAnchor: [15, 15]
+    });
 }
 
 // =========================================================================
-// UTILIDADES GEOGRÁFICAS Y DE ESTADO
+// HUD FLOTANTE DENTRO DEL MAPA (REDUCE SCROLL Y FATIGA DE CLICS)
 // =========================================================================
 
-function obtenerLon(c) {
-    return c?.lon ?? c?.lng;
-}
+function asegurarHudFlotanteMapa() {
+    const canvas = document.getElementById("mapa-verificacion-cliente");
+    if (!canvas) return null;
 
-function calcularDistanciaMetros(a, b) {
-    const lonA = Number(obtenerLon(a));
-    const lonB = Number(obtenerLon(b));
-    const latA = Number(a?.lat);
-    const latB = Number(b?.lat);
-    if (!Number.isFinite(latA) || !Number.isFinite(lonA) || !Number.isFinite(latB) || !Number.isFinite(lonB)) {
-        return 0;
-    }
-    const R = 6371000;
-    const dLat = ((latB - latA) * Math.PI) / 180;
-    const dLon = ((lonB - lonA) * Math.PI) / 180;
-    const lat1 = (latA * Math.PI) / 180;
-    const lat2 = (latB * Math.PI) / 180;
-    const h =
-        Math.sin(dLat / 2) ** 2 +
-        Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
-    return Math.round(2 * R * Math.asin(Math.sqrt(h)));
-}
-
-function esCoordValida(c) {
-    if (!c) return false;
-    const lat = Number(c.lat);
-    const lon = Number(obtenerLon(c));
-    return (
-        Number.isFinite(lat) &&
-        Number.isFinite(lon) &&
-        Math.abs(lat) > 0.01 &&
-        Math.abs(lon) > 0.01
-    );
-}
-
-function obtenerCheckboxRetornoDOM() {
-    for (const sel of SELECTORES_CHECK_RETORNO) {
-        const el = document.querySelector(sel);
-        if (el) return el;
-    }
-    return null;
-}
-
-function obtenerEstadoRetornoActivo() {
-    const chk = obtenerCheckboxRetornoDOM();
-    if (chk) {
-        estadoCliente.incluirRetorno = Boolean(chk.checked);
-    }
-    return Boolean(estadoCliente.incluirRetorno);
-}
-
-function obtenerParadasLista() {
-    if (!Array.isArray(estadoCliente.paradasAdicionales)) {
-        estadoCliente.paradasAdicionales = [];
-    }
-    return estadoCliente.paradasAdicionales;
-}
-
-function sincronizarSelectorDistanciaDesdePines(distanciaKmReal, incluyeRetorno = false) {
-    const distKm = Number(distanciaKmReal);
-    if (!Number.isFinite(distKm) || distKm <= 0) return;
-
-    estadoCliente.distanciaOsrmKm = Number(distKm.toFixed(1));
-
-    const selDist = document.getElementById("comun-distancia-est");
-    if (selDist) {
-        const opciones = Array.from(selDist.options).map((o) => Number(o.value));
-        if (opciones.length > 0) {
-            const masCercana = opciones.reduce((prev, curr) =>
-                Math.abs(curr - distKm) < Math.abs(prev - distKm) ? curr : prev
-            );
-            selDist.value = String(masCercana.toFixed(1));
-        }
+    if (getComputedStyle(canvas).position === "static") {
+        canvas.style.position = "relative";
     }
 
-    const totalParadas = obtenerParadasLista().filter((p) => p.direccion?.trim() || esCoordValida(p)).length;
-    const sufijoParadas = totalParadas > 0 ? ` · ${totalParadas} parada(s)` : "";
-    const sufijoRetorno = incluyeRetorno ? " · Ida y vuelta" : "";
+    let hud = document.getElementById("hud-flotante-mapa-solarpunk");
+    if (hud) return hud;
 
-    const resumenPaso3 = document.getElementById("resumen-paso-3");
-    if (resumenPaso3) {
-        resumenPaso3.textContent = `Ruta calculada: ~${distKm.toFixed(1)} km${sufijoParadas}${sufijoRetorno} · Cali`;
-    }
-}
+    hud = document.createElement("div");
+    hud.id = "hud-flotante-mapa-solarpunk";
+    hud.className = "hud-mapa-solarpunk";
+    hud.innerHTML = `
+        <button type="button" id="hud-btn-encuadrar" class="hud-chip-btn" title="Ver toda la ruta">
+            🗺️
+        </button>
+        <button type="button" id="hud-btn-siguiente" class="hud-chip-btn hud-chip-warn" style="display:none;">
+            🎯 Siguiente
+        </button>
+        <button type="button" id="hud-btn-confirmar-todo" class="hud-chip-btn hud-chip-primary">
+            ✓ Confirmar todo
+        </button>
+    `;
 
-export function reiniciarEstadoMapaVerificacion() {
-    ticketRenderMapa += 1;
-
-    if (controladorOsrmActivo) {
-        controladorOsrmActivo.abort();
-        controladorOsrmActivo = null;
-    }
-
-    coordsInicialesGeo.ORIGEN = null;
-    coordsInicialesGeo.DESTINO = null;
-    confirmacionPuntos.ORIGEN = false;
-    confirmacionPuntos.DESTINO = false;
-    estadoGuardadoPin.ORIGEN = "";
-    estadoGuardadoPin.DESTINO = "";
-    estadoGuardadoParada.clear();
-    estadoCliente.distanciaOsrmKm = null;
-    estadoCliente.incluirRetorno = false;
-
-    if (mapaVerificacion) {
-        if (marcadorOrigen) {
-            mapaVerificacion.removeLayer(marcadorOrigen);
-            marcadorOrigen = null;
-        }
-        if (marcadorDestino) {
-            mapaVerificacion.removeLayer(marcadorDestino);
-            marcadorDestino = null;
-        }
-        for (const marker of marcadoresParadas.values()) {
-            mapaVerificacion.removeLayer(marker);
-        }
-        marcadoresParadas.clear();
-        if (polilineaTrayecto) {
-            mapaVerificacion.removeLayer(polilineaTrayecto);
-            polilineaTrayecto = null;
-        }
-        if (polilineaRetorno) {
-            mapaVerificacion.removeLayer(polilineaRetorno);
-            polilineaRetorno = null;
-        }
-        mapaVerificacion.setView(CALI_CENTRO, 13);
+    if (window.L?.DomEvent) {
+        window.L.DomEvent.disableClickPropagation(hud);
+        window.L.DomEvent.disableScrollPropagation(hud);
     }
 
-    const labelEstado = document.getElementById("estado-mapa-verificacion");
-    if (labelEstado) {
-        labelEstado.textContent = "🗺️ Toca un pin para acercar al cruce o arrastra para ajustar";
-        labelEstado.style.color = "#ffd166";
-    }
-}
+    canvas.appendChild(hud);
 
-// =========================================================================
-// PERSISTENCIA EN FIREBASE / CACHÉ LOCAL
-// =========================================================================
-
-async function persistirAjustePinFirebase(tipoPunto, latFixed, lonFixed) {
-    const inputId = tipoPunto === "ORIGEN" ? "comun-origen" : "comun-destino";
-    const logId = tipoPunto === "ORIGEN" ? "geo-log-origen" : "geo-log-destino";
-    const inputEl = document.getElementById(inputId);
-    const logEl = document.getElementById(logId);
-    const direccion = inputEl?.value?.trim();
-
-    if (!direccion) {
-        estadoGuardadoPin[tipoPunto] = "⚠️ Falta texto de dirección";
-        renderizarPanelConfirmacion();
-        return false;
-    }
-
-    estadoGuardadoPin[tipoPunto] = "☁️ Guardando en Firebase...";
-    renderizarPanelConfirmacion();
-
-    const okFirebase = await registrarCoordenadaVerificada({
-        direccion,
-        estructura: obtenerEstructuraDesdeInput(inputEl) || {},
-        lat: latFixed,
-        lng: lonFixed,
-        fuente: "PIN_CLIENTE"
+    hud.querySelector("#hud-btn-encuadrar")?.addEventListener("click", () => {
+        encuadrarTodosLosPines();
     });
 
-    if (okFirebase) {
-        estadoGuardadoPin[tipoPunto] = "✅ Guardado en Firebase";
-        if (logEl) {
-            logEl.textContent = `✅ Pin ${tipoPunto === "ORIGEN" ? "A" : "B"} guardado en Firebase (${latFixed}, ${lonFixed})`;
-            logEl.style.color = "var(--chlorophyll, #00ff88)";
-        }
-    } else {
-        estadoGuardadoPin[tipoPunto] = "💾 Guardado local (sin red)";
-        if (logEl) {
-            logEl.textContent = `📍 Pin ${tipoPunto === "ORIGEN" ? "A" : "B"} ajustado en caché local (${latFixed}, ${lonFixed})`;
-            logEl.style.color = "var(--solar-amber, #ffd166)";
-        }
-    }
-
-    renderizarPanelConfirmacion();
-    return okFirebase;
-}
-
-async function persistirAjusteParadaFirebase(parada, numero, latFixed, lonFixed) {
-    if (!parada?.direccion) {
-        estadoGuardadoParada.set(parada.id, "⚠️ Falta texto de dirección");
-        renderizarPanelConfirmacion();
-        return false;
-    }
-
-    estadoGuardadoParada.set(parada.id, "☁️ Guardando en Firebase...");
-    renderizarPanelConfirmacion();
-
-    const okFirebase = await registrarCoordenadaVerificada({
-        direccion: parada.direccion,
-        estructura: parada.estructura || {},
-        lat: latFixed,
-        lng: lonFixed,
-        fuente: "PIN_PARADA_CLIENTE"
+    hud.querySelector("#hud-btn-siguiente")?.addEventListener("click", () => {
+        enfocarSiguientePinPendiente();
     });
 
-    estadoGuardadoParada.set(
-        parada.id,
-        okFirebase ? "✅ Guardado en Firebase" : "💾 Guardado local (sin red)"
-    );
+    hud.querySelector("#hud-btn-confirmar-todo")?.addEventListener("click", () => {
+        confirmarTodosLosPinesEnUnClic();
+    });
 
-    const logEl = document.getElementById(`geo-log-${parada.id}`);
-    if (logEl) {
-        logEl.textContent = okFirebase
-            ? `✅ Pin P${numero} guardado en Firebase (${latFixed}, ${lonFixed})`
-            : `📍 Pin P${numero} ajustado en caché local (${latFixed}, ${lonFixed})`;
-        logEl.style.color = okFirebase
-            ? "var(--chlorophyll, #00ff88)"
-            : "var(--solar-amber, #ffd166)";
-    }
-
-    renderizarPanelConfirmacion();
-    return okFirebase;
+    return hud;
 }
 
-// =========================================================================
-// CARGA DE LEAFLET Y CONTENEDOR DOM
-// =========================================================================
-
-async function asegurarLeafletCargado() {
-    if (window.L) return true;
-    if (promesaCargaLeaflet) return promesaCargaLeaflet;
-
-    if (!document.getElementById("leaflet-css-cdn")) {
-        const link = document.createElement("link");
-        link.id = "leaflet-css-cdn";
-        link.rel = "stylesheet";
-        link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-        document.head.appendChild(link);
+function obtenerPendientesVerificacion() {
+    const pendientes = [];
+    if (esCoordValida(estadoCliente.coordsOrigen) && !estadoMapaVerif.confirmacionPuntos.ORIGEN) {
+        pendientes.push({ tipo: "ORIGEN", id: null, label: "Pin A" });
     }
+    obtenerParadasLista().forEach((p, idx) => {
+        if (esCoordValida(p) && !p.verificado) {
+            pendientes.push({ tipo: "PARADA", id: p.id, label: `P${idx + 1}` });
+        }
+    });
+    if (esCoordValida(estadoCliente.coordsDestino) && !estadoMapaVerif.confirmacionPuntos.DESTINO) {
+        pendientes.push({ tipo: "DESTINO", id: null, label: "Pin B" });
+    }
+    return pendientes;
+}
 
-    promesaCargaLeaflet = new Promise((resolve) => {
-        if (window.L) return resolve(true);
-        const scriptExistente = document.getElementById("leaflet-js-cdn");
-        const script = scriptExistente || document.createElement("script");
-        script.id = "leaflet-js-cdn";
-        script.addEventListener("load", () => resolve(Boolean(window.L)), { once: true });
-        script.addEventListener("error", () => {
-            promesaCargaLeaflet = null;
-            resolve(false);
-        }, { once: true });
+function enfocarSiguientePinPendiente() {
+    const pendientes = obtenerPendientesVerificacion();
+    if (pendientes.length === 0) {
+        encuadrarTodosLosPines();
+        return;
+    }
+    const sig = pendientes[0];
+    enfocarCruceEnMapa(sig.tipo, sig.id);
+}
 
-        if (!scriptExistente) {
-            script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-            document.head.appendChild(script);
+function confirmarTodosLosPinesEnUnClic() {
+    if (esCoordValida(estadoCliente.coordsOrigen)) {
+        estadoMapaVerif.confirmacionPuntos.ORIGEN = true;
+    }
+    if (esCoordValida(estadoCliente.coordsDestino)) {
+        estadoMapaVerif.confirmacionPuntos.DESTINO = true;
+    }
+    obtenerParadasLista().forEach((p, idx) => {
+        if (esCoordValida(p)) {
+            p.verificado = true;
+            const marker = marcadoresParadas.get(p.id);
+            if (marker && window.L) {
+                marker.setIcon(obtenerIconoParada(idx + 1, true));
+            }
         }
     });
 
-    return promesaCargaLeaflet;
+    encuadrarTodosLosPines();
+    invocarRenderPanel();
+}
+
+function actualizarHudFlotanteMapa() {
+    const hud = asegurarHudFlotanteMapa();
+    if (!hud) return;
+
+    const totalValidos =
+        (esCoordValida(estadoCliente.coordsOrigen) ? 1 : 0) +
+        (esCoordValida(estadoCliente.coordsDestino) ? 1 : 0) +
+        obtenerParadasLista().filter((p) => esCoordValida(p)).length;
+
+    const pendientes = obtenerPendientesVerificacion();
+    const btnSig = hud.querySelector("#hud-btn-siguiente");
+    const btnTodo = hud.querySelector("#hud-btn-confirmar-todo");
+
+    if (totalValidos === 0) {
+        hud.style.display = "none";
+        return;
+    }
+    hud.style.display = "flex";
+
+    if (btnSig) {
+        if (pendientes.length > 0) {
+            btnSig.style.display = "inline-flex";
+            btnSig.textContent = `🎯 Revisar ${pendientes[0].label}`;
+        } else {
+            btnSig.style.display = "none";
+        }
+    }
+
+    if (btnTodo) {
+        if (pendientes.length === 0) {
+            btnTodo.textContent = `✅ Ruta lista (${totalValidos}/${totalValidos})`;
+            btnTodo.classList.add("is-confirmado");
+        } else {
+            btnTodo.textContent = `✓ Confirmar (${pendientes.length} pend.)`;
+            btnTodo.classList.remove("is-confirmado");
+        }
+    }
+}
+
+// =========================================================================
+// PANEL INFERIOR Y CONTENEDOR DOM
+// =========================================================================
+
+function invocarRenderPanel() {
+    renderizarPanelConfirmacion({
+        onEnfocarCruce: enfocarCruceEnMapa,
+        onEncuadrarTodos: encuadrarTodosLosPines,
+        onToggleParada: (paradaId, verificado) => {
+            const paradas = obtenerParadasLista();
+            const idx = paradas.findIndex((item) => item.id === paradaId);
+            if (idx === -1) return;
+            const p = paradas[idx];
+            p.verificado = verificado;
+            const marker = marcadoresParadas.get(p.id);
+            if (marker && window.L) {
+                marker.setIcon(obtenerIconoParada(idx + 1, p.verificado));
+            }
+            actualizarHudFlotanteMapa();
+        }
+    });
+    actualizarHudFlotanteMapa();
 }
 
 function asegurarContenedorMapaDOM() {
@@ -344,17 +299,8 @@ function asegurarContenedorMapaDOM() {
     return wrapper;
 }
 
-function crearPinIconoHTML(etiqueta, colorHex) {
-    return window.L.divIcon({
-        className: "pin-macondo-cliente",
-        html: `<div style="background:${colorHex}; color:#0b0f0e; font-weight:800; width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; border:2px solid #ffffff; box-shadow:0 2px 10px rgba(0,0,0,0.7); font-size:12px; cursor:grab;">${escaparHTML(etiqueta)}</div>`,
-        iconSize: [30, 30],
-        iconAnchor: [15, 15]
-    });
-}
-
 // =========================================================================
-// CÁMARA Y ENFOQUE
+// CÁMARA Y PERSISTENCIA EN FIREBASE
 // =========================================================================
 
 function enfocarCruceEnMapa(tipoPunto, paradaId = null) {
@@ -405,196 +351,82 @@ function encuadrarTodosLosPines() {
     }
 }
 
-// =========================================================================
-// VALIDACIÓN INTEGRAL DE LA RUTA (A, PARADAS, B Y RETORNO)
-// =========================================================================
+async function persistirAjustePinFirebase(tipoPunto, latFixed, lonFixed) {
+    const inputId = tipoPunto === "ORIGEN" ? "comun-origen" : "comun-destino";
+    const logId = tipoPunto === "ORIGEN" ? "geo-log-origen" : "geo-log-destino";
+    const inputEl = document.getElementById(inputId);
+    const logEl = document.getElementById(logId);
+    const direccion = inputEl?.value?.trim();
 
-export function validarRutaCompletaMapa() {
-    const origenOk = esCoordValida(estadoCliente.coordsOrigen) && confirmacionPuntos.ORIGEN;
-    const destinoOk = esCoordValida(estadoCliente.coordsDestino) && confirmacionPuntos.DESTINO;
-
-    const paradasActivas = obtenerParadasLista().filter(
-        (p) => (p.direccion && p.direccion.trim().length > 0) || esCoordValida(p)
-    );
-    const paradasPendientes = paradasActivas.filter(
-        (p) => !esCoordValida(p) || !p.verificado
-    );
-
-    const retornoActivo = obtenerEstadoRetornoActivo();
-    const valido = origenOk && destinoOk && paradasPendientes.length === 0;
-
-    return {
-        valido,
-        origenOk,
-        destinoOk,
-        totalParadas: paradasActivas.length,
-        paradasPendientes: paradasPendientes.length,
-        retornoActivo
-    };
-}
-
-function actualizarEstadoBotonConfirmar() {
-    const btn = document.getElementById("btn-confirmar-pines-cotizar");
-    if (!btn) return;
-    const { valido } = validarRutaCompletaMapa();
-    btn.disabled = !valido;
-    btn.style.opacity = valido ? "1" : "0.55";
-}
-
-// =========================================================================
-// PANEL DE CONFIRMACIÓN INFERIOR (A, P1..Pn, B Y RETORNO)
-// =========================================================================
-
-function renderizarPanelConfirmacion() {
-    const canvas = document.getElementById("mapa-verificacion-cliente");
-    if (!canvas) return;
-
-    let contenedor = document.getElementById("panel-confirmacion-pines");
-    if (!contenedor) {
-        contenedor = document.createElement("div");
-        contenedor.id = "panel-confirmacion-pines";
-        canvas.insertAdjacentElement("afterend", contenedor);
+    if (!direccion) {
+        estadoMapaVerif.estadoGuardadoPin[tipoPunto] = "⚠️ Falta texto de dirección";
+        invocarRenderPanel();
+        return false;
     }
 
-    const dirA = document.getElementById("comun-origen")?.value.trim() || "Sin dirección";
-    const dirB = document.getElementById("comun-destino")?.value.trim() || "Sin dirección";
-    const dirASafe = escaparHTML(dirA);
-    const dirBSafe = escaparHTML(dirB);
-    const cA = estadoCliente.coordsOrigen;
-    const cB = estadoCliente.coordsDestino;
-    const paradas = obtenerParadasLista();
-    const retornoActivo = obtenerEstadoRetornoActivo();
+    estadoMapaVerif.estadoGuardadoPin[tipoPunto] = "☁️ Guardando en Firebase...";
+    invocarRenderPanel();
 
-    const deltaA =
-        esCoordValida(cA) && coordsInicialesGeo.ORIGEN
-            ? calcularDistanciaMetros(coordsInicialesGeo.ORIGEN, cA)
-            : 0;
-    const deltaB =
-        esCoordValida(cB) && coordsInicialesGeo.DESTINO
-            ? calcularDistanciaMetros(coordsInicialesGeo.DESTINO, cB)
-            : 0;
-
-    const htmlParadas = paradas
-        .map((p, idx) => {
-            const num = idx + 1;
-            const idSafe = escaparHTML(p.id);
-            const dirParadaSafe = escaparHTML(p.direccion || "Sin dirección");
-            const tieneCoord = esCoordValida(p);
-            const estadoGuardado = escaparHTML(estadoGuardadoParada.get(p.id) || "");
-            const metaContacto = [
-                p.nombre ? `👤 ${escaparHTML(p.nombre)}` : "",
-                p.telefono ? `📞 ${escaparHTML(p.telefono)}` : ""
-            ]
-                .filter(Boolean)
-                .join(" · ");
-
-            return `
-            <label style="display:flex; align-items:flex-start; gap:8px; background:#0b1f29; border:1px solid ${p.verificado ? "#00ff88" : "rgba(56,189,248,0.45)"}; padding:8px 10px; border-radius:8px; cursor:pointer;">
-                <input type="checkbox" class="chk-confirmar-parada" data-parada-id="${idSafe}" ${p.verificado ? "checked" : ""} ${!tieneCoord ? "disabled" : ""} style="margin-top:2px;" />
-                <span style="flex:1;">
-                    <strong style="color:#38bdf8;">Pin P${num} (Parada):</strong> ${dirParadaSafe}<br>
-                    ${metaContacto ? `<small style="color:#cbd5e1;">${metaContacto}</small><br>` : ""}
-                    <small style="color:#8faea2;">
-                        ${tieneCoord ? `(${Number(p.lat).toFixed(6)}, ${Number(obtenerLon(p)).toFixed(6)}) · Ajuste: ${Number(p.ajusteMetros || 0)} m` : "Pendiente por ubicar"}
-                        ${estadoGuardado ? ` · ${estadoGuardado}` : ""}
-                    </small>
-                </span>
-            </label>`;
-        })
-        .join("");
-
-    const htmlRetorno = retornoActivo
-        ? `
-        <div style="display:flex; align-items:center; gap:8px; background:#231d0d; border:1px dashed #ffd166; padding:7px 10px; border-radius:8px; color:#ffd166; font-size:0.76rem;">
-            <span>↩️</span>
-            <span><strong>Retorno al Inicio (Ida y vuelta):</strong> Regresa al <b>Pin A</b> (${dirASafe}) · Trazado en línea punteada amarilla.</span>
-        </div>`
-        : "";
-
-    const botonesParadas = paradas
-        .map((p, idx) => {
-            const num = idx + 1;
-            const idSafe = escaparHTML(p.id);
-            const disabled = !esCoordValida(p) ? "disabled" : "";
-            return `<button type="button" class="btn-zoom-cruce-parada" data-parada-id="${idSafe}" style="flex:1; min-width:82px; padding:6px 4px; border-radius:6px; border:1px solid #38bdf8; background:transparent; color:#38bdf8; font-size:0.74rem; cursor:pointer;" ${disabled}>🔍 Cruce P${num}</button>`;
-        })
-        .join("");
-
-    const etiquetaVerRuta =
-        paradas.length > 0 || retornoActivo ? "🗺️ Ver ruta completa" : "🗺️ Ver A ↔ B";
-
-    contenedor.innerHTML = `
-        <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; font-size:0.78rem;">
-            <label style="display:flex; align-items:flex-start; gap:8px; background:#0d231c; border:1px solid ${confirmacionPuntos.ORIGEN ? "#00ff88" : "#24473a"}; padding:8px 10px; border-radius:8px; cursor:pointer;">
-                <input type="checkbox" id="chk-confirmar-pin-a" ${confirmacionPuntos.ORIGEN ? "checked" : ""} ${!esCoordValida(cA) ? "disabled" : ""} style="margin-top:2px;" />
-                <span style="flex:1;">
-                    <strong style="color:#ffd166;">Pin A (Origen):</strong> ${dirASafe}<br>
-                    <small style="color:#8faea2;">
-                        ${esCoordValida(cA) ? `(${Number(cA.lat).toFixed(6)}, ${Number(obtenerLon(cA)).toFixed(6)}) · Ajuste: ${deltaA} m` : "Pendiente por ubicar"}
-                        ${estadoGuardadoPin.ORIGEN ? ` · ${escaparHTML(estadoGuardadoPin.ORIGEN)}` : ""}
-                    </small>
-                </span>
-            </label>
-
-            ${htmlParadas}
-
-            <label style="display:flex; align-items:flex-start; gap:8px; background:#0d231c; border:1px solid ${confirmacionPuntos.DESTINO ? "#00ff88" : "#24473a"}; padding:8px 10px; border-radius:8px; cursor:pointer;">
-                <input type="checkbox" id="chk-confirmar-pin-b" ${confirmacionPuntos.DESTINO ? "checked" : ""} ${!esCoordValida(cB) ? "disabled" : ""} style="margin-top:2px;" />
-                <span style="flex:1;">
-                    <strong style="color:#00ff88;">Pin B (Entrega):</strong> ${dirBSafe}<br>
-                    <small style="color:#8faea2;">
-                        ${esCoordValida(cB) ? `(${Number(cB.lat).toFixed(6)}, ${Number(obtenerLon(cB)).toFixed(6)}) · Ajuste: ${deltaB} m` : "Pendiente por ubicar"}
-                        ${estadoGuardadoPin.DESTINO ? ` · ${escaparHTML(estadoGuardadoPin.DESTINO)}` : ""}
-                    </small>
-                </span>
-            </label>
-
-            ${htmlRetorno}
-
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" id="btn-zoom-cruce-a" style="flex:1; min-width:82px; padding:6px 4px; border-radius:6px; border:1px solid #ffd166; background:transparent; color:#ffd166; font-size:0.74rem; cursor:pointer;" ${!esCoordValida(cA) ? "disabled" : ""}>🔍 Cruce A</button>
-                ${botonesParadas}
-                <button type="button" id="btn-zoom-cruce-b" style="flex:1; min-width:82px; padding:6px 4px; border-radius:6px; border:1px solid #00ff88; background:transparent; color:#00ff88; font-size:0.74rem; cursor:pointer;" ${!esCoordValida(cB) ? "disabled" : ""}>🔍 Cruce B</button>
-                <button type="button" id="btn-ver-ruta-ab" style="flex:1; min-width:110px; padding:6px 4px; border-radius:6px; border:1px solid #4cc9f0; background:transparent; color:#4cc9f0; font-size:0.74rem; cursor:pointer;">${etiquetaVerRuta}</button>
-            </div>
-        </div>
-    `;
-
-    document.getElementById("chk-confirmar-pin-a")?.addEventListener("change", (e) => {
-        confirmacionPuntos.ORIGEN = e.target.checked;
-        actualizarEstadoBotonConfirmar();
-        renderizarPanelConfirmacion();
-    });
-    document.getElementById("chk-confirmar-pin-b")?.addEventListener("change", (e) => {
-        confirmacionPuntos.DESTINO = e.target.checked;
-        actualizarEstadoBotonConfirmar();
-        renderizarPanelConfirmacion();
+    const okFirebase = await registrarCoordenadaVerificada({
+        direccion,
+        estructura: obtenerEstructuraDesdeInput(inputEl) || {},
+        lat: latFixed,
+        lng: lonFixed,
+        fuente: "PIN_CLIENTE"
     });
 
-    contenedor.querySelectorAll(".chk-confirmar-parada").forEach((chk) => {
-        chk.addEventListener("change", (e) => {
-            const idx = paradas.findIndex((item) => item.id === chk.dataset.paradaId);
-            if (idx === -1) return;
-            const p = paradas[idx];
-            p.verificado = e.target.checked;
-            const marker = marcadoresParadas.get(p.id);
-            if (marker && window.L) {
-                marker.setIcon(crearPinIconoHTML(String(idx + 1), p.verificado ? "#00ff88" : "#38bdf8"));
-            }
-            actualizarEstadoBotonConfirmar();
-            renderizarPanelConfirmacion();
-        });
+    estadoMapaVerif.estadoGuardadoPin[tipoPunto] = okFirebase
+        ? "✅ Guardado en Firebase"
+        : "💾 Guardado local (sin red)";
+
+    if (logEl) {
+        logEl.textContent = okFirebase
+            ? `✅ Pin ${tipoPunto === "ORIGEN" ? "A" : "B"} guardado en Firebase (${latFixed}, ${lonFixed})`
+            : `📍 Pin ${tipoPunto === "ORIGEN" ? "A" : "B"} ajustado en caché local (${latFixed}, ${lonFixed})`;
+        logEl.style.color = okFirebase
+            ? "var(--chlorophyll, #00ff88)"
+            : "var(--solar-amber, #ffd166)";
+    }
+
+    invocarRenderPanel();
+    return okFirebase;
+}
+
+async function persistirAjusteParadaFirebase(parada, numero, latFixed, lonFixed) {
+    if (!parada?.direccion) {
+        estadoMapaVerif.estadoGuardadoParada.set(parada.id, "⚠️ Falta texto de dirección");
+        invocarRenderPanel();
+        return false;
+    }
+
+    estadoMapaVerif.estadoGuardadoParada.set(parada.id, "☁️ Guardando en Firebase...");
+    invocarRenderPanel();
+
+    const okFirebase = await registrarCoordenadaVerificada({
+        direccion: parada.direccion,
+        estructura: parada.estructura || {},
+        lat: latFixed,
+        lng: lonFixed,
+        fuente: "PIN_PARADA_CLIENTE"
     });
 
-    contenedor.querySelectorAll(".btn-zoom-cruce-parada").forEach((btn) => {
-        btn.addEventListener("click", () => enfocarCruceEnMapa("PARADA", btn.dataset.paradaId));
-    });
+    estadoMapaVerif.estadoGuardadoParada.set(
+        parada.id,
+        okFirebase ? "✅ Guardado en Firebase" : "💾 Guardado local (sin red)"
+    );
 
-    document.getElementById("btn-zoom-cruce-a")?.addEventListener("click", () => enfocarCruceEnMapa("ORIGEN"));
-    document.getElementById("btn-zoom-cruce-b")?.addEventListener("click", () => enfocarCruceEnMapa("DESTINO"));
-    document.getElementById("btn-ver-ruta-ab")?.addEventListener("click", encuadrarTodosLosPines);
+    const logEl = document.getElementById(`geo-log-${parada.id}`);
+    if (logEl) {
+        logEl.textContent = okFirebase
+            ? `✅ Pin P${numero} guardado en Firebase (${latFixed}, ${lonFixed})`
+            : `📍 Pin P${numero} ajustado en caché local (${latFixed}, ${lonFixed})`;
+        logEl.style.color = okFirebase
+            ? "var(--chlorophyll, #00ff88)"
+            : "var(--solar-amber, #ffd166)";
+    }
 
-    actualizarEstadoBotonConfirmar();
+    invocarRenderPanel();
+    return okFirebase;
 }
 
 // =========================================================================
@@ -602,9 +434,7 @@ function renderizarPanelConfirmacion() {
 // =========================================================================
 
 function vincularEventosMarcador(marcador, tipoPunto) {
-    marcador.on("click", () => {
-        enfocarCruceEnMapa(tipoPunto);
-    });
+    marcador.on("click", () => enfocarCruceEnMapa(tipoPunto));
 
     marcador.on("dragend", async (e) => {
         const pos = e.target.getLatLng();
@@ -613,12 +443,13 @@ function vincularEventosMarcador(marcador, tipoPunto) {
 
         if (tipoPunto === "ORIGEN") {
             estadoCliente.coordsOrigen = { lat: latFixed, lon: lonFixed, lng: lonFixed };
-            confirmacionPuntos.ORIGEN = true;
+            estadoMapaVerif.confirmacionPuntos.ORIGEN = true;
         } else {
             estadoCliente.coordsDestino = { lat: latFixed, lon: lonFixed, lng: lonFixed };
-            confirmacionPuntos.DESTINO = true;
+            estadoMapaVerif.confirmacionPuntos.DESTINO = true;
         }
 
+        estadoCliente.distanciaOsrmKm = null;
         persistirAjustePinFirebase(tipoPunto, latFixed, lonFixed);
         await actualizarMapaVerificacionCliente({ mantenerZoom: true });
         if (typeof callbackTarifa === "function") callbackTarifa();
@@ -635,7 +466,7 @@ function sincronizarPinesParadasEnMapa() {
         if (!idsActivos.has(id)) {
             mapaVerificacion.removeLayer(marker);
             marcadoresParadas.delete(id);
-            estadoGuardadoParada.delete(id);
+            estadoMapaVerif.estadoGuardadoParada.delete(id);
         }
     }
 
@@ -652,8 +483,7 @@ function sincronizarPinesParadasEnMapa() {
 
         const lat = Number(parada.lat);
         const lon = Number(obtenerLon(parada));
-        const colorPin = parada.verificado ? "#00ff88" : "#38bdf8";
-        const icono = crearPinIconoHTML(String(num), colorPin);
+        const icono = obtenerIconoParada(num, Boolean(parada.verificado));
         const popupHTML = `
             <div style="font-size:0.8rem; min-width:170px;">
                 <b>📍 Parada P${num}</b><br>
@@ -666,22 +496,22 @@ function sincronizarPinesParadasEnMapa() {
         `;
 
         if (!marcadoresParadas.has(parada.id)) {
-            const marker = window.L.marker([lat, lon], {
-                draggable: true,
-                icon: icono
-            })
+            const marker = window.L.marker([lat, lon], { draggable: true, icon: icono })
                 .addTo(mapaVerificacion)
+                .bindTooltip(`Parada P${num} · Arrastra para ajustar`, {
+                    direction: "top",
+                    className: "tooltip-solarpunk"
+                })
                 .bindPopup(popupHTML);
 
             marker.on("click", () => enfocarCruceEnMapa("PARADA", parada.id));
-
             marker.on("dragend", async (e) => {
                 const pos = e.target.getLatLng();
                 const latFixed = Number(pos.lat.toFixed(6));
                 const lonFixed = Number(pos.lng.toFixed(6));
-
                 const baseLat = parada.latInicial ?? latFixed;
                 const baseLon = parada.lonInicial ?? lonFixed;
+
                 parada.lat = latFixed;
                 parada.lon = lonFixed;
                 parada.lng = lonFixed;
@@ -691,6 +521,7 @@ function sincronizarPinesParadasEnMapa() {
                 );
                 parada.verificado = true;
 
+                estadoCliente.distanciaOsrmKm = null;
                 persistirAjusteParadaFirebase(parada, num, latFixed, lonFixed);
                 await actualizarMapaVerificacionCliente({ mantenerZoom: true });
                 if (typeof callbackTarifa === "function") callbackTarifa();
@@ -707,110 +538,44 @@ function sincronizarPinesParadasEnMapa() {
 }
 
 // =========================================================================
-// TRAZADO OSRM MULTIPUNTO (IDA + RETORNO OPCIONAL)
+// REINICIO Y RENDERIZADO PRINCIPAL
 // =========================================================================
 
-async function consultarTramoOSRM(listaCoords, signal) {
-    if (!Array.isArray(listaCoords) || listaCoords.length < 2) {
-        return { puntos: [], distanciaKm: 0 };
-    }
+export function reiniciarEstadoMapaVerificacion() {
+    ticketRenderMapa += 1;
+    abortarConsultaOsrmActiva();
+    limpiarRegistrosEstadoMapa();
 
-    const puntosFallback = listaCoords.map((c) => [Number(c.lat), Number(obtenerLon(c))]);
-    let distanciaFallbackKm = 0;
-    for (let i = 0; i < listaCoords.length - 1; i++) {
-        distanciaFallbackKm += calcularDistanciaHaversineKm(listaCoords[i], listaCoords[i + 1]);
-    }
-
-    try {
-        const coordsQuery = listaCoords.map((c) => `${obtenerLon(c)},${c.lat}`).join(";");
-        const url = `https://router.project-osrm.org/route/v1/driving/${coordsQuery}?overview=full&geometries=geojson`;
-        const resp = await fetch(url, { signal });
-        if (resp.ok) {
-            const json = await resp.json();
-            const ruta0 = json.routes?.[0];
-            const coordsGeo = ruta0?.geometry?.coordinates;
-            const puntos =
-                Array.isArray(coordsGeo) && coordsGeo.length > 1
-                    ? coordsGeo.map(([lon, lat]) => [lat, lon])
-                    : puntosFallback;
-            const distanciaKm =
-                Number.isFinite(Number(ruta0?.distance)) && ruta0.distance > 0
-                    ? Number(ruta0.distance) / 1000
-                    : distanciaFallbackKm;
-            return { puntos, distanciaKm };
+    if (mapaVerificacion) {
+        if (marcadorOrigen) {
+            mapaVerificacion.removeLayer(marcadorOrigen);
+            marcadorOrigen = null;
         }
-    } catch (err) {
-        if (err?.name === "AbortError") throw err;
+        if (marcadorDestino) {
+            mapaVerificacion.removeLayer(marcadorDestino);
+            marcadorDestino = null;
+        }
+        for (const marker of marcadoresParadas.values()) {
+            mapaVerificacion.removeLayer(marker);
+        }
+        marcadoresParadas.clear();
+        limpiarCapasRuta();
+        mapaVerificacion.setView(CALI_CENTRO, 13);
     }
 
-    return { puntos: puntosFallback, distanciaKm: distanciaFallbackKm };
+    const labelEstado = document.getElementById("estado-mapa-verificacion");
+    if (labelEstado) {
+        labelEstado.textContent = "🗺️ Toca un pin para acercar al cruce o arrastra para ajustar";
+        labelEstado.style.color = "#ffd166";
+    }
+
+    actualizarHudFlotanteMapa();
 }
-
-async function trazarPolilineaOSRM(coordsIda, incluyeRetorno, ticketActual) {
-    if (!mapaVerificacion || !window.L) return;
-
-    if (controladorOsrmActivo) {
-        controladorOsrmActivo.abort();
-    }
-    controladorOsrmActivo = new AbortController();
-
-    try {
-        const tramoIda = await consultarTramoOSRM(coordsIda, controladorOsrmActivo.signal);
-        if (ticketActual !== ticketRenderMapa || !mapaVerificacion) return;
-
-        let tramoRetorno = { puntos: [], distanciaKm: 0 };
-        if (incluyeRetorno && coordsIda.length >= 2) {
-            const ultimoPunto = coordsIda[coordsIda.length - 1];
-            const puntoOrigen = coordsIda[0];
-            tramoRetorno = await consultarTramoOSRM(
-                [ultimoPunto, puntoOrigen],
-                controladorOsrmActivo.signal
-            );
-        }
-
-        if (ticketActual !== ticketRenderMapa || !mapaVerificacion) return;
-
-        const distanciaTotalKm = Number(
-            (tramoIda.distanciaKm + tramoRetorno.distanciaKm).toFixed(1)
-        );
-        sincronizarSelectorDistanciaDesdePines(distanciaTotalKm, incluyeRetorno);
-
-        if (polilineaTrayecto) {
-            mapaVerificacion.removeLayer(polilineaTrayecto);
-            polilineaTrayecto = null;
-        }
-        if (polilineaRetorno) {
-            mapaVerificacion.removeLayer(polilineaRetorno);
-            polilineaRetorno = null;
-        }
-
-        if (tramoIda.puntos.length >= 2) {
-            polilineaTrayecto = window.L.polyline(tramoIda.puntos, {
-                color: "#00ff88",
-                weight: 4,
-                opacity: 0.88
-            }).addTo(mapaVerificacion);
-        }
-
-        if (incluyeRetorno && tramoRetorno.puntos.length >= 2) {
-            polilineaRetorno = window.L.polyline(tramoRetorno.puntos, {
-                color: "#ffd166",
-                weight: 3.5,
-                dashArray: "8, 8",
-                opacity: 0.88
-            }).addTo(mapaVerificacion);
-        }
-    } catch (err) {
-        if (err?.name === "AbortError") return;
-    }
-}
-
-// =========================================================================
-// RENDERIZADO PRINCIPAL DEL MAPA
-// =========================================================================
 
 export async function actualizarMapaVerificacionCliente({ mantenerZoom = false } = {}) {
     const ticketActual = ++ticketRenderMapa;
+    abortarConsultaOsrmActiva();
+
     const wrapper = asegurarContenedorMapaDOM();
     if (!wrapper) return;
 
@@ -820,6 +585,8 @@ export async function actualizarMapaVerificacionCliente({ mantenerZoom = false }
     const canvas = document.getElementById("mapa-verificacion-cliente");
     if (!canvas) return;
 
+    canvas.classList.add("mapa-solarpunk-oscuro");
+
     if (!mapaVerificacion) {
         mapaVerificacion = window.L.map(canvas, { zoomControl: true }).setView(CALI_CENTRO, 13);
         window.mapaVerificacionCliente = mapaVerificacion;
@@ -828,30 +595,32 @@ export async function actualizarMapaVerificacionCliente({ mantenerZoom = false }
             attribution: "&copy; OpenStreetMap contributors",
             maxZoom: 19
         }).addTo(mapaVerificacion);
-
-        const tilePane = mapaVerificacion.getPane("tilePane");
-        if (tilePane) {
-            tilePane.style.filter = "invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%)";
-        }
     }
+
+    // Limpia inmediatamente cualquier polilínea previa/huérfana antes de recalcular
+    limpiarCapasRuta();
 
     const cOrig = estadoCliente.coordsOrigen;
     const cDest = estadoCliente.coordsDestino;
 
-    // Pin A (Origen)
+    // Pin A (Origen - Flor Solar)
     if (esCoordValida(cOrig)) {
         const latO = Number(cOrig.lat);
         const lonO = Number(obtenerLon(cOrig));
-        if (!coordsInicialesGeo.ORIGEN) {
-            coordsInicialesGeo.ORIGEN = { lat: latO, lon: lonO };
+        if (!estadoMapaVerif.coordsInicialesGeo.ORIGEN) {
+            estadoMapaVerif.coordsInicialesGeo.ORIGEN = { lat: latO, lon: lonO };
         }
         if (!marcadorOrigen) {
             marcadorOrigen = window.L.marker([latO, lonO], {
                 draggable: true,
-                icon: crearPinIconoHTML("A", "#ffd166")
+                icon: SolarpunkMap.iconoOrigenA()
             })
                 .addTo(mapaVerificacion)
-                .bindPopup("📦 <b>Punto A · Recogida</b><br>Arrastra hasta la esquina exacta");
+                .bindTooltip("Origen (A) · Arrastra para ajustar", {
+                    direction: "top",
+                    className: "tooltip-solarpunk"
+                })
+                .bindPopup("🌻 <b>Punto A · Recogida</b><br>Arrastra hasta la esquina exacta");
             vincularEventosMarcador(marcadorOrigen, "ORIGEN");
         } else {
             marcadorOrigen.setLatLng([latO, lonO]);
@@ -861,23 +630,27 @@ export async function actualizarMapaVerificacionCliente({ mantenerZoom = false }
         marcadorOrigen = null;
     }
 
-    // Pines intermedios (P1..Pn)
+    // Pines intermedios (P1..Pn - Capullos numerados)
     sincronizarPinesParadasEnMapa();
 
-    // Pin B (Entrega)
+    // Pin B (Entrega - Copa Frondosa)
     if (esCoordValida(cDest)) {
         const latD = Number(cDest.lat);
         const lonD = Number(obtenerLon(cDest));
-        if (!coordsInicialesGeo.DESTINO) {
-            coordsInicialesGeo.DESTINO = { lat: latD, lon: lonD };
+        if (!estadoMapaVerif.coordsInicialesGeo.DESTINO) {
+            estadoMapaVerif.coordsInicialesGeo.DESTINO = { lat: latD, lon: lonD };
         }
         if (!marcadorDestino) {
             marcadorDestino = window.L.marker([latD, lonD], {
                 draggable: true,
-                icon: crearPinIconoHTML("B", "#00ff88")
+                icon: SolarpunkMap.iconoDestinoB()
             })
                 .addTo(mapaVerificacion)
-                .bindPopup("🏁 <b>Punto B · Entrega</b><br>Arrastra hasta la esquina exacta");
+                .bindTooltip("Entrega (B) · Arrastra para ajustar", {
+                    direction: "top",
+                    className: "tooltip-solarpunk"
+                })
+                .bindPopup("🌿 <b>Punto B · Entrega</b><br>Arrastra hasta la esquina exacta");
             vincularEventosMarcador(marcadorDestino, "DESTINO");
         } else {
             marcadorDestino.setLatLng([latD, lonD]);
@@ -887,36 +660,48 @@ export async function actualizarMapaVerificacionCliente({ mantenerZoom = false }
         marcadorDestino = null;
     }
 
-    // Construir secuencia ordenada: A -> P1 -> P2 -> ... -> B
+    // Fuente única de verdad: OSRM usa exactamente los mismos pines válidos que están dibujados
     const secuenciaIda = [];
-    if (esCoordValida(cOrig)) secuenciaIda.push({ lat: Number(cOrig.lat), lon: Number(obtenerLon(cOrig)) });
-    obtenerParadasLista().forEach((p) => {
-        if (esCoordValida(p)) secuenciaIda.push({ lat: Number(p.lat), lon: Number(obtenerLon(p)) });
+    if (esCoordValida(cOrig)) {
+        secuenciaIda.push({ lat: Number(cOrig.lat), lon: Number(obtenerLon(cOrig)) });
+    }
+    const paradasValidas = obtenerParadasLista().filter((p) => esCoordValida(p));
+    paradasValidas.forEach((p) => {
+        secuenciaIda.push({ lat: Number(p.lat), lon: Number(obtenerLon(p)) });
     });
-    if (esCoordValida(cDest)) secuenciaIda.push({ lat: Number(cDest.lat), lon: Number(obtenerLon(cDest)) });
+    if (esCoordValida(cDest)) {
+        secuenciaIda.push({ lat: Number(cDest.lat), lon: Number(obtenerLon(cDest)) });
+    }
 
     const incluyeRetorno = obtenerEstadoRetornoActivo();
     const labelEstado = document.getElementById("estado-mapa-verificacion");
 
     if (secuenciaIda.length >= 2) {
-        await trazarPolilineaOSRM(secuenciaIda, incluyeRetorno, ticketActual);
-        if (ticketActual !== ticketRenderMapa) return;
+        const nuevasCapas = await trazarRutaOsrmEnMapa({
+            mapa: mapaVerificacion,
+            coordsIda: secuenciaIda,
+            incluyeRetorno,
+            esTicketVigente: () => ticketActual === ticketRenderMapa && Boolean(mapaVerificacion),
+            capasPrevias: { trayecto: null, retorno: null }
+        });
+
+        // Si mientras respondía OSRM se disparó otro render, descarta SOLO esas capas
+        if (ticketActual !== ticketRenderMapa) {
+            limpiarObjetoCapas(nuevasCapas);
+            return;
+        }
+
+        capasRuta = nuevasCapas || { trayecto: null, retorno: null };
+
         if (labelEstado) {
-            const numParadas = obtenerParadasLista().filter((p) => esCoordValida(p)).length;
+            const numParadas = paradasValidas.length;
             const txtRetorno = incluyeRetorno ? " + Retorno a A" : "";
             labelEstado.textContent = `✅ Ruta trazada (${numParadas} parada(s)${txtRetorno}) · Arrastra cualquier pin para ajustar`;
             labelEstado.style.color = "#00ff88";
         }
     } else {
         estadoCliente.distanciaOsrmKm = null;
-        if (polilineaTrayecto) {
-            mapaVerificacion.removeLayer(polilineaTrayecto);
-            polilineaTrayecto = null;
-        }
-        if (polilineaRetorno) {
-            mapaVerificacion.removeLayer(polilineaRetorno);
-            polilineaRetorno = null;
-        }
+        limpiarCapasRuta();
         if (labelEstado) {
             labelEstado.textContent = "🗺️ Toca un pin para acercar al cruce o arrastra para ajustar";
             labelEstado.style.color = "#ffd166";
@@ -924,7 +709,7 @@ export async function actualizarMapaVerificacionCliente({ mantenerZoom = false }
     }
 
     if (!mantenerZoom) encuadrarTodosLosPines();
-    renderizarPanelConfirmacion();
+    invocarRenderPanel();
     setTimeout(() => mapaVerificacion && mapaVerificacion.invalidateSize(), 150);
 }
 
@@ -971,6 +756,8 @@ export async function sincronizarParadasConMapa(forzar = false) {
             parada.direccion
         );
 
+        if (!obtenerParadasLista().some((p) => p.id === parada.id)) continue;
+
         if (res) {
             parada.lat = Number(res.lat);
             parada.lon = Number(res.lon);
@@ -979,7 +766,7 @@ export async function sincronizarParadasConMapa(forzar = false) {
             parada.lonInicial = parada.lon;
             parada.ajusteMetros = 0;
             parada.verificado = false;
-            estadoGuardadoParada.delete(parada.id);
+            estadoMapaVerif.estadoGuardadoParada.delete(parada.id);
             if (logEl) {
                 logEl.textContent = `🌿 Ubicada (${res.fuente}): ${res.queryUsada}`;
                 logEl.style.color = "var(--chlorophyll, #00ff88)";
@@ -1001,13 +788,13 @@ export async function sincronizarDireccionesConMapa(forzar = false) {
 
     if (!dirOrigen) {
         estadoCliente.coordsOrigen = null;
-        coordsInicialesGeo.ORIGEN = null;
-        confirmacionPuntos.ORIGEN = false;
-        estadoGuardadoPin.ORIGEN = "";
+        estadoMapaVerif.coordsInicialesGeo.ORIGEN = null;
+        estadoMapaVerif.confirmacionPuntos.ORIGEN = false;
+        estadoMapaVerif.estadoGuardadoPin.ORIGEN = "";
     } else if (forzar || !esCoordValida(estadoCliente.coordsOrigen)) {
         if (forzar) estadoCliente.coordsOrigen = null;
-        estadoGuardadoPin.ORIGEN = "";
-        confirmacionPuntos.ORIGEN = false;
+        estadoMapaVerif.estadoGuardadoPin.ORIGEN = "";
+        estadoMapaVerif.confirmacionPuntos.ORIGEN = false;
         if (logOrig) {
             logOrig.textContent = "🧭 Ubicando esquina exacta de recogida...";
             logOrig.style.color = "var(--solar-amber, #ffd166)";
@@ -1015,9 +802,9 @@ export async function sincronizarDireccionesConMapa(forzar = false) {
         const coordsOrig = await resolverTextoACoords(inputOrig, dirOrigen, logOrig);
         if (coordsOrig) {
             estadoCliente.coordsOrigen = coordsOrig;
-            coordsInicialesGeo.ORIGEN = { ...coordsOrig };
+            estadoMapaVerif.coordsInicialesGeo.ORIGEN = { ...coordsOrig };
         } else {
-            coordsInicialesGeo.ORIGEN = null;
+            estadoMapaVerif.coordsInicialesGeo.ORIGEN = null;
             if (logOrig) {
                 logOrig.textContent = "⚠️ Cruce no hallado; arrastra el pin A manualmente en el mapa.";
                 logOrig.style.color = "var(--danger-coral, #ff6b6b)";
@@ -1027,13 +814,13 @@ export async function sincronizarDireccionesConMapa(forzar = false) {
 
     if (!dirDestino) {
         estadoCliente.coordsDestino = null;
-        coordsInicialesGeo.DESTINO = null;
-        confirmacionPuntos.DESTINO = false;
-        estadoGuardadoPin.DESTINO = "";
+        estadoMapaVerif.coordsInicialesGeo.DESTINO = null;
+        estadoMapaVerif.confirmacionPuntos.DESTINO = false;
+        estadoMapaVerif.estadoGuardadoPin.DESTINO = "";
     } else if (forzar || !esCoordValida(estadoCliente.coordsDestino)) {
         if (forzar) estadoCliente.coordsDestino = null;
-        estadoGuardadoPin.DESTINO = "";
-        confirmacionPuntos.DESTINO = false;
+        estadoMapaVerif.estadoGuardadoPin.DESTINO = "";
+        estadoMapaVerif.confirmacionPuntos.DESTINO = false;
         if (logDest) {
             logDest.textContent = "🧭 Ubicando esquina exacta de entrega...";
             logDest.style.color = "var(--solar-amber, #ffd166)";
@@ -1041,9 +828,9 @@ export async function sincronizarDireccionesConMapa(forzar = false) {
         const coordsDest = await resolverTextoACoords(inputDest, dirDestino, logDest);
         if (coordsDest) {
             estadoCliente.coordsDestino = coordsDest;
-            coordsInicialesGeo.DESTINO = { ...coordsDest };
+            estadoMapaVerif.coordsInicialesGeo.DESTINO = { ...coordsDest };
         } else {
-            coordsInicialesGeo.DESTINO = null;
+            estadoMapaVerif.coordsInicialesGeo.DESTINO = null;
             if (logDest) {
                 logDest.textContent = "⚠️ Cruce no hallado; arrastra el pin B manualmente en el mapa.";
                 logDest.style.color = "var(--danger-coral, #ff6b6b)";
@@ -1055,10 +842,6 @@ export async function sincronizarDireccionesConMapa(forzar = false) {
     await actualizarMapaVerificacionCliente();
     if (typeof callbackTarifa === "function") callbackTarifa();
 }
-
-// =========================================================================
-// CONECTORES DE UI: RETORNO E INVOCACIÓN DESDE + AÑADIR PARADA
-// =========================================================================
 
 export function vincularCheckboxRetornoMapa() {
     const chkRetorno = obtenerCheckboxRetornoDOM();
